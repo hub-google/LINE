@@ -84,6 +84,45 @@ fs.writeFileSync(app, marketingHTML.replace(/<head([^>]*)>/i, '<head$1>' + route
 fs.writeFileSync(path.join(output, 'app.html'),
   applicationHTML.replace(/<head([^>]*)>/i, '<head$1>' + restoreUrl));
 
+
+// SEO is finalized here, at the production-only origin, not on the test site.
+// Cloudflare Pages serves extensionless HTML URLs. Include only public pages.
+const publicPages = ['home', 'for-merchants', 'for-customers', 'demo', 'directory', 'merchant-center', 'privacy', 'terms', 'video'];
+const canonicalUrl = (name) => SITE + (name === 'home' || name === 'index' ? '/' : '/' + name);
+const publishedPages = publicPages.filter(name => fs.existsSync(path.join(output, name + '.html')));
+function setCanonical(html, url) {
+  html = html.replace(/<link\b[^>]*\brel=["']canonical["'][^>]*>\s*/gi, '');
+  html = html.replace(/<meta\b[^>]*\bproperty=["']og:url["'][^>]*>\s*/gi, '');
+  return html.replace(/<\/head>/i, '<link rel="canonical" href="' + url + '">\n<meta property="og:url" content="' + url + '">\n</head>');
+}
+for (const name of [...publishedPages, 'index']) {
+  const file = path.join(output, name + '.html');
+  let html = fs.readFileSync(file, 'utf8');
+  html = setCanonical(html, canonicalUrl(name));
+  if (name === 'home' || name === 'index') {
+    html = html.replace(/<title>[\s\S]*?<\/title>/i, '<title>排隊怪獸｜LINE 排隊叫號、線上預約、線上點餐系統</title>');
+    html = html.replace(/<meta property="og:title" content="[^"]*">/i, '<meta property="og:title" content="排隊怪獸｜LINE 排隊叫號、線上預約、線上點餐系統">');
+    html = html.replace(/<meta name="twitter:title" content="[^"]*">/i, '<meta name="twitter:title" content="排隊怪獸｜LINE 排隊叫號、線上預約、線上點餐系統">');
+  }
+  fs.writeFileSync(file, html, 'utf8');
+}
+// Account and operational screens remain reachable, but should not be indexed.
+for (const name of ['app','template','my-records','merchant-register','platform-login','password-reset','board','pickup-board','queue-preview','merchant','customer','offline']) {
+  const file = path.join(output, name + '.html');
+  if (!fs.existsSync(file)) continue;
+  let html = fs.readFileSync(file, 'utf8');
+  html = html.replace(/<meta\b[^>]*\bname=["']robots["'][^>]*>\s*/gi, '');
+  fs.writeFileSync(file, html.replace(/<\/head>/i, '<meta name="robots" content="noindex,follow">\n</head>'), 'utf8');
+}
+const robots = 'User-agent: *\nAllow: /\nSitemap: ' + SITE + '/sitemap.xml\n';
+fs.writeFileSync(path.join(output, 'robots.txt'), robots);
+const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+  publishedPages.map(name => '  <url><loc>' + canonicalUrl(name) + '</loc></url>').join('\n') + '\n</urlset>\n';
+fs.writeFileSync(path.join(output, 'sitemap.xml'), sitemap);
+if (!sitemap.includes('<loc>' + SITE + '/</loc>') || !fs.readFileSync(app, 'utf8').includes('rel="canonical" href="' + SITE + '/"')) {
+  throw new Error('Missing production homepage SEO');
+}
+
 // Previously issued PWA cache names must not survive a new hosting strategy.
 const sw = path.join(output, 'pwa-sw.js');
 if (fs.existsSync(sw)) {
@@ -100,7 +139,8 @@ if (fs.existsSync(sw)) {
 const lineTarget = 'https://line.me/R/ti/p/%40555wfhod';
 fs.rmSync(path.join(output, 'feedback.html'), { force: true });
 fs.writeFileSync(path.join(output, '_redirects'), [
-  '/home.html / 302',
+  '/home.html / 301',
+  '/home / 301',
   '/feedback ' + lineTarget + ' 302',
   '/feedback.html ' + lineTarget + ' 302',
   '/line-group ' + lineTarget + ' 302',

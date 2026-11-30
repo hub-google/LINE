@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://queue.monsterport.com/sitemap.xml
