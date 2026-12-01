@@ -14,7 +14,7 @@ const socket = createServer();
 await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
 const port = socket.address().port;
 await new Promise(resolve => socket.close(resolve));
-const base = \`http://127.0.0.1:\${port}\`;
+const base = `http://127.0.0.1:${port}`;
 const password = randomBytes(24).toString('hex');
 const env = {
   ...process.env, PORT:String(port), HOST:'127.0.0.1', NODE_ENV:'development',
