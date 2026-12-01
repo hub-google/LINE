@@ -35,3 +35,9 @@
 - Windows 安裝器保留固定上游原始碼版本，更新 undici 與 Vite。更新後 npm audit 回報 0 個已知弱點。LINE.js 的 Windows 本機組態只接受預期的 loopback Host，實測正確 Host 回應 200，其他 Host 回應 403。
 - 監控模式可顯示 LINE.js 回報的登入狀態。管理員操作會重查最新白名單，刪文及移出成員的確認回應會比對原聊天室與訊息。
 - 真實登入、社群 ID 與管理權限、收訊、刪文、踢人、公告、實機防詐判斷／保護、重連和五小時運作均待驗收。LINE Bridge 暫不支援封鎖重新加入。
+
+## 2026-12-01｜Colab 互動驗收程式
+
+- 新增 `colab/AntiScam_Colab.ipynb`：環境安裝、回歸測試、後台啟動與合成詐騙分析；可選 LINE.js 掃碼登入和已授權測試群只監控模式。
+- 新增 `colab/smoke.mjs` 與 CI Notebook 解析／語法／HTTP API 模擬驗證。
+- Colab 真人登入及 LINE OpenChat 真實讀訊／刪訊／踢人 **未驗收**，不得把此階段視為正式部署；`release` 未修改。

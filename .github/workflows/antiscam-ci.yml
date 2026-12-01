@@ -26,3 +26,18 @@ jobs:
         run: npm run check
       - name: Regression tests
         run: npm test
+      - name: Colab notebook format and Python syntax
+        run: |
+          python3 - <<'PY'
+          import ast, json
+          from pathlib import Path
+          n = json.loads(Path('colab/AntiScam_Colab.ipynb').read_text(encoding='utf-8'))
+          assert n['nbformat'] == 4
+          for cell in n['cells']:
+              if cell['cell_type'] == 'code':
+                  source = cell['source'] if isinstance(cell['source'], str) else ''.join(cell['source'])
+                  ast.parse(source)
+          print('Notebook JSON and Python syntax OK')
+          PY
+      - name: Live API smoke in isolated monitor-only mode
+        run: node colab/smoke.mjs

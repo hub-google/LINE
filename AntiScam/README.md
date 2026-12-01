@@ -133,3 +133,7 @@ NODE_ENV=production
 請在 Windows 使用者的本機資料夾執行 [Windows 啟動流程](./bridge/local/README.md)。首次執行使用專用 LINE 測試帳號，在 `http://127.0.0.1:3789` 掃碼，將執行範圍限於已授權的測試社群。後台顯示「LINE.js 已登入，監控模式」後，請用另一個已同意的測試帳號發送合成測試訊息，並核對事件及判斷原因。
 
 實際刪文與踢人各需取得當次授權，並由 LINE 手機 App 分別確認全群移除及成員離開。實機進度記錄於 [STATUS.md](./STATUS.md)。
+
+## Colab 互動式驗收（不代表正式上線）
+
+已提供 [Colab Notebook](https://colab.research.google.com/github/hub-google/LINE/blob/main/AntiScam/colab/AntiScam_Colab.ipynb) 及 [使用與驗收限制](./colab/README.md)。Notebook 可以啟動本次執行階段的測試後台並跑模擬分析；另有選用的實驗性 LINE.js 掃碼監控流程。**預設永遠維持監控／Dry Run，未完成真實 LINE 實機驗收。** Colab 不是正式 24 小時託管環境。
