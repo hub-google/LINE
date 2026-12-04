@@ -100,15 +100,19 @@ test('public DEMO uses its original RPC action and the explicit rejection reason
 const timelineId=n=>'67400000-0000-4000-8000-'+String(n).padStart(12,'0');
 const timelineTenant=timelineId(90),timelineRequest=timelineId(91),timelineMember=timelineId(92);
 const initialAction={tenant_id:timelineTenant,request_id:timelineRequest};
-function timelineFixture({review=false,own=true,read}={}){
+function timelineFixture({review=false,own=true,read,count,seed=true}={}){
  const user=timelineId(93);
- const request={id:timelineRequest,tenant_id:timelineTenant,member_id:timelineMember,kind:'leave',status:'approved'};
+ const request={id:timelineRequest,tenant_id:timelineTenant,member_id:timelineMember,kind:'leave',status:'approved',created_at:'2026-12-01T01:00:00+00:00',starts_at:'2026-12-04T00:00:00+00:00',ends_at:'2026-12-04T04:00:00+00:00'};
  const app={mode:'real',token:'fixture',tenantId:timelineTenant,user:{id:user},tab:review?'approvals':'requests',
   data:{members:own?[{id:timelineMember,tenant_id:timelineTenant,user_id:user,status:'active'}]:[],requests:[request]}};
  const body={isConnected:true,textContent:'',innerHTML:''};
- const calls=[];
+ const calls=[],countCalls=[];
  const ctx=vm.createContext({
   app,URLSearchParams,wfWorkspaceScope:()=>app.tenantId+'|'+app.user.id,wfCanReview:id=>review&&id===timelineMember,
+  role:()=>review?'manager':'employee',render:()=>{},today:()=> '2026-12-07',
+  dayAdd:(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),
+  call:async(url,method)=>{assert.equal(method,'HEAD');const q=new URLSearchParams(url.split('?')[1]);countCalls.push(q);
+   return count?.(q)??1;},
   status:String,esc:String,taiStamp:String,table:(_headers,rows)=>rows.join(''),tr:cells=>cells.join('|'),
   openModal:()=>{},$:()=>body,
   query:async(name,url)=>{
@@ -116,14 +120,21 @@ function timelineFixture({review=false,own=true,read}={}){
    if(q.get('id')?.startsWith('gt.'))return [];
    const x=read?.(name,q,request);
    if(x!==undefined)return x;
+   if(name==='wm_members')return [{id:timelineMember,tenant_id:timelineTenant,user_id:user,status:'active',role:review?'manager':'employee'}];
    return name==='wm_requests'?[request]:[];
   }
  });
  const a=source.indexOf('function wfVisibleTimelineRequest('),b=source.indexOf('function requests()',a);
  const end=source.indexOf('async function wfRunStaffingCoverage('),helper=source.indexOf('async function wfReadTenantKeyset(');
  assert.ok(a>=0&&b>a&&helper>=0&&end>helper);
- vm.runInContext(source.slice(a,b)+source.slice(helper,end),ctx);
- return {ctx,app,calls,body,request};
+ const verify=source.indexOf('async function wfVerifyScopedScheduleRole('),next=source.indexOf('function wfSchedulePeriod(',verify);
+ vm.runInContext(source.slice(a,b)+source.slice(helper,end)+source.slice(verify,next),ctx);
+ ctx.wfChangeHistoryCriteria({from:'2026-12-01',to:'2026-12-07',type:'leave'});
+ if(seed&&!review){
+  ctx.fixtureRequest=request;ctx.fixtureMember=timelineMember;
+  vm.runInContext("wfHistoryState={key:wfRequestHistoryKey(),criteria:wfHistoryCriteria(),data:app.data,status:'ready',rows:[fixtureRequest],member:fixtureMember,counts:{leave:1},cursors:[],more:false};",ctx);
+ }
+ return {ctx,app,calls,body,request,countCalls};
 }
 
 test('authorized reviewer receives exact records, same-time stage before final, and no wire actor or notes',async()=>{
@@ -183,4 +194,78 @@ test('malformed unrelated history fails closed and unknown raw action codes are 
  await assert.rejects(f.ctx.wfReadRequestTimeline(timelineRequest),/事件不完整/);
  assert.equal(f.ctx.wfRequestActionLabel('__proto__'),'其他已記錄的處理');
  assert.equal(f.ctx.wfRequestActionLabel('private_flag'),'其他已記錄的處理');
+});
+
+
+test('LVE-06 retains a 301st older overtime application without retrieving private list fields',async()=>{
+ let target;
+ const f=timelineFixture({seed:false,count:q=>{
+  assert.equal(q.get('select'),'id');assert.equal(q.get('member_id'),'eq.'+timelineMember);
+  return ({'eq.leave':300,'eq.overtime':1,'eq.correction':0})[q.get('kind')]??301;
+ },read:(table,q,r)=>{
+  if(table!=='wm_requests')return undefined;
+  target={...r,kind:'overtime'};
+  assert.equal(q.get('tenant_id'),'eq.'+timelineTenant);assert.equal(q.get('member_id'),'eq.'+timelineMember);
+  assert.equal(q.get('kind'),'eq.overtime');
+  assert.deepEqual(q.getAll('created_at'),['gte.2026-11-30T16:00:00.000Z','lt.2026-12-07T16:00:00.000Z']);
+  assert.doesNotMatch(q.get('select'),/reason|note|attachment/);
+  return [target];
+ }});
+ f.app.data.requests=Array.from({length:300},(_,i)=>({...f.request,id:timelineId(i+100),kind:'leave'}));
+ f.ctx.wfChangeHistoryCriteria({type:'overtime'});await f.ctx.wfLoadRequestHistory();
+ const state=f.ctx.wfRequestHistoryPage();assert.equal(state.rows[0].id,target.id);
+ assert.equal(state.counts.overtime,1);assert.equal(state.counts.all,301);assert.equal(f.countCalls.length,4);
+ assert.match(f.ctx.wfHistoryFooter(state),/本頁 1 筆，共 1 筆/);
+ f.ctx.wfChangeHistoryCriteria({type:'correction'});assert.equal(f.ctx.wfRequestHistoryPage(),null);
+ await assert.rejects(f.ctx.wfReadRequestTimeline(target.id),/無法確認/);
+});
+
+test('explicit request explanation queries exactly the selected authorized item, never a list of private reasons',async()=>{
+ const f=timelineFixture({read:(table,q,r)=>{
+  if(table!=='wm_requests'||!q.get('select').includes('reason'))return undefined;
+  assert.equal(q.get('id'),'eq.'+timelineRequest);assert.equal(q.get('member_id'),'eq.'+timelineMember);
+  assert.equal(q.get('kind'),'eq.leave');
+  return [{...r,reason:'synthetic reason only'}];
+ }});
+ await f.ctx.wfOpenHistoryReason(timelineRequest);
+ assert.equal(f.body.textContent,'synthetic reason only');
+ await assert.rejects(f.ctx.wfOpenHistoryReason(timelineId(99)),/已查詢/);
+ assert.equal(f.calls.length,1);
+});
+
+test('scope and counts fail closed rather than display a partially authorized list',async()=>{
+ for(const defect of ['type','tenant','count']){
+  const f=timelineFixture({seed:false,
+   count:q=>q.get('kind')==='eq.leave'||!q.get('kind')?defect==='count'?2:1:0,
+   read:(table,q,r)=>table==='wm_requests'?[{...r,...(defect==='type'?{kind:'overtime'}:defect==='tenant'?{tenant_id:timelineId(80)}:{})}]:undefined});
+  await f.ctx.wfLoadRequestHistory();assert.equal(f.ctx.wfRequestHistoryPage(),null);
+  assert.match(f.ctx.wfHistoryFooter(f.ctx.wfCurrentRequestHistory()),/無法確認/);
+ }
+ let resolve,announce;const wait=new Promise(r=>{resolve=r;}),start=new Promise(r=>{announce=r;});
+ const pending=timelineFixture({seed:false,count:q=>q.get('kind')==='eq.leave'||!q.get('kind')?1:0,
+  read:(table,q,r)=>table==='wm_requests'?(announce(),wait.then(()=>[r])):undefined});
+ const active=pending.ctx.wfLoadRequestHistory();await start;
+ pending.ctx.wfChangeHistoryCriteria({type:'overtime'});
+ pending.ctx.wfChangeHistoryCriteria({type:'leave'});resolve();await active;
+ assert.equal(pending.ctx.wfRequestHistoryPage(),null);
+});
+
+test('request-history chronological pages retain tied timestamps and fence page cursor exactly',async()=>{
+ const f=timelineFixture({seed:false,count:q=>q.get('kind')==='eq.leave'||!q.get('kind')?26:0,
+  read:(table,q,r)=>{
+   if(table!=='wm_requests')return undefined;
+   assert.equal(q.get('order'),'created_at.desc,id.desc');assert.equal(q.get('limit'),'26');
+   const oldest={...r,id:timelineId(1)},rows=Array.from({length:26},(_,i)=>({...r,id:timelineId(26-i)}));
+   if(q.has('or')){
+    assert.ok(q.get('or').includes('id.lt.'+timelineId(2)));return [oldest];
+   }
+   return rows;
+  }});
+ await f.ctx.wfLoadRequestHistory();
+ assert.equal(f.ctx.wfRequestHistoryPage().rows.length,25);
+ await f.ctx.wfLoadRequestHistory('next');
+ assert.equal(f.ctx.wfRequestHistoryPage().rows[0].id,timelineId(1));
+ assert.match(f.ctx.wfHistoryFooter(f.ctx.wfRequestHistoryPage()),/第 2 頁.*共 26 筆/);
+ await f.ctx.wfLoadRequestHistory('prior');
+ assert.equal(f.ctx.wfRequestHistoryPage().rows[0].id,timelineId(26));
 });
