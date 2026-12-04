@@ -116,3 +116,33 @@ test('public DEMO monthly preview accepts the shared numeric SQL result contract
  f.env.monthCsvExport();
  assert.match(f.downloads[0],/Synthetic Demo Employee/);
 });
+
+test('redacted managerial wages render as unavailable without inserting cost into CSV',()=>{
+ const f=fixture();
+ const existing=report('A','Cost hidden');
+ const row=existing.rows[0];
+ delete row.hourly_rate;
+ delete row.estimated_cost;
+ f.app.data.closures=[{...selection,closed_at:'2026-12-04',snapshot:existing}];
+ f.env.showPeriods();
+ assert.match(f.page.innerHTML,/Cost hidden\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
+ assert.doesNotMatch(f.page.innerHTML,/NT\$|NaN|非數值/);
+ f.env.monthCsvExport();
+ assert.match(f.downloads[0],/Cost hidden","A","0","0","0","0",""$/);
+});
+
+test('monthly report distinguishes an actual zero estimated cost from missing or invalid cost',()=>{
+ const f=fixture();
+ const existing=report('A','Cost zero');
+ const source=existing.rows[0];
+ existing.rows=[
+  {...source,estimated_cost:0},
+  {...source,name:'Cost not available',estimated_cost:null},
+  {...source,name:'Cost not finite',estimated_cost:'bad'}
+ ];
+ f.app.data.closures=[{...selection,closed_at:'2026-12-04',snapshot:existing}];
+ f.env.showPeriods();
+ assert.match(f.page.innerHTML,/Cost zero\|A\|0\.00\|0\.00\|0\.00\|0\|NT\$ 0/);
+ assert.match(f.page.innerHTML,/Cost not available\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
+ assert.match(f.page.innerHTML,/Cost not finite\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
+});
