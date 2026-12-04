@@ -282,8 +282,8 @@ test('weekly hours reuse break-aware session engine, including midnight shifts',
  const unpaired=fn(punches.slice(0,3),'2026-11-11','2026-11-17');
  assert.equal(unpaired[0].incomplete,true);
  assert.equal(unpaired[0].workMinutes,0);
- assert.match(src,/const sessions=attendanceRows\(app\.data\.punches\|\|\[\],start,end\)/);
- assert.match(src,/hasIncomplete/);
+ assert.match(src,/wfRunAttendanceQuery\(\{from,to,check\}\)/);
+ assert.match(src,/d\.comparisonStatus==='原始打卡不完整'/);
 });
 
 
