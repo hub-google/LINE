@@ -440,3 +440,5 @@ main{max-width:1470px;margin:auto;padding:41px 42px 100px}
 .mini-entry #wfMiniText{flex:1 1 230px}
 .mini-entry #wfMiniOpen{margin-left:auto}
 @media(max-width:760px){.mini-entry{margin:12px 0}.mini-entry #wfMiniOpen{width:100%;text-align:center}}
+
+@media print { .wf-cancelled-history { display: none !important; } }
