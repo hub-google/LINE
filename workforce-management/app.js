@@ -212,7 +212,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -2405,6 +2405,21 @@ let wfScheduleExportFlight=null;
 function wfScheduleExportKey(){
  return [wfWorkspaceScope(),app.tab,app.date,app.scheduleView,role()].join('|');
 }
+async function wfVerifyScopedScheduleRole(tenant,user,expectedRole,check){
+  check();
+  const filters=new URLSearchParams({select:'id,tenant_id,user_id,role,status',
+   tenant_id:'eq.'+tenant,user_id:'eq.'+user,status:'eq.active',limit:'2'});
+  const own=await query('wm_members',filters.toString());check();
+  if(!Array.isArray(own)||own.length!==1||own[0].tenant_id!==tenant||own[0].user_id!==user||own[0].status!=='active'||
+     own[0].role!==expectedRole||!['owner','hr','manager','employee'].includes(expectedRole)||
+     !/^[a-f0-9-]{36}$/i.test(own[0].id||''))throw Error('無法確認目前企業及班表查閱權限');
+  return own[0];
+}
+function wfSchedulePeriod(date,view){
+ const days=wfStaffingDays(date,view);
+ return {from:new Date(days[0]+'T00:00:00+08:00').toISOString(),
+  to:new Date(dayAdd(days.at(-1),1)+'T00:00:00+08:00').toISOString()};
+}
 async function wfScheduleExportRows(context,check){
  const {date,view,tenant,user,snapshot,mode}=context;
  const headers=['員工編號','姓名','門市','開始時間','結束時間','狀態'];
@@ -2415,20 +2430,9 @@ async function wfScheduleExportRows(context,check){
  }
  if(mode!=='real'||!user||!app.token)throw Error('請先登入有效的企業帳號');
  const expectedRole=role();
- const verifyRole=async()=>{
-  check();
-  const filters=new URLSearchParams({select:'id,tenant_id,user_id,role,status',
-   tenant_id:'eq.'+tenant,user_id:'eq.'+user,status:'eq.active',limit:'2'});
-  const own=await query('wm_members',filters.toString());check();
-  if(!Array.isArray(own)||own.length!==1||own[0].tenant_id!==tenant||own[0].user_id!==user||own[0].status!=='active'||
-     own[0].role!==expectedRole||!['owner','hr','manager','employee'].includes(expectedRole)||
-     !/^[a-f0-9-]{36}$/i.test(own[0].id||''))throw Error('無法確認目前企業及班表匯出權限');
-  return own[0];
- };
+ const verifyRole=()=>wfVerifyScopedScheduleRole(tenant,user,expectedRole,check);
  const own=await verifyRole(),staff=own.role==='employee';
- const days=wfStaffingDays(date,view);
- const from=new Date(days[0]+'T00:00:00+08:00').toISOString();
- const to=new Date(dayAdd(days.at(-1),1)+'T00:00:00+08:00').toISOString();
+ const {from,to}=wfSchedulePeriod(date,view);
  const filters=new URLSearchParams({select:'id,tenant_id,member_id,branch_id,starts_at,ends_at,status',
   status:staff?'eq.published':'in.(draft,published)'});
  filters.append('starts_at','gte.'+from);filters.append('starts_at','lt.'+to);
@@ -2480,6 +2484,56 @@ async function wfExportScopedSchedule(format){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }finally{if(wfScheduleExportFlight===context)wfScheduleExportFlight=null;}
 }
+let wfCancelledHistory=null;
+function wfCanReadCancelledHistory(){
+ return app.tab==='schedule'&&app.mode==='real'&&!!app.token&&!!app.user?.id&&['owner','hr','manager'].includes(role());
+}
+function wfCancelledState(){
+ if(!wfCanReadCancelledHistory()||wfCancelledHistory?.key!==wfScheduleExportKey()||
+    wfCancelledHistory.data!==app.data)wfCancelledHistory=null;
+ return wfCancelledHistory;
+}
+async function wfReadCancelledHistory(){
+ if(!wfCanReadCancelledHistory())throw Error('此角色無權查看已取消班次');
+ if(wfCancelledState()?.status==='loading')return;
+ const tenant=app.tenantId,user=app.user.id,date=app.date,view=app.scheduleView,expectedRole=role();
+ const request={key:wfScheduleExportKey(),data:app.data,status:'loading'};
+ wfCancelledHistory=request;
+ const current=()=>wfCancelledState()===request;
+ const check=()=>{if(!current())throw Error('日期、企業或登入身分已變更');};
+ render();
+ try{
+  const {from,to}=wfSchedulePeriod(date,view),verify=()=>wfVerifyScopedScheduleRole(tenant,user,expectedRole,check);
+  const own=await verify();
+  const criteria=new URLSearchParams({select:'id,tenant_id,member_id,branch_id,starts_at,ends_at,status',status:'eq.cancelled'});
+  criteria.append('starts_at','gte.'+from);criteria.append('starts_at','lt.'+to);
+  const rows=await wfReadTenantKeyset('wm_shifts',criteria,tenant,check,'已取消班次');
+  if(rows.some(s=>s.status!=='cancelled'||!s.member_id||!s.branch_id||
+    !Number.isFinite(Date.parse(s.starts_at))||!Number.isFinite(Date.parse(s.ends_at))||
+    Date.parse(s.starts_at)<Date.parse(from)||Date.parse(s.starts_at)>=Date.parse(to)||Date.parse(s.ends_at)<=Date.parse(s.starts_at)))
+   throw Error('取消班次資料超出範圍');
+  if((await verify()).id!==own.id)throw Error('已變更企業成員身分');
+  check();
+  request.rows=rows.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||a.id.localeCompare(b.id));
+  request.status='ready';
+ }catch{
+  if(current())request.status='error';
+ }finally{if(current())render();}
+}
+function wfCancelledPanel(){
+ const result=wfCancelledState();
+ if(!wfCanReadCancelledHistory())return '';
+ const text=result?.status==='loading'?'讀取中…':result?.status==='error'?'查詢失敗，沒有顯示不完整資料。':
+  result?.status==='ready'?'所選期間沒有可查閱的取消班次。':'尚未查詢所選期間。';
+ const lines=(result?.rows||[]).map(s=>tr([
+  esc(person(s.member_id)?.display_name||'目前名冊未列此員工'),
+  esc(branch(s.branch_id)?.name||'—'),taiStamp(s.starts_at),taiStamp(s.ends_at),status('cancelled')]));
+ const body='<p class="muted">以目前檢視的台灣起班日查詢，跨夜保留原班期。此清單不計入有效排班，不提供重新發布、取消人員或取消時間。</p>'+
+  (lines.length?table(['員工','分店','原開始時間','原結束時間','狀態'],lines):
+   '<p class="muted" role="status">'+text+'</p>');
+ return panel('已取消班次',body,'<button type="button" class="btn small" data-extra="readCancelledShifts" '+
+  (result?.status==='loading'?'disabled':'')+'>查詢已取消班次</button>');
+}
 function dateCard(day,compact=false){
  const shifts=(app.data?.shifts||[]).filter(x=>x.status!=='cancelled'&&taiDay(x.starts_at)===day)
   .sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
@@ -2507,6 +2561,7 @@ schedule=function(){
   '</div><p class="muted">'+(app.mode==='demo'?'僅匯出示範快照，不是完整歷史。':
    '按班次開始的台灣日期匯出當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
+ main.insertAdjacentHTML('beforeend',wfCancelledPanel());
  if(view==='week')return;
  const old=main.querySelector('.schedule-week');if(old)old.hidden=true;
  let dates=[];
@@ -2572,6 +2627,7 @@ document.addEventListener('click',e=>{
     .catch(err=>{if(key===wfScheduleExportKey())banner(err.message,true);});
   }
   else if(b.dataset.extra==='printSchedule')window.print();
+  else if(b.dataset.extra==='readCancelledShifts')void wfReadCancelledHistory().catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
   else if(b.dataset.extra==='shiftAudit')void wfOpenShiftAudit(b.dataset.id).catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='staffingCoverage'){
