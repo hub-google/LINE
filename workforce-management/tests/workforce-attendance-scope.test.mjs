@@ -378,3 +378,40 @@ test('incomplete paging and an in-flight date change never export a partial week
  await assert.rejects(request,/已變更/);
  assert.throws(()=>pending.ctx.csvSave(),/請先查詢/);
 });
+
+test('weekly CSV separates no events from a later valid same-day pair on an incomplete day and preserves other clean days',async()=>{
+ const rs=(q,who)=>{
+  if(q.has('id'))return [];
+  return [
+   weeklyPunch(10,who,'OUT','2026-10-01T07:30:00+08:00'),
+   weeklyPunch(11,who,'IN','2026-10-01T08:00:00+08:00'),
+   weeklyPunch(12,who,'OUT','2026-10-01T12:00:00+08:00')
+  ];
+ };
+ const unknown=weeklyFixture({respond:rs});await unknown.ctx.wfQueryWeeklyReport();unknown.ctx.csvSave();
+ const lines=unknown.files[0].split('\r\n');
+ assert.match(lines[1],/,"3","","有"$/);
+ assert.match(lines[2],/,"0","0\.00",""$/);
+ const subtotal=weeklyFixture({respond:(q,who)=>{
+  if(q.has('id'))return [];
+  return [...rs(q,who),weeklyPunch(13,who,'IN','2026-10-02T08:00:00+08:00'),
+   weeklyPunch(14,who,'OUT','2026-10-02T10:00:00+08:00')];
+ }});
+ await subtotal.ctx.wfQueryWeeklyReport();subtotal.ctx.csvSave();
+ assert.match(subtotal.files[0].split('\r\n')[1],/,"5","2\.00","有"$/);
+});
+
+test('weekly successfully follows authorized keyset through exact continuation and refuses the real cap',async()=>{
+ const fixtureOf=count=>weeklyFixture({employee:true,respond:(q,who)=>{
+  assert.equal(q.get('member_id'),'in.('+who.id+')');
+  const last=q.get('id'),start=last?parseInt(last.slice(3,11),16)+1:1;
+  const size=Math.min(250,Math.max(0,count-start+1));
+  return Array.from({length:size},(_,i)=>weeklyPunch(start+i,who,'IN','2026-10-02T08:00:00+08:00'));
+ }});
+ const completed=fixtureOf(251);await completed.ctx.wfQueryWeeklyReport();completed.ctx.csvSave();
+ assert.equal(completed.calls.filter(([t])=>t==='wm_punches').length,3);
+ assert.match(completed.files[0],/,"251","","有"$/);
+ const tooMany=fixtureOf(5001);
+ await assert.rejects(tooMany.ctx.wfQueryWeeklyReport(),/資料超過 5000 筆.*未產生七日工時/);
+ assert.throws(()=>tooMany.ctx.csvSave(),/請先查詢/);
+});
