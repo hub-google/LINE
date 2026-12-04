@@ -16,7 +16,7 @@ function fixture(){
  let resolvePage,calls=0;
  const ctx=vm.createContext({
   app,$:id=>dom[id],wfAuthGeneration:0,manager:()=>true,person:()=>null,
-  closeModal:()=>{},reload:async()=>{},render:()=>{},
+  clearWorkforceQr:()=>{},closeModal:()=>{},reload:async()=>{},render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
   query:async()=>{calls++;return new Promise(r=>{resolvePage=r;});}
  });
