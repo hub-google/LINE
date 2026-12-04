@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {spawnSync} from 'node:child_process';
 
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 
@@ -139,4 +140,44 @@ test('all emitted action names are handled and all click listeners cover both co
  assert.match(src,/data-org="edit"/);
  assert.doesNotMatch(src,/\$\('appContent'\)\.addEventListener\('click'/);
  assert.match(src,/if\(!e\.target\.closest\('#appContent, #pageActions'\)\)return/);
+});
+
+
+test('overtime preview and submitted Taiwan minutes agree in DST and non-DST device zones',()=>{
+ const part=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);assert.ok(i>0&&j>i);return src.slice(i,j);};
+ const tz=part('function tzIso(','function status(');
+ const preview=part('function wfOvertimeWindow(',"$('overlay').addEventListener('input'");
+ assert.match(src,/form.dataset.requestKind==='overtime'\?wfOvertimeWindow\(f\.starts_at,f\.ends_at\)/);
+ const cases=[
+  ['2026-12-04T22:00','2026-12-05T01:00',180,'3'],
+  ['2026-10-31T22:00','2026-11-01T02:00',240,'4'],
+  ['2026-10-31T22:00','2026-11-01T22:00',1440,'24'],
+  ['2026-03-07T22:00','2026-03-08T23:00',1500,'invalid'],
+  ['2026-03-08T01:00','2026-03-08T04:00',180,'3'],
+  ['2026-11-01T02:00','2026-11-01T02:00',0,'invalid'],
+  ['2026-11-01T03:00','2026-11-01T02:00',-60,'invalid'],
+  ['2026-02-30T09:00','2026-03-02T12:00','NaN','invalid'],
+  ['2026-11-01 01:00','2026-11-01T02:00','NaN','invalid'],
+  ['2026-11-01T24:00','2026-11-02T02:00','NaN','invalid'],
+  ['','2026-11-01T02:00','NaN','missing']
+ ];
+ const payload=tz+preview+`
+ const state={};let fields;const box={classList:{add(){state.invalid=true;},remove(){state.invalid=false;}}};
+ const $=()=>({querySelector:()=>({elements:fields,querySelector:()=>box})});
+ for(const [a,b,minutes,view] of ${JSON.stringify(cases)}){
+  fields={starts_at:{value:a},ends_at:{value:b}};
+  updateRequestDuration();
+  const parsed=wfOvertimeWindow(a,b);
+  if(String(parsed.minutes)!==String(minutes))throw Error('Incorrect Taiwan minutes for '+a);
+  if(Number.isFinite(parsed.minutes)&&(parsed.startIso!==tzIso(a)||parsed.endIso!==tzIso(b)))throw Error('Changed existing UTC payload');
+  if(view==='invalid'&&!state.invalid)throw Error('Invalid input shown as acceptable');
+  if(view==='missing'&&(!box.textContent.includes('請選擇')||state.invalid))throw Error('Missing prompt incorrect');
+  if(!['missing','invalid'].includes(view)&&(state.invalid||!box.textContent.includes(view+' 小時')))throw Error('Incorrect preview: '+box.textContent);
+ }
+ process.stdout.write('matched');
+ `;
+ for(const zone of ['Asia/Taipei','America/Los_Angeles','Europe/Berlin']){
+  const result=spawnSync(process.execPath,['-e',payload],{env:{...process.env,TZ:zone},encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'matched',zone);
+ }
 });
