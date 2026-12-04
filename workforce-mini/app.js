@@ -1517,10 +1517,19 @@ async function downloadEvidence(id){
  if(app.mode!=='real'||!app.token)throw Error('需要企業登入');
  const record=(app.data?.requestDocs||[]).find(x=>x.id===id);
  if(!record)throw Error('找不到本企業授權的文件');
- const response=await fetch(API+'/storage/v1/object/authenticated/wm-private-evidence/'+record.storage_path,{
-  method:'GET',headers:{apikey:KEY,Authorization:'Bearer '+app.token},cache:'no-store'});
+ const scope=wfWorkspaceScope();
+ const assertScope=()=>{
+  if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，已取消附件下載');
+ };
+ let response,blob;
+ try{
+  response=await fetch(API+'/storage/v1/object/authenticated/wm-private-evidence/'+record.storage_path,{
+   method:'GET',headers:{apikey:KEY,Authorization:'Bearer '+app.token},cache:'no-store'});
+ }finally{assertScope();}
  if(!response.ok)throw Error('沒有檔案權限或文件已不存在 ('+response.status+')');
- const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+ try{blob=await response.blob();}
+ finally{assertScope();}
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=record.filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
