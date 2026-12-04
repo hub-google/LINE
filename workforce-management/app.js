@@ -2178,7 +2178,7 @@ function reportCell(v){
  const x=String(v??'');return '"'+(/^\s*[=+\-@]/.test(x)?"'"+x:x).replaceAll('"','""')+'"';
 }
 const wfDetailPunchHeaders=['員工編號','員工姓名','職稱','班次開始日','上班時間','下班時間','實際工作分鐘','資料狀態'];
-const wfDetailLeaveHeaders=['員工編號','員工姓名','職稱','假別','核准開始','核准結束','區間內核准分鐘'];
+const wfDetailLeaveHeaders=['員工編號','員工姓名','職稱','假別','核准開始','核准結束','查詢區間重疊分鐘'];
 function wfReportDetailCriteria(){
  const mode=$('detailMode')?.value==='leave'?'leave':'punch';
  return {from:$('detailFrom')?.value,to:$('detailTo')?.value,branchId:$('detailBranch')?.value||'',
@@ -2187,7 +2187,7 @@ function wfReportDetailCriteria(){
   leaveKind:mode==='leave'?$('detailLeaveKind')?.value.trim()||'':''};
 }
 function wfDetailValues(row,mode){
- if(mode==='leave')return [row.code,row.name,row.jobTitle,row.leaveLabel,row.inAt,row.outAt,row.workMinutes];
+ if(mode==='leave')return [row.code,row.name,row.jobTitle,row.leaveLabel,row.inAt,row.outAt,row.overlapMinutes];
  return [row.code,row.name,row.jobTitle,row.day,row.inAt,row.outAt||'',row.workMinutes,row.incomplete?'未完成':'已配對'];
 }
 function reportDownload(){
@@ -2284,35 +2284,42 @@ async function runAttendanceDetail(){
   people=(previewData?.members||[]).filter(branchDeptMember);
  }else{
   if(ownOnly&&!userId)throw Error('無法確認員工身分');
+  const memberFilter={select:'id,tenant_id,user_id,employee_code,display_name,branch_id,department_id,job_title',order:'id.asc'};
+  if(memberId)memberFilter.id='eq.'+memberId;
+  if(branchId)memberFilter.branch_id='eq.'+branchId;
+  if(departmentId)memberFilter.department_id='eq.'+departmentId;
+  if(jobTitle)memberFilter.job_title='eq.'+jobTitle;
+  if(ownOnly)memberFilter.user_id='eq.'+userId;
+  people=(await readPages('wm_members',memberFilter,'員工')).filter(branchDeptMember);
+  if(people.some(m=>!/^[a-z0-9-]+$/i.test(m.id)))throw Error('無法確認員工範圍，請重新查詢');
   const eventsFilter=isLeave?{select:'id,tenant_id,member_id,kind,status,leave_kind,leave_policy_id,starts_at,ends_at',
    kind:'eq.leave',status:'eq.approved',starts_at:'lt.'+new Date(endMs).toISOString(),
    ends_at:'gt.'+new Date(startMs).toISOString(),order:'starts_at.asc,id.asc'}:
    {select:'tenant_id,member_id,kind,punched_at,id',punched_at:'gte.'+new Date(dayAdd(from,-1)+'T00:00:00+08:00').toISOString(),
     order:'punched_at.asc,id.asc'};
   if(isLeave&&leaveKind)eventsFilter.leave_kind='eq.'+leaveKind;
-  if(memberId)eventsFilter.member_id='eq.'+memberId;
   const params=new URLSearchParams(eventsFilter);
   if(!isLeave)params.append('punched_at','lt.'+new Date(dayAdd(to,2)+'T00:00:00+08:00').toISOString());
-  entries=await readPages(isLeave?'wm_requests':'wm_punches',params,isLeave?'核准請假':'打卡事件');
-  if(isLeave)entries=entries.filter(datePredicate);
-  if(entries.length){
-   const memberFilter={select:'id,tenant_id,user_id,employee_code,display_name,branch_id,department_id,job_title',order:'id.asc'};
-   if(memberId)memberFilter.id='eq.'+memberId;
-   if(branchId)memberFilter.branch_id='eq.'+branchId;
-   if(departmentId)memberFilter.department_id='eq.'+departmentId;
-   if(jobTitle)memberFilter.job_title='eq.'+jobTitle;
-   if(ownOnly)memberFilter.user_id='eq.'+userId;
-   people=(await readPages('wm_members',memberFilter,'員工')).filter(branchDeptMember);
+  // Only fetch events for the already filtered, RLS-visible employee IDs. Bound the
+  // IN URL size and require the entire scoped result or fail without a partial export.
+  for(let offset=0;offset<people.length;offset+=50){
+   const ids=people.slice(offset,offset+50).map(row=>row.id),allowed=new Set(ids);
+   params.set('member_id','in.('+ids.join(',')+')');
+   const batch=await readPages(isLeave?'wm_requests':'wm_punches',params,isLeave?'核准請假':'打卡事件');
+   if(batch.some(r=>!allowed.has(r.member_id)))throw Error('明細回應超出員工範圍，請重新查詢');
+   entries.push(...batch);
+   if(entries.length>5000)throw Error('明細超過 5,000 筆，請縮小查詢範圍');
   }
+  if(isLeave)entries=entries.filter(datePredicate);
  }
  const permitted=new Map(people.map(m=>[m.id,m]));
  entries=entries.filter(r=>permitted.has(r.member_id));
  const leaveLabels=new Map((previewData?.leavePolicies||[]).map(p=>[p.id,p.label]));
- const rows=isLeave?entries.map(r=>{
+ const rows=isLeave?entries.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||a.id.localeCompare(b.id)).map(r=>{
   const m=permitted.get(r.member_id);
-  const workMinutes=Math.round((Math.min(Date.parse(r.ends_at),endMs)-Math.max(Date.parse(r.starts_at),startMs))/60000);
+  const overlapMinutes=Math.round((Math.min(Date.parse(r.ends_at),endMs)-Math.max(Date.parse(r.starts_at),startMs))/60000);
   return {code:m.employee_code,name:m.display_name,jobTitle:m.job_title||'',leaveLabel:leaveLabels.get(r.leave_policy_id)||kind(r.leave_kind),
-   inAt:taiStamp(r.starts_at),outAt:taiStamp(r.ends_at),workMinutes};
+   inAt:taiStamp(r.starts_at),outAt:taiStamp(r.ends_at),overlapMinutes};
  }):attendanceRows(entries,from,to,id=>permitted.get(id));
  assertScope();assertCriteria();
  app.attendanceDetail={...criteria,scope,criteriaKey,rows,eventCount:entries.length};
@@ -2345,7 +2352,7 @@ reports=function(){
   '<div class="flex"><button class="btn primary" data-extra="runAttendanceDetail">查詢出勤明細</button>'+
   '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button></div>';
  const tableRows=rows.map(r=>tr(wfDetailValues(r,d.mode).map(esc)));
- const countLabel=isLeave?'已核准請假 '+rows.length+' 筆，分鐘數僅計入所選期間。':
+ const countLabel=isLeave?'已核准請假 '+rows.length+' 筆。顯示與查詢期間重疊的時間，不等於扣除假額。':
   '範圍內打卡事件 '+(d?.eventCount||0)+' 筆，配對 '+rows.length+' 筆。休息時段從工作分鐘扣除；不代表正式法定薪資工時。';
  $('appContent').insertAdjacentHTML('beforeend',
   panel('可篩選的出勤原始明細',dates+

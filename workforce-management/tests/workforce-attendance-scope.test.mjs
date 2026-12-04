@@ -95,10 +95,11 @@ test('approved leave matches all report filters, includes clipped cross-midnight
    assert.equal(q.get('kind'),'eq.leave');
    assert.equal(q.get('status'),'eq.approved');
    assert.equal(q.get('leave_kind'),'eq.annual');
+   assert.equal(q.get('member_id'),'in.(qa-member)');
    assert.equal(q.get('starts_at'),'lt.2026-12-03T16:00:00.000Z');
    assert.equal(q.get('ends_at'),'gt.2026-12-02T16:00:00.000Z');
    return [approved,{...approved,id:'leave-2',status:'pending'},
-    {...approved,id:'leave-3',leave_kind:'sick'},{...approved,id:'leave-4',member_id:'other'}];
+    {...approved,id:'leave-3',leave_kind:'sick'}];
   }
   assert.equal(q.get('job_title'),'eq.店員 ＆ 服務');
   assert.equal(q.get('department_id'),'eq.retail');
@@ -107,10 +108,13 @@ test('approved leave matches all report filters, includes clipped cross-midnight
  }});
  await f.ctx.runAttendanceDetail();
  const d=f.ctx.wfCurrentAttendanceDetail();
- assert.equal(d.rows.length,1);assert.equal(d.rows[0].workMinutes,120);
+ assert.equal(d.rows.length,1);assert.equal(d.rows[0].overlapMinutes,120);
+ assert.equal(d.rows[0].workMinutes,undefined);
  assert.equal(d.rows[0].leaveLabel,'原版特休');
  f.ctx.reportDownload();
  assert.equal(f.csv[0].split('\r\n').length,2);
+ assert.match(f.csv[0],/查詢區間重疊分鐘/);
+ assert.doesNotMatch(f.csv[0],/扣除假額|區間內核准分鐘/);
  assert.match(f.csv[0],/"QA-1","QA Employee","店員 ＆ 服務","原版特休".*,"120"$/);
  f.dom.detailJobTitle.value='other';
  assert.throws(()=>f.ctx.reportDownload(),/條件已變更/);
@@ -119,7 +123,7 @@ test('approved leave matches all report filters, includes clipped cross-midnight
 
 test('employee report refuses unrelated roster rows and exports a deliberate zero-row result',async()=>{
  const f=filteredReport({manager:false,respond:(table,q)=>{
-  if(table==='wm_requests')return [{...approved,member_id:'unrelated'}];
+  assert.equal(table,'wm_members','do not fetch any events for an empty authorized match');
   assert.equal(q.get('user_id'),'eq.fixture-a-user');
   return [{...staff,id:'unrelated',user_id:'another-user'}];
  }});
@@ -136,8 +140,9 @@ test('job filter is applied to punched results beyond the first fetched page',as
  const f=filteredReport({fields:{detailMode:'punch'},respond:(table,q)=>{
   if(table==='wm_punches'){
    assert.equal(q.getAll('punched_at').length,2);
+   assert.equal(q.get('member_id'),'in.(qa-member)');
    assert.equal(q.get('order'),'punched_at.asc,id.asc');
-   if(q.get('offset')==='0')return Array.from({length:500},(_,i)=>({...matchingIn,id:'older-'+i,member_id:'other'}));
+   if(q.get('offset')==='0')return Array.from({length:500},(_,i)=>({...matchingIn,id:'older-'+i,punched_at:'2026-12-02T09:00:00+08:00',kind:'BREAK_END'}));
    assert.equal(q.get('offset'),'500');
    return [matchingIn,matchingOut];
   }
@@ -154,8 +159,30 @@ test('unexpected tenant or repeated report page fails closed instead of publishi
  const f=filteredReport({respond:()=>[{...approved,tenant_id:'wrong'}]});
  await assert.rejects(f.ctx.runAttendanceDetail(),/資料異動/);
  assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
- const repeat=filteredReport({respond:(_table,q)=>q.get('offset')==='0'?
+ const repeat=filteredReport({respond:(table,q)=>table==='wm_members'?[staff]:q.get('offset')==='0'?
   Array.from({length:500},(_,i)=>({...approved,id:'row-'+i})):[{...approved,id:'row-0'}]});
  await assert.rejects(repeat.ctx.runAttendanceDetail(),/資料異動/);
  assert.equal(repeat.ctx.wfCurrentAttendanceDetail(),null);
+});
+
+test('selective roster limits event URL batches and does not consume unrelated event capacity',async()=>{
+ const requested=[];
+ const matching=Array.from({length:51},(_,i)=>({...staff,id:'approved-staff-'+i}));
+ const f=filteredReport({respond:(table,q)=>{
+  if(table==='wm_members'){
+   assert.equal(q.get('job_title'),'eq.店員 ＆ 服務');
+   return [...matching,{...staff,id:'unrelated-staff',job_title:'unmatched'}];
+  }
+  const list=q.get('member_id');
+  assert.match(list,/^in\.\(/);
+  assert.doesNotMatch(list,/unrelated/);
+  requested.push(list.slice(4,-1).split(','));
+  return requested.length===2?[{...approved,member_id:matching.at(-1).id}]:[];
+ }});
+ await f.ctx.runAttendanceDetail();
+ assert.deepEqual(requested.map(x=>x.length),[50,1]);
+ assert.equal(f.ctx.wfCurrentAttendanceDetail().rows.length,1);
+ const injected=filteredReport({respond:table=>table==='wm_members'?[staff]:[{...approved,member_id:'unrelated'}]});
+ await assert.rejects(injected.ctx.runAttendanceDetail(),/超出員工範圍/);
+ assert.equal(injected.ctx.wfCurrentAttendanceDetail(),null);
 });

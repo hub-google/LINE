@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import './workforce-attendance-scope.test.mjs';
 
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const migration=name=>readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
