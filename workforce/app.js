@@ -2886,7 +2886,7 @@ function wfHistoryRange(from,to){
  return {begin:new Date(from+'T00:00:00+08:00').toISOString(),
    end:new Date(dayAdd(to,1)+'T00:00:00+08:00').toISOString()};
 }
-async function wfHistoryPages(table,columns,conditions,count){
+async function wfHistoryPages(table,columns,conditions,count,read=query){
  const rows=[],size=500;
  if(!Number.isSafeInteger(count)||count<0)throw Error('伺服器的出勤事件筆數格式錯誤');
  for(let offset=0;offset<count;offset+=size){
@@ -2896,7 +2896,7 @@ async function wfHistoryPages(table,columns,conditions,count){
      (table==='wm_punches')?'punched_at.asc,id.asc':
      (table==='wm_attendance_adjustments')?'created_at.asc,id.asc':'created_at.asc,id.asc')+
    '&limit='+take+'&offset='+offset;
-  const part=await query(table,params);
+  const part=await read(table,params);
   if(!Array.isArray(part)||part.length!==take)
     throw Error('讀取 '+table+' 第 '+(offset+1)+' 筆時缺少資料，已取消匯出');
   rows.push(...part);
@@ -2907,13 +2907,23 @@ async function wfHistoryPages(table,columns,conditions,count){
 }
 async function wfExportAttendanceHistory(from,to,memberId){
  if(app.mode!=='real'||!app.token||!app.tenantId)throw Error('請登入企業再下載');
- const tenant=app.tenantId,userToken=app.token;
+ const tenant=app.tenantId,scope=wfWorkspaceScope();
+ const assertScope=()=>{
+  if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，請重新下載');
+ };
+ // Every page belongs to the workspace that approved the export; rotating a token is not a switch.
+ const inScope=async request=>{
+  assertScope();
+  try{return await request();}
+  finally{assertScope();}
+ };
+ const read=(table,params)=>inScope(()=>query(table,params));
  const member=(app.data?.members||[]).find(m=>m.id===memberId);
  if(!member||(!manager()&&member.user_id!==app.user?.id))
   throw Error('無權匯出這位員工的出勤紀錄');
  const range=wfHistoryRange(from,to);
- const prepared=await call('/rest/v1/rpc/wm_prepare_attendance_export','POST',
-  {p_tenant:tenant,p_member:memberId,p_from:from,p_to:to},userToken);
+ const prepared=await inScope(()=>call('/rest/v1/rpc/wm_prepare_attendance_export','POST',
+  {p_tenant:tenant,p_member:memberId,p_from:from,p_to:to},app.token));
  if(!prepared||prepared.tenant_id!==tenant||prepared.member_id!==memberId)
   throw Error('伺服器未授權本次出勤匯出');
  const asOf=encodeURIComponent(prepared.as_of),t=encodeURIComponent(tenant),m=encodeURIComponent(memberId);
@@ -2922,23 +2932,23 @@ async function wfExportAttendanceHistory(from,to,memberId){
  const punches=await wfHistoryPages('wm_punches',
   'id,tenant_id,member_id,kind,punched_at,source,actor_id,idempotency_key',
   common+'&punched_at=gte.'+begin+'&punched_at=lt.'+end+
-   '&punched_at=lt.'+asOf,Number(prepared.punch_count));
+   '&punched_at=lt.'+asOf,Number(prepared.punch_count),read);
  const correctionFilters=common+'&kind=eq.correction&starts_at=lt.'+end+
   '&ends_at=gt.'+begin+'&created_at=lt.'+asOf;
  const corrections=await wfHistoryPages('wm_requests',
   'id,tenant_id,member_id,kind,correction_type,starts_at,ends_at,reason,status,created_at,reviewer_id,decided_at,decision_note',
-  correctionFilters,Number(prepared.correction_count));
+  correctionFilters,Number(prepared.correction_count),read);
  const adjustments=await wfHistoryPages('wm_attendance_adjustments',
   'id,tenant_id,member_id,request_id,corrected_start,corrected_end,created_at',
   common+'&corrected_start=lt.'+end+'&corrected_end=gt.'+begin+
-  '&created_at=lt.'+asOf,Number(prepared.adjustment_count));
+  '&created_at=lt.'+asOf,Number(prepared.adjustment_count),read);
  const actions=[];
  // Request IDs are selected by an RLS-authorized fetch, not derived from user input.
  for(let i=0;i<corrections.length;i+=25){
   const requestIds=corrections.slice(i,i+25).map(r=>r.id);
   const ids=requestIds.join(',');
   for(let actionOffset=0;;actionOffset+=500){
-   const chunk=await query('wm_request_actions','select=id,tenant_id,request_id,actor_id,action,note,at'+
+   const chunk=await read('wm_request_actions','select=id,tenant_id,request_id,actor_id,action,note,at'+
      '&tenant_id=eq.'+t+'&request_id=in.('+ids+')&at=lt.'+asOf+
      '&order=at.asc,id.asc&limit=500&offset='+actionOffset);
    if(!Array.isArray(chunk))throw Error('補卡審核歷程回傳資料不正確');
@@ -2951,7 +2961,7 @@ async function wfExportAttendanceHistory(from,to,memberId){
  if(actions.length!==Number(prepared.action_count)||
   new Set(actions.map(r=>r.id)).size!==actions.length)
   throw Error('補卡審核歷程筆數不一致，取消不完整匯出');
- if(tenant!==app.tenantId||userToken!==app.token)throw Error('登入企業已變更，請重新下載');
+ assertScope();
  const csv=[
   ['LINE Workforce｜出勤與補正原始紀錄'],
   ['匯出驗證編號',prepared.export_id],
