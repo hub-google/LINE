@@ -100,15 +100,17 @@ test('public DEMO uses its original RPC action and the explicit rejection reason
 const timelineId=n=>'67400000-0000-4000-8000-'+String(n).padStart(12,'0');
 const timelineTenant=timelineId(90),timelineRequest=timelineId(91),timelineMember=timelineId(92);
 const initialAction={tenant_id:timelineTenant,request_id:timelineRequest};
-function timelineFixture({review=false,own=true,read,count,seed=true}={}){
+function timelineFixture({review=false,own=true,read,count,seed=true,confirmWithdrawal,runAction}={}){
  const user=timelineId(93);
  const request={id:timelineRequest,tenant_id:timelineTenant,member_id:timelineMember,kind:'leave',status:'approved',created_at:'2026-12-01T01:00:00+00:00',starts_at:'2026-12-04T00:00:00+00:00',ends_at:'2026-12-04T04:00:00+00:00'};
  const app={mode:'real',token:'fixture',tenantId:timelineTenant,user:{id:user},tab:review?'approvals':'requests',
   data:{members:own?[{id:timelineMember,tenant_id:timelineTenant,user_id:user,status:'active'}]:[],requests:[request]}};
  const body={isConnected:true,textContent:'',innerHTML:''};
- const calls=[],countCalls=[];
+ const calls=[],countCalls=[],sent=[],confirmations=[];let generation=0;
  const ctx=vm.createContext({
-  app,URLSearchParams,wfWorkspaceScope:()=>app.tenantId+'|'+app.user.id,wfCanReview:id=>review&&id===timelineMember,
+  app,URLSearchParams,wfWorkspaceScope:()=>app.tenantId+'|'+app.user.id+'|'+generation,wfCanReview:id=>review&&id===timelineMember,
+  confirm:message=>{confirmations.push(message);return confirmWithdrawal?.()??true;},
+  action:async(name,payload)=>{sent.push([name,payload.id]);return runAction?.(name,payload);},
   role:()=>review?'manager':'employee',render:()=>{},today:()=> '2026-12-07',
   dayAdd:(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),
   call:async(url,method)=>{assert.equal(method,'HEAD');const q=new URLSearchParams(url.split('?')[1]);countCalls.push(q);
@@ -134,7 +136,7 @@ function timelineFixture({review=false,own=true,read,count,seed=true}={}){
   ctx.fixtureRequest=request;ctx.fixtureMember=timelineMember;
   vm.runInContext("wfHistoryState={key:wfRequestHistoryKey(),criteria:wfHistoryCriteria(),data:app.data,status:'ready',rows:[fixtureRequest],member:fixtureMember,counts:{leave:1},cursors:[],more:false};",ctx);
  }
- return {ctx,app,calls,body,request,countCalls};
+ return {ctx,app,calls,body,request,countCalls,sent,confirmations,scopeChanged:()=>{generation++;}};
 }
 
 test('authorized reviewer receives exact records, same-time stage before final, and no wire actor or notes',async()=>{
@@ -306,4 +308,73 @@ test('requests auto-load the recent authorized window only in-tab and restore it
  await f.ctx.wfQueueRequestHistory();
  assert.equal(f.countCalls.length,8);assert.equal(f.ctx.wfRequestHistoryPage().criteria.type,'all');
  assert.equal(f.ctx.wfRequestHistoryPage().criteria.from,'2026-11-07');
+});
+
+
+function olderPending(f,{kind='leave',status='pending',memberId=timelineMember,recent=false}={}){
+ Object.assign(f.request,{kind,status,member_id:memberId});
+ f.app.data.requests=Array.from({length:300},(_,i)=>({...f.request,id:timelineId(i+100),status:'approved'}));
+ if(recent)f.app.data.requests[0]=f.request;
+ f.ctx.wfChangeHistoryCriteria({type:kind});
+ vm.runInContext("wfHistoryState={key:wfRequestHistoryKey(),criteria:wfHistoryCriteria(),data:app.data,status:'ready',rows:[fixtureRequest],member:fixtureMember,counts:{[fixtureRequest.kind]:1},cursors:[],more:false};",f.ctx);
+}
+test('301st own pending leave or overtime is actionable and uses existing withdraw with exact scoped verification',async()=>{
+ for(const kind of ['leave','overtime']){
+  const f=timelineFixture();olderPending(f,{kind});
+  assert.match(f.ctx.wfHistoricWithdrawalButton(f.request),/withdrawHistoricRequest/);
+  await f.ctx.wfWithdrawHistoricRequest(timelineRequest);
+  assert.deepEqual(f.sent,[['withdraw',timelineRequest]]);
+  assert.deepEqual(f.confirmations,['撤回後不得恢復，確定嗎？']);
+  const confirms=f.calls.filter(([table])=>table==='wm_requests');
+  assert.equal(confirms.length,2);
+  for(const [,q] of confirms){
+   assert.equal(q.get('id'),'eq.'+timelineRequest);assert.equal(q.get('tenant_id'),'eq.'+timelineTenant);
+   assert.equal(q.get('member_id'),'eq.'+timelineMember);assert.equal(q.get('status'),'eq.pending');assert.equal(q.get('kind'),'eq.'+kind);
+   assert.equal(q.getAll('created_at').length,2);assert.doesNotMatch(q.get('select'),/reason|note|attachment/);
+  }
+ }
+});
+test('no duplicate recent withdrawal, and no historic action on terminal status, swap or another employee',async()=>{
+ for(const params of [{recent:true},{status:'approved'},{status:'withdrawn'},{kind:'swap'},{memberId:timelineId(99)}]){
+  const f=timelineFixture();olderPending(f,params);
+  assert.equal(f.ctx.wfHistoricWithdrawalButton(f.request),'');
+  await assert.rejects(f.ctx.wfWithdrawHistoricRequest(timelineRequest),/本人待審/);
+  assert.equal(f.calls.length,0);assert.deepEqual(f.sent,[]);
+ }
+ const account=timelineFixture();olderPending(account);
+ account.app.user={id:timelineId(88)};
+ await assert.rejects(account.ctx.wfWithdrawHistoricRequest(timelineRequest),/本人待審/);
+ assert.equal(account.calls.length,0);
+});
+test('confirmation cancel or an out-of-date server row makes no call to the existing RPC',async()=>{
+ const rejected=timelineFixture({confirmWithdrawal:()=>false});olderPending(rejected);
+ await rejected.ctx.wfWithdrawHistoricRequest(timelineRequest);
+ assert.deepEqual(rejected.sent,[]);assert.equal(rejected.confirmations.length,1);
+ let reads=0;
+ const changed=timelineFixture({read:(table,q,r)=>table==='wm_requests'?[{...r,status:++reads===1?'pending':'approved'}]:undefined});
+ olderPending(changed);
+ await assert.rejects(changed.ctx.wfWithdrawHistoricRequest(timelineRequest),/不再待審/);
+ assert.deepEqual(changed.sent,[]);assert.equal(changed.confirmations.length,1);
+});
+test('repeated clicks, a stale case while awaiting reads, and changed scope during confirmation never dispatch duplicates',async()=>{
+ let release,entered;
+ const wait=new Promise(r=>{release=r;}),first=new Promise(r=>{entered=r;});
+ let reads=0;
+ const f=timelineFixture({read:(table,q,r)=>table==='wm_requests'&&++reads===1?(entered(),wait.then(()=>[r])):undefined});
+ olderPending(f);
+ const pending=f.ctx.wfWithdrawHistoricRequest(timelineRequest);await first;
+ await f.ctx.wfWithdrawHistoricRequest(timelineRequest);release();await pending;
+ assert.deepEqual(f.sent,[['withdraw',timelineRequest]]);
+ let next,started;
+ const gate=new Promise(r=>{next=r;}),signal=new Promise(r=>{started=r;});
+ const stale=timelineFixture({read:(table,q,r)=>table==='wm_requests'?(started(),gate.then(()=>[r])):undefined});
+ olderPending(stale);
+ const out=stale.ctx.wfWithdrawHistoricRequest(timelineRequest);await signal;
+ const a=stale.app.tenantId;stale.app.tenantId=timelineId(18);stale.scopeChanged();
+ stale.app.tenantId=a;stale.scopeChanged();next();
+ await assert.rejects(out,/已變更/);assert.deepEqual(stale.sent,[]);assert.deepEqual(stale.confirmations,[]);
+ const during=timelineFixture({confirmWithdrawal:()=>{during.ctx.wfChangeHistoryCriteria({type:'overtime'});return true;}});
+ olderPending(during);
+ await assert.rejects(during.ctx.wfWithdrawHistoricRequest(timelineRequest),/已變更/);
+ assert.deepEqual(during.sent,[]);
 });
