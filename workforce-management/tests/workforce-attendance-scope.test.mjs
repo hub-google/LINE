@@ -69,19 +69,19 @@ function filteredReport({manager=true,respond,fields={}}){
   detailFrom:'2026-12-03',detailTo:'2026-12-03',detailMode:'leave',detailJobTitle:'店員 ＆ 服務',
   detailLeaveKind:'annual',detailBranch:'north',detailDepartment:'retail',detailMember:'',...fields
  }).map(([k,value])=>[k,{value}]));
- const calls=[],csv=[];
+ const calls=[],csv=[],workbooks=[],names=[];
  const ctx=vm.createContext({
-  app,URLSearchParams,$:id=>dom[id],wfAuthGeneration:0,manager:()=>manager,person:()=>null,
+  app,URLSearchParams,TextEncoder,$:id=>dom[id],wfAuthGeneration:0,manager:()=>manager,person:()=>null,
   kind:id=>id==='annual'?'新版特休':id,taiStamp:String,taiDay:t=>t.slice(0,10),render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
   query:async(table,params)=>{const q=new URLSearchParams(params);calls.push([table,q]);return respond(table,q);},
-  Blob:class{constructor(parts){csv.push(parts[0]);}},
+  Blob:class{constructor(parts,info){if(info.type.includes('spreadsheetml'))workbooks.push(parts);else csv.push(parts[0]);}},
   URL:{createObjectURL:()=>'',revokeObjectURL:()=>{}},setTimeout:()=>{},
-  document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}}
+  document:{createElement:()=>({click(){names.push(this.download);},remove(){}}),body:{appendChild(){}}}
  });
  vm.runInContext(between('let wfWorkspaceGeneration=0;','async function call(')+
   between('app.attendanceDetail=null;\n','const beforeAttendanceReport=reports;'),ctx);
- return {app,ctx,dom,calls,csv};
+ return {app,ctx,dom,calls,csv,workbooks,names};
 }
 const staff={id:'qa-member',tenant_id:reportTenant,user_id:'fixture-a-user',employee_code:'QA-1',
  display_name:'QA Employee',job_title:'店員 ＆ 服務',branch_id:'north',department_id:'retail'};
@@ -185,4 +185,42 @@ test('selective roster limits event URL batches and does not consume unrelated e
  const injected=filteredReport({respond:table=>table==='wm_members'?[staff]:[{...approved,member_id:'unrelated'}]});
  await assert.rejects(injected.ctx.runAttendanceDetail(),/超出員工範圍/);
  assert.equal(injected.ctx.wfCurrentAttendanceDetail(),null);
+});
+
+test('native Excel and existing CSV use the same authorized detail row and an unchanged, safe filename base',async()=>{
+ const f=filteredReport({respond:table=>table==='wm_members'?[staff]:[approved]});
+ await f.ctx.runAttendanceDetail();
+ f.ctx.reportDownload();
+ f.ctx.wfReportDetailExport('xlsx');
+ assert.deepEqual(f.names,['workforce-approved-leave-2026-12-03-2026-12-03.csv','workforce-approved-leave-2026-12-03-2026-12-03.xlsx']);
+ assert.match(f.csv[0],/"QA-1","QA Employee".*,"120"$/);
+ const zip=f.workbooks[0];
+ assert.equal(zip[0][0],0x50);assert.equal(zip[0][1],0x4b);
+ const t=new TextDecoder().decode(zip.find(part=>new TextDecoder().decode(part).includes('<sheetData>')));
+ assert.match(t,/QA Employee/);
+ assert.match(t,/<c r="G2" t="n"><v>120<\/v><\/c>/);
+ f.dom.detailMode.value='punch';
+ assert.throws(()=>f.ctx.wfReportDetailExport('xlsx'),/條件已變更/);
+ assert.throws(()=>f.ctx.reportDownload(),/條件已變更/);
+ assert.equal(f.workbooks.length,1);
+ f.app.tenantId='B';
+ assert.throws(()=>f.ctx.wfReportDetailExport('xlsx'),/目前企業/);
+});
+
+test('workbook escapes SpreadsheetML odd strings, limits text, and never creates a spreadsheet formula or link',()=>{
+ const f=filteredReport({respond:()=>[]});
+ const parts=f.ctx.wfDetailXlsxParts([
+  ['員工編號','說明','分鐘','備註','名稱'],
+  ['0001','=HYPERLINK("https://example.invalid")',0,'<n> & _x000D_ \r\u0000\uD800','繁體中文 🐉']
+ ],'punch');
+ assert.equal(parts.length,5);
+ assert.ok(parts.every(([path,xml])=>!path.includes('external')&&!xml.includes('TargetMode="External"')));
+ const xml=parts.at(-1)[1];
+ assert.match(xml,/r="A2" t="inlineStr".*0001/);
+ assert.match(xml,/r="B2" t="inlineStr".*HYPERLINK/);
+ assert.match(xml,/r="C2" t="n"><v>0<\/v>/);
+ assert.match(xml,/&lt;n&gt; &amp; _x005F_x000D_ _x000D_��/);
+ assert.match(xml,/繁體中文 🐉/);
+ assert.doesNotMatch(xml,/<f[ >]|<hyperlink|\u0000|\uD800/u);
+ assert.throws(()=>f.ctx.wfDetailXlsxParts([['x'.repeat(32768)]],'punch'),/長度/);
 });
