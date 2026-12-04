@@ -534,6 +534,57 @@ async function wfOpenHistoryReason(id){
   body.textContent=row.reason||'此筆申請沒有說明。';
  }catch{if(live())body.textContent='無法確認查閱權限或連線失敗。';}
 }
+// The existing recent-panel action stays unchanged. Only fill the gap for older
+// own pending requests that are present in a freshly scoped history page.
+const wfHistoricWithdrawals=new Map();
+function wfHistoricWithdrawal(id){
+ const page=wfRequestHistoryPage(),r=page?.rows.find(x=>x.id===id);
+ if(app.mode!=='real'||!app.token||!app.user?.id||!r||r.tenant_id!==app.tenantId||
+   !/^[a-f0-9-]{36}$/i.test(id)||!['leave','overtime'].includes(r.kind)||r.status!=='pending')return null;
+ const owner=(app.data?.members||[]).find(m=>m.id===r.member_id&&m.tenant_id===app.tenantId&&
+  m.user_id===app.user.id&&m.status==='active');
+ if(!owner||(app.data?.requests||[]).some(x=>x.id===id&&x.member_id===owner.id&&x.status==='pending'))return null;
+ return {page,row:r,owner};
+}
+function wfHistoricWithdrawalButton(row){
+ if(!wfHistoricWithdrawal(row.id))return '';
+ return ' <button type="button" class="btn small danger" data-extra="withdrawHistoricRequest" data-id="'+
+  esc(row.id)+'" aria-label="撤回這筆待審申請">撤回</button>';
+}
+async function wfWithdrawHistoricRequest(id){
+ const selected=wfHistoricWithdrawal(id);
+ if(!selected)throw Error('只能撤回目前可查詢的本人待審請假或加班');
+ const scope=wfWorkspaceScope(),tenant=app.tenantId,user=app.user.id,expectedRole=role();
+ const key=scope+'|'+id;
+ if(wfHistoricWithdrawals.has(key))return;
+ const flight={};wfHistoricWithdrawals.set(key,flight);
+ const check=()=>{
+  const current=wfHistoricWithdrawal(id);
+  if(scope!==wfWorkspaceScope()||current?.row!==selected.row||current?.page!==selected.page||
+    current?.owner!==selected.owner||wfHistoricWithdrawals.get(key)!==flight)
+   throw Error('查詢條件或登入範圍已變更，未送出撤回');
+ };
+ const verify=async()=>{
+  check();
+  const active=await wfVerifyScopedScheduleRole(tenant,user,expectedRole,check,'本人申請');
+  if(active.id!==selected.owner.id)throw Error('員工身分已變更，未送出撤回');
+  const q=wfRequestHistoryParams(selected.page.criteria,active.id);
+  q.set('id','eq.'+id);q.set('kind','eq.'+selected.row.kind);q.set('status','eq.pending');q.set('limit','2');
+  q.set('select','id,tenant_id,member_id,kind,status,created_at,starts_at,ends_at');
+  const rows=await query('wm_requests',q.toString());check();
+  const r=Array.isArray(rows)&&rows.length===1?rows[0]:null,v=selected.row;
+  if(!r||r.tenant_id!==tenant||r.member_id!==active.id||r.id!==id||r.kind!==v.kind||r.status!=='pending'||
+    r.created_at!==v.created_at||r.starts_at!==v.starts_at||r.ends_at!==v.ends_at)
+   throw Error('這筆申請已變更或不再待審，未送出撤回');
+ };
+ try{
+  await verify();check();
+  if(!confirm('撤回後不得恢復，確定嗎？'))return;
+  check();await verify();check();
+  // Use the original locked, ownership-checked RPC, history and reload path.
+  await action('withdraw',{id});
+ }finally{if(wfHistoricWithdrawals.get(key)===flight)wfHistoricWithdrawals.delete(key);}
+}
 function wfHistoryFiltersMarkup(info){
  const {from,to,type}=wfHistoryCriteria(),busy=info?.status==='loading';
  return '<div class="toolbar"><div class="field"><label for="wfHistoryFrom">送出起日（台灣）</label><input type="date" id="wfHistoryFrom" value="'+esc(from)+'"></div>'+
@@ -564,7 +615,7 @@ function requests(){
  heading(requestShortcutButtons());
  const rows=req.map(x=>tr([personLabel(x.member_id),esc(kind(x.kind))+(x.kind==='leave'?' · '+esc(kind(x.leave_kind)):'')+(x.kind==='overtime'?' · '+(x.overtime_timing==='advance'?'事前申請':x.overtime_timing==='retroactive'?'事後補提':'未分類'):'')+(x.kind==='correction'?' · '+esc(x.correction_type||(String(x.reason||'').match(/^【([^】]+)】/)||[])[1]||'未分類'):'') ,
  taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),demoMode?esc(x.reason||'—'):
- '<button type="button" class="btn small" data-extra="requestHistoryReason" data-id="'+esc(x.id)+'">查看說明</button>',wfRequestTimelineButton(x)]));
+ '<button type="button" class="btn small" data-extra="requestHistoryReason" data-id="'+esc(x.id)+'">查看說明</button>',wfRequestTimelineButton(x)+wfHistoricWithdrawalButton(x)]));
  const verifiedBalances=(app.data.leaveBalances||{})[sel]||[];
  const balances=verifiedBalances.length?verifiedBalances.map(b=>
    '<div class="bar-row"><span>'+esc(b.label)+' · '+esc(b.year)+'</span>'+
@@ -575,7 +626,7 @@ function requests(){
    '、已核准 '+Number(b.approved_hours).toFixed(1)+
    '、待審占用 '+Number(b.pending_hours).toFixed(1)+' 小時</p>').join(''):
    '<p class="muted">尚未為這位員工設定生效中的假別政策。</p>';;
- const requestTable=demoMode||info?.status==='ready'?table(['員工','項目','開始','結束','結果','說明','歷程'],rows):'';
+ const requestTable=demoMode||info?.status==='ready'?table(['員工','項目','開始','結束','結果','說明',demoMode?'歷程':'歷程／操作'],rows):'';
  $('appContent').innerHTML=panel('申請紀錄',filterBar+requestTable+(demoMode?'':wfHistoryFooter(info)))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
  if(!demoMode)void wfQueueRequestHistory();
 }
@@ -2866,6 +2917,7 @@ document.addEventListener('click',e=>{
    const dir=b.dataset.extra==='priorRequestHistory'?'prior':b.dataset.extra==='nextRequestHistory'?'next':'first';
    void wfLoadRequestHistory(dir).catch(err=>banner(err.message,true));
   }else if(b.dataset.extra==='requestHistoryReason')void wfOpenHistoryReason(b.dataset.id).catch(err=>banner(err.message,true));
+  else if(b.dataset.extra==='withdrawHistoricRequest')void wfWithdrawHistoricRequest(b.dataset.id).catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
   else if(b.dataset.extra==='shiftAudit')void wfOpenShiftAudit(b.dataset.id).catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='staffingCoverage'){
