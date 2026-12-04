@@ -1485,9 +1485,10 @@ function showEvidenceUploader(id){
   '<div class="modal-actions"><button type="button" class="btn primary" data-extra="evidenceUploadSubmit">上傳到企業私人空間</button></div>');
 }
 async function uploadEvidence(){
- if(app.mode!=='real'||!app.token)throw Error('需要企業登入');
+ const {tenantId,token,user}=app;
+ if(app.mode!=='real'||!token||!tenantId||!user?.id)throw Error('需要企業登入');
  if(app.busy)throw Error('正在執行其他操作，請重新嘗試');
- const file=$('evidenceFile')?.files?.[0],requestId=$('evidenceRequestId')?.value;
+ const input=$('evidenceFile'),file=input?.files?.[0],requestId=$('evidenceRequestId')?.value;
  if(!file||!requestId)throw Error('請選擇證明檔案');
  const types={'application/pdf':'.pdf','image/png':'.png','image/jpeg':'.jpg'};
  const ext=types[file.type];
@@ -1496,22 +1497,40 @@ async function uploadEvidence(){
  if(!r||r.status!=='pending')throw Error('這份申請已不接受新增附件');
  const existing=(app.data?.requestDocs||[]).filter(x=>x.request_id===requestId).length;
  if(existing>=5)throw Error('這份申請已達 5 份附件上限');
- const storagePath=app.tenantId+'/'+requestId+'/'+crypto.randomUUID()+ext;
+ const scope=wfWorkspaceScope(),authGeneration=wfAuthGeneration,actor=user.id;
+ const sameSession=()=>authGeneration===wfAuthGeneration&&app.mode==='real'&&app.user?.id===actor&&!!app.token;
+ const storagePath=tenantId+'/'+requestId+'/'+crypto.randomUUID()+ext;
+ const metadata={tenant_id:tenantId,request_id:requestId,storage_path:storagePath,
+  filename:file.name.slice(0,180),mime_type:file.type,byte_size:file.size,uploaded_by:actor};
+ let refreshed=false;
  app.busy=true;
  try{
   const response=await fetch(API+'/storage/v1/object/wm-private-evidence/'+storagePath,{
-   method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+app.token,
+   method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+token,
     'Content-Type':file.type,'x-upsert':'false'},body:file,cache:'no-store'});
+  if(!sameSession())throw Error('登入身分已變更，請回原企業確認附件狀態');
   if(!response.ok){
    const detail=await response.json().catch(()=>null);
    throw Error(detail?.message||detail?.error||'私人附件上傳失敗 ('+response.status+')');
   }
-  await call('/rest/v1/wm_request_documents','POST',{
-   tenant_id:app.tenantId,request_id:requestId,storage_path:storagePath,
-   filename:file.name.slice(0,180),mime_type:file.type,byte_size:file.size,
-   uploaded_by:app.user.id},app.token);
-  app.busy=false;closeModal();await reload(true);banner('已儲存私人附件並綁定申請單');
- }catch(error){app.busy=false;throw error;}
+  // The storage write already started under this actor. Finish only its original metadata.
+  await call('/rest/v1/wm_request_documents','POST',metadata,app.token);
+ }catch(error){
+  if(!sameSession())throw Error('登入身分已變更，請回原企業確認附件狀態');
+  if(scope!==wfWorkspaceScope())throw Error('企業已變更，請回原企業確認附件狀態');
+  throw error;
+ }finally{
+  app.busy=false;
+  if(app.reloadQueued||scope!==wfWorkspaceScope()){
+   app.reloadQueued=false;
+   refreshed=true;
+   await reload(true);
+  }
+ }
+ if(scope!==wfWorkspaceScope())return;
+ if($('evidenceFile')===input)closeModal();
+ if(!refreshed)await reload(true);
+ if(scope===wfWorkspaceScope())banner('已儲存私人附件並綁定申請單');
 }
 async function downloadEvidence(id){
  if(app.mode!=='real'||!app.token)throw Error('需要企業登入');
