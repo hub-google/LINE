@@ -2534,15 +2534,84 @@ function wfDetailValues(row,mode){
  if(mode==='leave')return [row.code,row.name,row.jobTitle,row.leaveLabel,row.inAt,row.outAt,row.overlapMinutes];
  return [row.code,row.name,row.jobTitle,row.day,row.inAt,row.outAt||'',row.workMinutes,row.incomplete?'未完成':'已配對'];
 }
-function reportDownload(){
+// Workbook-only OOXML packaging. No external relationships, macros, formulas or ZIP dependencies.
+function wfXlsxText(value){
+ const text=String(value??'');
+ if(text.length>32767)throw Error('欄位超出 Excel 可保存的長度，未產生檔案');
+ // SpreadsheetML reserves _xHHHH_; preserve literal occurrences. Use its required CR escape.
+ return text.replace(/_(?=x[0-9a-f]{4}_)/gi,'_x005F_')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu,'\uFFFD')
+  .replaceAll('\r','_x000D_').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
+function wfDetailXlsxParts(rows,mode){
+ const ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+ const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const packageRel='http://schemas.openxmlformats.org/package/2006/relationships';
+ const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ const sht=mode==='leave'?'已核准請假':'出勤明細';
+ let sheetUnits=0;
+ const worksheet=rows.map((row,i)=>{
+  const at=i+1;
+  const markup='<row r="'+at+'">'+row.map((value,j)=>{
+   const address=String.fromCharCode(65+j)+at;
+   return typeof value==='number'&&Number.isFinite(value)?
+    '<c r="'+address+'" t="n"><v>'+value+'</v></c>':
+    '<c r="'+address+'" t="inlineStr"><is><t xml:space="preserve">'+wfXlsxText(value)+'</t></is></c>';
+  }).join('')+'</row>';
+  sheetUnits+=markup.length;if(sheetUnits>8*1024*1024)throw Error('Excel 檔案過大，請縮短查詢期間');
+  return markup;
+ }).join('');
+ return [
+  ['[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+   '<Default Extension="xml" ContentType="application/xml"/>'+
+   '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
+   '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+  ['_rels/.rels','<Relationships xmlns="'+packageRel+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+  ['xl/workbook.xml','<workbook xmlns="'+ss+'" xmlns:r="'+rel+'"><sheets><sheet name="'+sht+'" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+  ['xl/_rels/workbook.xml.rels','<Relationships xmlns="'+packageRel+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+  ['xl/worksheets/sheet1.xml','<worksheet xmlns="'+ss+'"><sheetData>'+worksheet+'</sheetData></worksheet>']
+ ].map(([name,contents])=>[name,xml+contents]);
+}
+function wfDetailXlsxBlob(rows,mode){
+ const encoder=new TextEncoder(),files=wfDetailXlsxParts(rows,mode);
+ const local=[],central=[];
+ let offset=0,directorySize=0;
+ for(const [path,contents] of files){
+  const name=encoder.encode(path),data=encoder.encode(contents);
+  if(offset+data.length>8*1024*1024)throw Error('Excel 檔案過大，請縮短查詢期間');
+  let crc=0xFFFFFFFF;
+  for(const byte of data){
+   crc^=byte;
+   for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xEDB88320:0);
+  }
+  crc=(crc^0xFFFFFFFF)>>>0;
+  const entry=new Uint8Array(30+name.length),v=new DataView(entry.buffer);
+  v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(12,33,true);
+  v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);
+  v.setUint16(26,name.length,true);entry.set(name,30);
+  const dir=new Uint8Array(46+name.length),dv=new DataView(dir.buffer);
+  dv.setUint32(0,0x02014b50,true);dv.setUint16(4,20,true);dv.setUint16(6,20,true);dv.setUint16(14,33,true);
+  dv.setUint32(16,crc,true);dv.setUint32(20,data.length,true);dv.setUint32(24,data.length,true);
+  dv.setUint16(28,name.length,true);dv.setUint32(42,offset,true);dir.set(name,46);
+  local.push(entry,data);central.push(dir);offset+=entry.length+data.length;directorySize+=dir.length;
+ }
+ const end=new Uint8Array(22),ev=new DataView(end.buffer);
+ ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);
+ ev.setUint32(12,directorySize,true);ev.setUint32(16,offset,true);
+ return new Blob([...local,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function reportDownload(){return wfReportDetailExport('csv');}
+function wfReportDetailExport(format){
  const data=wfCurrentAttendanceDetail();
  if(!data)throw Error('請先查詢目前企業的出勤明細');
  if(JSON.stringify(wfReportDetailCriteria())!==data.criteriaKey)throw Error('篩選條件已變更，請先重新查詢');
  const rows=[data.mode==='leave'?wfDetailLeaveHeaders:wfDetailPunchHeaders,...data.rows.map(r=>wfDetailValues(r,data.mode))];
- const blob=new Blob(['\uFEFF'+rows.map(r=>r.map(reportCell).join(',')).join('\r\n')],
- {type:'text/csv;charset=utf-8'});
+ const isExcel=format==='xlsx';
+ const blob=isExcel?wfDetailXlsxBlob(rows,data.mode):
+  new Blob(['\uFEFF'+rows.map(r=>r.map(reportCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='workforce-'+(data.mode==='leave'?'approved-leave':'attendance')+'-'+data.from+'-'+data.to+'.csv';
+ a.href=url;a.download='workforce-'+(data.mode==='leave'?'approved-leave':'attendance')+'-'+data.from+'-'+data.to+(isExcel?'.xlsx':'.csv');
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 function attendanceRows(events,from,to,findMember=person){
@@ -2694,7 +2763,8 @@ reports=function(){
   '<input id="detailLeaveKind" maxlength="48" list="detailLeaveKinds" placeholder="全部已核准假別" value="'+esc(d?.leaveKind||'')+'">'+
   '<datalist id="detailLeaveKinds">'+leaveKinds.map(k=>'<option value="'+esc(k)+'" label="'+esc(kind(k))+'"></option>').join('')+'</datalist></div></div>'+
   '<div class="flex"><button class="btn primary" data-extra="runAttendanceDetail">查詢出勤明細</button>'+
-  '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button></div>';
+  '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button>'+
+  '<button class="btn" data-extra="exportAttendanceXlsx" '+(!d?'disabled':'')+'>下載明細 Excel (.xlsx)</button></div>';
  const tableRows=rows.map(r=>tr(wfDetailValues(r,d.mode).map(esc)));
  const countLabel=isLeave?'已核准請假 '+rows.length+' 筆。顯示與查詢期間重疊的時間，不等於扣除假額。':
   '範圍內打卡事件 '+(d?.eventCount||0)+' 筆，配對 '+rows.length+' 筆。休息時段從工作分鐘扣除；不代表正式法定薪資工時。';
@@ -2708,10 +2778,11 @@ for(const event of ['input','change'])$('appContent').addEventListener(event,e=>
  if(!['detailFrom','detailTo','detailBranch','detailDepartment','detailMember','detailJobTitle','detailMode','detailLeaveKind'].includes(e.target.id))return;
  const c=wfReportDetailCriteria(),d=wfCurrentAttendanceDetail(),leave=$('detailLeaveField');
  if(leave)leave.hidden=c.mode!=='leave';
- const button=$('appContent').querySelector('[data-extra="exportAttendanceDetail"]');
- if(button)button.disabled=!d||JSON.stringify(c)!==d.criteriaKey;
+ const disabled=!d||JSON.stringify(c)!==d.criteriaKey;
+ $('appContent').querySelectorAll('[data-extra="exportAttendanceDetail"],[data-extra="exportAttendanceXlsx"]')
+  .forEach(button=>{button.disabled=disabled;});
  const label=$('detailResultStatus');
- if(label&&button?.disabled)label.textContent='下方為上次查詢結果；條件已變更，請先重新查詢再下載。';
+ if(label&&disabled)label.textContent='下方為上次查詢結果；條件已變更，請先重新查詢再下載。';
 });
 document.addEventListener('click',async e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;
@@ -2719,6 +2790,7 @@ document.addEventListener('click',async e=>{
  try{
   if(b.dataset.extra==='runAttendanceDetail'){b.disabled=true;await runAttendanceDetail();}
   else if(b.dataset.extra==='exportAttendanceDetail')reportDownload();
+  else if(b.dataset.extra==='exportAttendanceXlsx')wfReportDetailExport('xlsx');
  }catch(error){banner(error.message,true);}
  finally{b.disabled=false;}
 });
