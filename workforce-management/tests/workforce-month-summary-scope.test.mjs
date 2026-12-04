@@ -10,17 +10,24 @@ function part(start,end){
  return s.slice(a,b);
 }
 const selection={year:2026,month:11};
+const demoId=s.match(/const DEMO_ID='([^']+)'/)[1];
 function report(tenant_id,name='Person '+tenant_id){
  return {tenant_id,...selection,rows:[{name,employee_code:tenant_id,scheduled_minutes:0,observed_minutes:0,
   leave_minutes:0,incomplete_count:0,hourly_rate:50,estimated_cost:1200}]};
 }
-function fixture({blocked=false}={}){
+function fixture({blocked=false,demoMode=false}={}){
  const app={mode:'real',tenantId:'A',user:{id:'fixture-user'},token:'token',busy:false,data:{closures:[]}};
+ if(demoMode)Object.assign(app,{mode:'demo',tenantId:demoId,user:null,token:null});
  let release,announce;
  const gate=new Promise(r=>{release=r;}),started=new Promise(r=>{announce=r;});
  const page={innerHTML:''},downloads=[],banners=[],reloads=[];
  const env=vm.createContext({
   app,wfAuthGeneration:0,wfWorkspaceGeneration:0,action:()=>{},dayAdd:()=> '2026-11-30',today:()=> '2026-12-04',
+  demo:async(name,{year,month})=>{
+   assert.equal(name,'month_report');
+   assert.equal(year,selection.year);assert.equal(month,selection.month);
+   return report(demoId,'Synthetic Demo Employee');
+  },
   call:async(path,method,{p_tenant})=>{
    assert.match(path,/wm_month_report$/);
    if(blocked){announce();await gate;}
@@ -100,4 +107,12 @@ test('a same-company preview does not replace an existing locked monthly snapsho
  f.env.monthCsvExport();
  assert.match(f.page.innerHTML,/Locked Person A/);
  assert.match(f.downloads[0],/Locked Person A/);
+});
+
+test('public DEMO monthly preview accepts the shared numeric SQL result contract',async()=>{
+ const f=fixture({demoMode:true});
+ await f.run();
+ assert.match(f.page.innerHTML,/Synthetic Demo Employee/);
+ f.env.monthCsvExport();
+ assert.match(f.downloads[0],/Synthetic Demo Employee/);
 });

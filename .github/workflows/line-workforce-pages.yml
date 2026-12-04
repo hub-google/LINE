@@ -54,6 +54,7 @@ jobs:
           node --test workforce-management/tests/workforce-auth-session.test.mjs
           node --test workforce-management/tests/workforce-workspace-reload.test.mjs
           node --test workforce-management/tests/workforce-import-and-swap.test.mjs
+          node --test workforce-management/tests/workforce-schedule-preview-scope.test.mjs
           node --test workforce-management/tests/workforce-employee-import-scope.test.mjs
           node --test workforce-management/tests/workforce-archive-export.test.mjs
           node --test workforce-management/tests/workforce-attendance-history-scope.test.mjs

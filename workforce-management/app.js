@@ -1167,10 +1167,14 @@ function proposeWorkforceWeek(){
  }
  return {suggestions,gaps,monday};
 }
+function wfCurrentSchedulePreview(){
+ const preview=app.autoSuggestions;
+ return preview?.scope===wfWorkspaceScope()&&preview.snapshot===app.data&&preview.date===app.date?preview:null;
+}
 const previousScheduleAuto=schedule;
 schedule=function(){
  previousScheduleAuto();
- const p=app.autoSuggestions;
+ const p=wfCurrentSchedulePreview()?.result;
  const controls=manager()?'<div class="flex"><button class="btn" data-extra="autoPreview">產生排班建議</button>'+
  (p?.suggestions?.length?'<button class="btn primary" data-extra="autoCommit">確認建立 '+p.suggestions.length+' 個班表草稿</button>':'')+'</div>':'';
  const preview=p?table(['員工','分店','開始','結束','建議原因'],
@@ -1188,12 +1192,18 @@ document.addEventListener('click',async e=>{
  try{
   if(b.dataset.extra==='importCsv')openCsvImport();
   else if(b.dataset.extra==='sampleCsv')downloadCsv();
-  else if(b.dataset.extra==='autoPreview'){app.autoSuggestions=proposeWorkforceWeek();render();}
-  else if(b.dataset.extra==='autoCommit'){
-   const assignments=app.autoSuggestions?.suggestions||[];
-   if(!assignments.length)throw Error('尚無可建立的班表建議');
+  else if(b.dataset.extra==='autoPreview'){
+   if(!manager()||!app.data)throw Error('沒有權限產生目前企業的排班建議');
+   app.autoSuggestions={scope:wfWorkspaceScope(),snapshot:app.data,date:app.date,result:proposeWorkforceWeek()};
+   render();
+  }else if(b.dataset.extra==='autoCommit'){
+   if(!manager())throw Error('沒有權限建立目前企業的班表草稿');
+   const preview=wfCurrentSchedulePreview(),assignments=preview?.result.suggestions||[];
+   if(!assignments.length)throw Error('請先依目前班表重新產生排班建議');
    if(!confirm('確認將 '+assignments.length+' 個建議寫入資料庫草稿？不會直接發布。'))return;
+   if(preview!==wfCurrentSchedulePreview())throw Error('企業或班表已變更，請重新產生排班建議');
    const result=await action('auto_draft',{assignments});
+   if(preview.scope!==wfWorkspaceScope())return;
    app.autoSuggestions=null;render();banner('已建立 '+(result?.draft_count||0)+' 個草稿，請主管逐一確認發布');
   }
  }catch(err){banner(err.message,true);}
