@@ -375,7 +375,7 @@ test('HR-RPT-05 range validation uses Taipei date boundaries and rejects over-fi
  assert.throws(()=>fn('bad date','2026-11-11'),/不正確/);
 });
 test('HR-ATT-10 / HR-RPT-05 audited CSV export rejects incomplete pages and duplicate records',async()=>{
- const start=src.indexOf('async function wfHistoryPages(table,columns,conditions,count){');
+ const start=src.indexOf('async function wfHistoryPages(');
  const end=src.indexOf('async function wfExportAttendanceHistory(',start);
  assert.ok(start>0&&end>start);
  let callCount=0;
