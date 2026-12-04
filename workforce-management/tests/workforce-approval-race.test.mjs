@@ -96,3 +96,91 @@ test('public DEMO uses its original RPC action and the explicit rejection reason
  assert.equal(f.requests[0].url,'demo:decide');
  assert.equal(f.requests[0].body.note,'純測試理由');
 });
+
+const timelineId=n=>'67400000-0000-4000-8000-'+String(n).padStart(12,'0');
+const timelineTenant=timelineId(90),timelineRequest=timelineId(91),timelineMember=timelineId(92);
+const initialAction={tenant_id:timelineTenant,request_id:timelineRequest};
+function timelineFixture({review=false,own=true,read}={}){
+ const user=timelineId(93);
+ const request={id:timelineRequest,tenant_id:timelineTenant,member_id:timelineMember,kind:'leave',status:'approved'};
+ const app={mode:'real',token:'fixture',tenantId:timelineTenant,user:{id:user},tab:review?'approvals':'requests',
+  data:{members:own?[{id:timelineMember,tenant_id:timelineTenant,user_id:user,status:'active'}]:[],requests:[request]}};
+ const body={isConnected:true,textContent:'',innerHTML:''};
+ const calls=[];
+ const ctx=vm.createContext({
+  app,URLSearchParams,wfWorkspaceScope:()=>app.tenantId+'|'+app.user.id,wfCanReview:id=>review&&id===timelineMember,
+  status:String,esc:String,taiStamp:String,table:(_headers,rows)=>rows.join(''),tr:cells=>cells.join('|'),
+  openModal:()=>{},$:()=>body,
+  query:async(name,url)=>{
+   const q=new URLSearchParams(url);calls.push([name,q]);
+   if(q.get('id')?.startsWith('gt.'))return [];
+   const x=read?.(name,q,request);
+   if(x!==undefined)return x;
+   return name==='wm_requests'?[request]:[];
+  }
+ });
+ const a=source.indexOf('function wfVisibleTimelineRequest('),b=source.indexOf('function requests()',a);
+ const end=source.indexOf('async function wfRunStaffingCoverage('),helper=source.indexOf('async function wfReadTenantKeyset(');
+ assert.ok(a>=0&&b>a&&helper>=0&&end>helper);
+ vm.runInContext(source.slice(a,b)+source.slice(helper,end),ctx);
+ return {ctx,app,calls,body,request};
+}
+
+test('authorized reviewer receives exact records, same-time stage before final, and no wire actor or notes',async()=>{
+ const same='2026-12-03T03:00:00.0002+00:00';
+ const f=timelineFixture({review:true,own:false,read:name=>name==='wm_request_actions'?[
+  {...initialAction,id:timelineId(1),at:same,action:'approved',actor_id:'never shown',note:'never shown'},
+  {...initialAction,id:timelineId(2),at:same,action:'approval_stage_2'},
+  {...initialAction,id:timelineId(3),at:'2026-12-03T03:00:00.0001+00:00',action:'approval_stage_1'},
+  {...initialAction,id:timelineId(4),at:'2026-12-02T02:00:00+00:00',action:'submitted'}
+ ]:undefined});
+ const result=await f.ctx.wfReadRequestTimeline(timelineRequest);
+ assert.equal(result.status,'approved');
+ assert.deepEqual(Array.from(result.rows,r=>r.event),['送出申請','第 1 關通過','第 2 關通過','申請最終核准']);
+ for(const row of result.rows)assert.deepEqual(Object.keys(row),['when','event']);
+ assert.equal(f.calls.length,4);
+ for(const [table,q] of f.calls){
+  assert.equal(q.get('tenant_id'),'eq.'+timelineTenant);
+  assert.ok(!q.get('select').match(/actor|note|attachment/));
+  if(table==='wm_request_actions')assert.equal(q.get('request_id'),'eq.'+timelineRequest);
+  if(table==='wm_requests')assert.equal(q.get('id'),'eq.'+timelineRequest);
+ }
+});
+
+test('unrelated or RLS-hidden request never triggers an action-log read; empty visible history is labeled unverifiable',async()=>{
+ const other=timelineFixture({own:false});
+ await assert.rejects(other.ctx.wfReadRequestTimeline(timelineRequest),/查閱權限/);
+ assert.equal(other.calls.length,0);
+ const hidden=timelineFixture({read:name=>name==='wm_requests'?[]:undefined});
+ await assert.rejects(hidden.ctx.wfReadRequestTimeline(timelineRequest),/無法由伺服器確認/);
+ assert.deepEqual(hidden.calls.map(x=>x[0]),['wm_requests']);
+ const empty=timelineFixture();
+ await empty.ctx.wfOpenRequestTimeline(timelineRequest);
+ assert.match(empty.body.innerHTML,/查不到可核對的簽核紀錄，不代表沒有進行過審核/);
+ assert.doesNotMatch(empty.body.innerHTML,/第 [1-9] 關通過/);
+});
+
+test('modal close, tab/company/request switch, or changed server final status fences stale timeline',async()=>{
+ for(const change of [
+  f=>{f.app.tenantId='different';},f=>{f.app.tab='overview';},f=>{f.app.data={...f.app.data};},f=>{f.body.isConnected=false;}
+ ]){
+  let release,announce;
+  const waiting=new Promise(r=>{release=r;}),started=new Promise(r=>{announce=r;});
+  const f=timelineFixture({read:name=>{if(name==='wm_request_actions'){announce();return waiting;}}});
+  const work=f.ctx.wfReadRequestTimeline(timelineRequest,()=>f.body.isConnected);
+  await started;change(f);release([]);
+  await assert.rejects(work,/範圍已變更/);
+  assert.equal(f.calls.length,2);
+ }
+ let seen=0;
+ const moved=timelineFixture({read:(name,_q,r)=>name==='wm_requests'?[{...r,status:++seen===1?'pending':'approved'}]:undefined});
+ await assert.rejects(moved.ctx.wfReadRequestTimeline(timelineRequest),/狀態剛完成更新/);
+});
+
+test('malformed unrelated history fails closed and unknown raw action codes are not rendered',async()=>{
+ const f=timelineFixture({read:name=>name==='wm_request_actions'?
+  [{...initialAction,id:timelineId(9),request_id:timelineId(19),at:'2026-12-03T03:00Z',action:'submitted'}]:undefined});
+ await assert.rejects(f.ctx.wfReadRequestTimeline(timelineRequest),/事件不完整/);
+ assert.equal(f.ctx.wfRequestActionLabel('__proto__'),'其他已記錄的處理');
+ assert.equal(f.ctx.wfRequestActionLabel('private_flag'),'其他已記錄的處理');
+});
