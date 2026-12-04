@@ -141,3 +141,80 @@ test('latest raw punch kinds map to recorded states with no synthetic clock or c
  await offline.env.wfRefreshLatestPunch();
  assert.equal(offline.calls.length,0);
 });
+
+const anomalyUuid=n=>'71200000-0000-4000-8000-'+String(n).padStart(12,'0');
+function ownAnomalyFixture({kind='missing_out',actorRole='employee',eventPatch={},shiftWire={},respond}={}){
+ const tenant=anomalyUuid(1),owner=anomalyUuid(2),user=anomalyUuid(3),shift=anomalyUuid(4),id=anomalyUuid(5);
+ const event={id,tenant_id:tenant,member_id:owner,shift_id:shift,kind,status:'open',expected_at:'2027-01-20T16:30:00Z',...eventPatch};
+ const own={id:owner,tenant_id:tenant,user_id:user,role:actorRole,status:'active'};
+ const app={mode:'real',tab:'anomalies',token:'synthetic',tenantId:tenant,user:{id:user},
+  data:{members:[own],attendanceCases:[event],shifts:[{id:shift,status:'published'}]}};
+ const reads=[],writes=[],modals=[];
+ const env=vm.createContext({app,URLSearchParams,wfAuthGeneration:0,wfWorkspaceGeneration:0,role:()=>actorRole,$:()=>({hidden:true}),
+  taiDay:s=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(s)),
+  today:()=> '2027-01-30',memberFilter:()=>'<select name="member_id"></select>',getSelected:()=>owner,esc:String,
+  openModal:(title,body)=>modals.push({title,body}),updateRequestDuration:()=>{},
+  query:async(table,params)=>{
+   const q=new URLSearchParams(params);reads.push([table,q]);
+   assert.equal(q.get('tenant_id'),'eq.'+tenant);
+   if(table==='wm_members')return [own];
+   assert.equal(q.get('member_id'),'eq.'+owner);
+   const custom=respond?.(table,q,event);
+   if(custom!==undefined)return custom;
+   if(table==='wm_shifts'){
+    assert.equal(q.get('id'),'eq.'+shift);assert.equal(q.get('status'),'eq.published');
+    return [{id:shift,tenant_id:tenant,member_id:owner,status:'published',...shiftWire}];
+   }
+   assert.equal(table,'wm_attendance_anomalies');assert.equal(q.get('id'),'eq.'+id);assert.equal(q.get('status'),'eq.open');
+   return [event];
+  },action:async(name,body)=>writes.push([name,body])
+ });
+ const part=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>0&&j>i);return source.slice(i,j);};
+ const scope=source.indexOf('function wfWorkspaceScope(){');
+ vm.runInContext(source.slice(scope,source.indexOf('\n}',scope)+2)+
+  part('function formFields(','function showShift(')+part('const REQUEST_KINDS=','function updateRequestDuration(')+
+  part('async function wfVerifyScopedScheduleRole(','function wfSchedulePeriod(')+part('const wfMissingPunchTypes=','function renderAttendanceCases('),env);
+ return {env,app,reads,writes,modals,id,event};
+}
+test('own open missing card opens the ordinary editable form, providing only type and Taipei date context',async()=>{
+ for(const [kind,expected] of [['missing_out','漏下班卡'],['missing_in','漏上班卡']]){
+  const f=ownAnomalyFixture({kind});
+  await f.env.wfOpenOwnMissingCorrection(f.id);
+  const form=f.modals[0];assert.equal(form.title,'補卡申請');
+  assert.match(form.body,/data-form="request" data-request-kind="correction"/);
+  assert.match(form.body,new RegExp('value="'+expected+'" selected'));
+  assert.match(form.body,/<time datetime="2027-01-21">2027-01-21<\/time>/);
+  assert.match(form.body,/name="starts_at" type="datetime-local" value=""/);
+  assert.match(form.body,/name="ends_at" type="datetime-local" value=""/);
+  assert.doesNotMatch(form.body,/16:30|00:30|2027-01-30|<select[^>]+name="member_id"/);
+  assert.equal(f.reads.filter(([table])=>table==='wm_attendance_anomalies').length,2);
+  assert.deepEqual(f.writes,[]);
+ }
+ const generic=ownAnomalyFixture();generic.env.showRequest('correction');
+ assert.match(generic.modals[0].body,/2027-01-30T09:00|2027-01-30T18:00/);
+ assert.doesNotMatch(generic.modals[0].body,/異常日期/);
+});
+test('missing card entry is unavailable to manager, wrong employee, resolved or non-missing anomaly',async()=>{
+ for(const option of [{actorRole:'manager'},{eventPatch:{member_id:anomalyUuid(90)}},
+  {eventPatch:{status:'resolved'}},{eventPatch:{kind:'late'}}]){
+  const f=ownAnomalyFixture(option);assert.equal(f.env.wfOwnMissingAnomaly(f.id),null);
+  await assert.rejects(f.env.wfOpenOwnMissingCorrection(f.id),/只能從本人/);
+  assert.equal(f.reads.length,0);assert.deepEqual(f.modals,[]);
+ }
+});
+test('cancelled, cross-company or removed anomaly cannot produce a correction form',async()=>{
+ for(const option of [{shiftWire:{status:'cancelled'}},{shiftWire:{tenant_id:anomalyUuid(80)}},
+  {respond:table=>table==='wm_attendance_anomalies'?[]:undefined}]){
+  const f=ownAnomalyFixture(option);await assert.rejects(f.env.wfOpenOwnMissingCorrection(f.id),/無法確認/);
+  assert.deepEqual(f.modals,[]);assert.deepEqual(f.writes,[]);
+ }
+});
+test('late case response after company A to B to A cannot open the old modal',async()=>{
+ let release,started;
+ const gate=new Promise(r=>{release=r;}),signal=new Promise(r=>{started=r;});
+ const f=ownAnomalyFixture({respond:(table,q,event)=>table==='wm_attendance_anomalies'?(started(),gate.then(()=>[event])):undefined});
+ const work=f.env.wfOpenOwnMissingCorrection(f.id);await signal;
+ const old=f.app.tenantId;f.app.tenantId=anomalyUuid(55);f.env.wfWorkspaceGeneration++;
+ f.app.tenantId=old;f.env.wfWorkspaceGeneration++;release();
+ await assert.rejects(work,/範圍已變更/);assert.deepEqual(f.modals,[]);assert.deepEqual(f.writes,[]);
+});
