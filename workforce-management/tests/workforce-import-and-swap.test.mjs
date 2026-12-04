@@ -496,9 +496,15 @@ test('SCH-04 cancelled history reads exact local day with existing role and stay
  assert.match(f.env.wfCancelledPanel(),/尚未查詢/);
  await f.env.wfReadCancelledHistory();
  const screen=f.env.wfCancelledPanel();assert.match(screen,/另一位.*23:30:00.*02:00:00.*cancelled/);
+ assert.match(screen,/class="wf-cancelled-history"/);
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ assert.match(css,/@media print\s*\{\s*\.wf-cancelled-history\s*\{\s*display:\s*none\s*!important/);
  assert.doesNotMatch(screen,/批次發布|data-shift-id|moveShift|shiftAudit|cancelShift/);
  await f.env.wfExportScopedSchedule('xlsx');
  assert.deepEqual(f.downloads[0].payload.rows.slice(1).map(r=>r.at(-1)),['draft','published']);
+ await f.env.exportCalendar();
+ assert.doesNotMatch(f.downloads[1].payload.text,/cancelled/);
+ assert.match(f.downloads[1].payload.text,/"draft".*"published"/s);
  f.state.data={shifts:[]};
  assert.match(f.env.wfCancelledPanel(),/尚未查詢/);
  await f.env.wfReadCancelledHistory();

@@ -2531,8 +2531,8 @@ function wfCancelledPanel(){
  const body='<p class="muted">以目前檢視的台灣起班日查詢，跨夜保留原班期。此清單不計入有效排班，不提供重新發布、取消人員或取消時間。</p>'+
   (lines.length?table(['員工','分店','原開始時間','原結束時間','狀態'],lines):
    '<p class="muted" role="status">'+text+'</p>');
- return panel('已取消班次',body,'<button type="button" class="btn small" data-extra="readCancelledShifts" '+
-  (result?.status==='loading'?'disabled':'')+'>查詢已取消班次</button>');
+ return '<div class="wf-cancelled-history">'+panel('已取消班次',body,'<button type="button" class="btn small" data-extra="readCancelledShifts" '+
+  (result?.status==='loading'?'disabled':'')+'>查詢已取消班次</button>')+'</div>';
 }
 function dateCard(day,compact=false){
  const shifts=(app.data?.shifts||[]).filter(x=>x.status!=='cancelled'&&taiDay(x.starts_at)===day)
