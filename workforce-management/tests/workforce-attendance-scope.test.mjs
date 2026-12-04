@@ -15,7 +15,7 @@ function fixture(){
   detailFrom:{value:'2026-12-01'},detailTo:{value:'2026-12-04'}};
  let resolvePage,calls=0;
  const ctx=vm.createContext({
-  app,$:id=>dom[id],wfAuthGeneration:0,manager:()=>true,person:()=>null,
+  app,URLSearchParams,$:id=>dom[id],wfAuthGeneration:0,manager:()=>true,person:()=>null,
   clearWorkforceQr:()=>{},closeModal:()=>{},reload:async()=>{},render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
   query:async()=>{calls++;return new Promise(r=>{resolvePage=r;});}
@@ -59,4 +59,130 @@ test('same-context request still completes and caches a valid result',async()=>{
  respond([]);
  await pending;
  assert.equal(ctx.wfCurrentAttendanceDetail().eventCount,0);
+});
+
+const reportTenant='fixture-a';
+function filteredReport({manager=true,respond,fields={}}){
+ const app={mode:'real',tenantId:reportTenant,user:{id:'fixture-a-user'},data:{members:[],leavePolicies:[
+  {id:'old-policy',leave_kind:'annual',label:'原版特休'}]}};
+ const dom=Object.fromEntries(Object.entries({
+  detailFrom:'2026-12-03',detailTo:'2026-12-03',detailMode:'leave',detailJobTitle:'店員 ＆ 服務',
+  detailLeaveKind:'annual',detailBranch:'north',detailDepartment:'retail',detailMember:'',...fields
+ }).map(([k,value])=>[k,{value}]));
+ const calls=[],csv=[];
+ const ctx=vm.createContext({
+  app,URLSearchParams,$:id=>dom[id],wfAuthGeneration:0,manager:()=>manager,person:()=>null,
+  kind:id=>id==='annual'?'新版特休':id,taiStamp:String,taiDay:t=>t.slice(0,10),render:()=>{},
+  dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
+  query:async(table,params)=>{const q=new URLSearchParams(params);calls.push([table,q]);return respond(table,q);},
+  Blob:class{constructor(parts){csv.push(parts[0]);}},
+  URL:{createObjectURL:()=>'',revokeObjectURL:()=>{}},setTimeout:()=>{},
+  document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}}
+ });
+ vm.runInContext(between('let wfWorkspaceGeneration=0;','async function call(')+
+  between('app.attendanceDetail=null;\n','const beforeAttendanceReport=reports;'),ctx);
+ return {app,ctx,dom,calls,csv};
+}
+const staff={id:'qa-member',tenant_id:reportTenant,user_id:'fixture-a-user',employee_code:'QA-1',
+ display_name:'QA Employee',job_title:'店員 ＆ 服務',branch_id:'north',department_id:'retail'};
+const approved={id:'leave-1',tenant_id:reportTenant,member_id:staff.id,kind:'leave',status:'approved',leave_kind:'annual',
+ leave_policy_id:'old-policy',starts_at:'2026-12-02T22:00:00+08:00',ends_at:'2026-12-03T02:00:00+08:00'};
+
+test('approved leave matches all report filters, includes clipped cross-midnight time and exports the exact displayed row',async()=>{
+ const f=filteredReport({respond:(table,q)=>{
+  assert.equal(q.get('tenant_id'),'eq.'+reportTenant);
+  if(table==='wm_requests'){
+   assert.equal(q.get('kind'),'eq.leave');
+   assert.equal(q.get('status'),'eq.approved');
+   assert.equal(q.get('leave_kind'),'eq.annual');
+   assert.equal(q.get('member_id'),'in.(qa-member)');
+   assert.equal(q.get('starts_at'),'lt.2026-12-03T16:00:00.000Z');
+   assert.equal(q.get('ends_at'),'gt.2026-12-02T16:00:00.000Z');
+   return [approved,{...approved,id:'leave-2',status:'pending'},
+    {...approved,id:'leave-3',leave_kind:'sick'}];
+  }
+  assert.equal(q.get('job_title'),'eq.店員 ＆ 服務');
+  assert.equal(q.get('department_id'),'eq.retail');
+  assert.equal(q.get('branch_id'),'eq.north');
+  return [staff,{...staff,id:'other',job_title:'different'}];
+ }});
+ await f.ctx.runAttendanceDetail();
+ const d=f.ctx.wfCurrentAttendanceDetail();
+ assert.equal(d.rows.length,1);assert.equal(d.rows[0].overlapMinutes,120);
+ assert.equal(d.rows[0].workMinutes,undefined);
+ assert.equal(d.rows[0].leaveLabel,'原版特休');
+ f.ctx.reportDownload();
+ assert.equal(f.csv[0].split('\r\n').length,2);
+ assert.match(f.csv[0],/查詢區間重疊分鐘/);
+ assert.doesNotMatch(f.csv[0],/扣除假額|區間內核准分鐘/);
+ assert.match(f.csv[0],/"QA-1","QA Employee","店員 ＆ 服務","原版特休".*,"120"$/);
+ f.dom.detailJobTitle.value='other';
+ assert.throws(()=>f.ctx.reportDownload(),/條件已變更/);
+ assert.equal(f.csv.length,1);
+});
+
+test('employee report refuses unrelated roster rows and exports a deliberate zero-row result',async()=>{
+ const f=filteredReport({manager:false,respond:(table,q)=>{
+  assert.equal(table,'wm_members','do not fetch any events for an empty authorized match');
+  assert.equal(q.get('user_id'),'eq.fixture-a-user');
+  return [{...staff,id:'unrelated',user_id:'another-user'}];
+ }});
+ await f.ctx.runAttendanceDetail();
+ assert.equal(f.ctx.wfCurrentAttendanceDetail().rows.length,0);
+ f.ctx.reportDownload();
+ assert.equal(f.csv[0].split('\r\n').length,1);
+ assert.doesNotMatch(f.csv[0],/QA Employee/);
+});
+
+test('job filter is applied to punched results beyond the first fetched page',async()=>{
+ const matchingIn={id:'match-in',tenant_id:reportTenant,member_id:staff.id,punched_at:'2026-12-03T09:00:00+08:00',kind:'IN'};
+ const matchingOut={...matchingIn,id:'match-out',punched_at:'2026-12-03T11:00:00+08:00',kind:'OUT'};
+ const f=filteredReport({fields:{detailMode:'punch'},respond:(table,q)=>{
+  if(table==='wm_punches'){
+   assert.equal(q.getAll('punched_at').length,2);
+   assert.equal(q.get('member_id'),'in.(qa-member)');
+   assert.equal(q.get('order'),'punched_at.asc,id.asc');
+   if(q.get('offset')==='0')return Array.from({length:500},(_,i)=>({...matchingIn,id:'older-'+i,punched_at:'2026-12-02T09:00:00+08:00',kind:'BREAK_END'}));
+   assert.equal(q.get('offset'),'500');
+   return [matchingIn,matchingOut];
+  }
+  return [staff,{...staff,id:'other',job_title:'unmatched'}];
+ }});
+ await f.ctx.runAttendanceDetail();
+ assert.equal(f.ctx.wfCurrentAttendanceDetail().rows.length,1);
+ assert.equal(f.ctx.wfCurrentAttendanceDetail().rows[0].workMinutes,120);
+ f.ctx.reportDownload();
+ assert.match(f.csv[0],/"QA-1","QA Employee","店員 ＆ 服務".*,"120","已配對"$/);
+});
+
+test('unexpected tenant or repeated report page fails closed instead of publishing a partial result',async()=>{
+ const f=filteredReport({respond:()=>[{...approved,tenant_id:'wrong'}]});
+ await assert.rejects(f.ctx.runAttendanceDetail(),/資料異動/);
+ assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
+ const repeat=filteredReport({respond:(table,q)=>table==='wm_members'?[staff]:q.get('offset')==='0'?
+  Array.from({length:500},(_,i)=>({...approved,id:'row-'+i})):[{...approved,id:'row-0'}]});
+ await assert.rejects(repeat.ctx.runAttendanceDetail(),/資料異動/);
+ assert.equal(repeat.ctx.wfCurrentAttendanceDetail(),null);
+});
+
+test('selective roster limits event URL batches and does not consume unrelated event capacity',async()=>{
+ const requested=[];
+ const matching=Array.from({length:51},(_,i)=>({...staff,id:'approved-staff-'+i}));
+ const f=filteredReport({respond:(table,q)=>{
+  if(table==='wm_members'){
+   assert.equal(q.get('job_title'),'eq.店員 ＆ 服務');
+   return [...matching,{...staff,id:'unrelated-staff',job_title:'unmatched'}];
+  }
+  const list=q.get('member_id');
+  assert.match(list,/^in\.\(/);
+  assert.doesNotMatch(list,/unrelated/);
+  requested.push(list.slice(4,-1).split(','));
+  return requested.length===2?[{...approved,member_id:matching.at(-1).id}]:[];
+ }});
+ await f.ctx.runAttendanceDetail();
+ assert.deepEqual(requested.map(x=>x.length),[50,1]);
+ assert.equal(f.ctx.wfCurrentAttendanceDetail().rows.length,1);
+ const injected=filteredReport({respond:table=>table==='wm_members'?[staff]:[{...approved,member_id:'unrelated'}]});
+ await assert.rejects(injected.ctx.runAttendanceDetail(),/超出員工範圍/);
+ assert.equal(injected.ctx.wfCurrentAttendanceDetail(),null);
 });
