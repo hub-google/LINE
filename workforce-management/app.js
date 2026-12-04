@@ -1804,6 +1804,189 @@ function wfOpenBatchPublishDrafts(){
   }finally{if(submit.isConnected)setControls();}
  };
 }
+// HR-SCH-04: review confirmed published staffing separately from planning suggestions.
+let wfStaffingCoverage=null;
+let wfStaffingRequest=null;
+function wfCanReadFullCoverage(){
+ return app.mode==='real'&&!!app.token&&app.tab==='schedule'&&['owner','hr'].includes(role());
+}
+function wfStaffingBranch(){
+ const branches=app.data?.branches||[];
+ return branches.find(b=>b.id===app.coverageBranch&&b.tenant_id===app.tenantId)||
+  branches.find(b=>b.tenant_id===app.tenantId);
+}
+function wfStaffingContext(){
+ return [wfWorkspaceScope(),app.tab,app.scheduleView,app.date,wfStaffingBranch()?.id].join('|');
+}
+function wfStaffingDays(date,view){
+ if(!/^\d{4}-\d\d-\d\d$/.test(date||'')||!Number.isFinite(Date.parse(date))||+date.slice(0,4)<2000||+date.slice(0,4)>2150)
+  throw Error('排班日期不適用於人力覆蓋查詢');
+ if(view==='day')return [date];
+ if(view==='month'){
+  const first=date.slice(0,7)+'-01';
+  return Array.from({length:31},(_,i)=>dayAdd(first,i)).filter(d=>d.slice(0,7)===date.slice(0,7));
+ }
+ const monday=dayAdd(date,-((new Date(date+'T12:00:00Z').getUTCDay()+6)%7));
+ return Array.from({length:7},(_,i)=>dayAdd(monday,i));
+}
+function wfStaffingWindows(rules,days){
+ const t=(day,clock)=>{
+  if(!/^\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?$/.test(clock||''))throw Error('最低人力班段格式無法確認');
+  const parsed=Date.parse(day+'T'+(clock.length===5?clock+':00':clock)+'+08:00');
+  if(!Number.isFinite(parsed))throw Error('最低人力班段格式無法確認');
+  return parsed;
+ };
+ if(!days.length)return [];
+ const viewStart=t(days[0],'00:00'),viewEnd=t(dayAdd(days.at(-1),1),'00:00');
+ return [dayAdd(days[0],-1),...days].flatMap(day=>
+  rules.filter(r=>r.weekday===new Date(day+'T12:00:00Z').getUTCDay()).map(rule=>{
+   const ruleStart=t(day,rule.starts_local),sameDayEnd=t(day,rule.ends_local);
+   const ruleEnd=sameDayEnd<=ruleStart?t(dayAdd(day,1),rule.ends_local):sameDayEnd;
+   if(!Number.isInteger(rule.needed)||rule.needed<1||rule.needed>100||ruleEnd<=ruleStart)
+    throw Error('最低人力需求格式無法確認');
+   return {ruleStart,ruleEnd,start:Math.max(ruleStart,viewStart),end:Math.min(ruleEnd,viewEnd),needed:rule.needed};
+  })).filter(w=>w.end>w.start).sort((a,b)=>a.start-b.start||a.ruleStart-b.ruleStart||a.needed-b.needed);
+}
+function wfPublishedCoverageSlices(windows,shifts,leaves){
+ const span=row=>{
+  const start=Date.parse(row.starts_at),end=Date.parse(row.ends_at);
+  if(!row.member_id||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)
+   throw Error('班次或核准請假時段無法確認');
+  return {member:row.member_id,start,end};
+ };
+ const schedule=shifts.map(span);
+ const absenceByMember=new Map();
+ for(const a of leaves.map(span)){
+  if(!absenceByMember.has(a.member))absenceByMember.set(a.member,[]);
+  absenceByMember.get(a.member).push(a);
+ }
+ return windows.map(w=>{
+  const marks=new Map([[w.start,new Map()],[w.end,new Map()]]);
+  const mark=(when,member,delta)=>{
+   if(!marks.has(when))marks.set(when,new Map());
+   const entries=marks.get(when);
+   entries.set(member,(entries.get(member)||0)+delta);
+  };
+  for(const shift of schedule){
+   if(shift.end<=w.start||shift.start>=w.end)continue;
+   let portions=[[Math.max(shift.start,w.start),Math.min(shift.end,w.end)]];
+   for(const a of absenceByMember.get(shift.member)||[]){
+    portions=portions.flatMap(([s,e])=>a.end<=s||a.start>=e?[[s,e]]:
+     [[s,Math.min(e,a.start)],[Math.max(s,a.end),e]].filter(([left,right])=>right>left));
+   }
+   for(const [s,e] of portions){mark(s,shift.member,+1);mark(e,shift.member,-1);}
+  }
+  const people=new Map(),slices=[];
+  const points=[...marks.keys()].sort((a,b)=>a-b);
+  for(let i=0;i+1<points.length;i++){
+   const start=points[i],end=points[i+1];
+   for(const [member,delta] of marks.get(start)){
+    const count=(people.get(member)||0)+delta;
+    if(count>0)people.set(member,count);else people.delete(member);
+   }
+   const covered=people.size,previous=slices.at(-1);
+   if(previous?.covered===covered)previous.end=end;
+   else slices.push({start,end,covered,missing:Math.max(0,w.needed-covered)});
+  }
+  return {...w,slices};
+ });
+}
+async function wfReadCoveragePages(table,filters,tenant,check){
+ const rows=[],ids=new Set(),maximum=5000;
+ let cursor='';
+ while(true){
+  check();
+  const q=new URLSearchParams(filters);
+  q.set('tenant_id','eq.'+tenant);q.set('order','id.asc');q.set('limit','250');
+  if(cursor)q.append('id','gt.'+cursor);
+  const page=await query(table,q.toString());
+  check();
+  if(!Array.isArray(page)||page.length>250)throw Error('來源分頁無法驗證，未產生人力統計');
+  if(!page.length)return rows;
+  for(const row of page){
+   if(row.tenant_id!==tenant||!/^[a-f0-9-]{36}$/i.test(row.id)||ids.has(row.id)||(cursor&&row.id.toLowerCase()<=cursor.toLowerCase()))
+    throw Error('來源分頁異常，未產生人力統計');
+   rows.push(row);ids.add(row.id);cursor=row.id;
+   if(rows.length>maximum)throw Error('資料超過 '+maximum+' 筆，請縮小排班檢視');
+  }
+ }
+}
+async function wfRunStaffingCoverage(){
+ if(!wfCanReadFullCoverage()||!app.user?.id)throw Error('只有負責人或人資能核對完整分店人力');
+ const branch=wfStaffingBranch(),context=wfStaffingContext(),snapshot=app.data,tenant=app.tenantId,user=app.user.id;
+ if(!branch)throw Error('請選擇目前企業的分店');
+ if(wfStaffingRequest?.context===context)throw Error('正在核對人力，請稍候');
+ const request={context,snapshot};
+ const current=()=>wfStaffingRequest===request&&snapshot===app.data&&wfCanReadFullCoverage()&&context===wfStaffingContext();
+ const check=()=>{if(!current())throw Error('排班或企業範圍已變更，請重新查詢');};
+ wfStaffingRequest=request;wfStaffingCoverage=null;
+ const page=(table,filters)=>wfReadCoveragePages(table,filters,tenant,check);
+ const validateRole=async()=>{
+  const rows=await page('wm_members',{select:'id,tenant_id,user_id,status,role',user_id:'eq.'+user,status:'eq.active'});
+  if(rows.length!==1||rows[0].user_id!==user||rows[0].status!=='active'||!['owner','hr'].includes(rows[0].role))
+   throw Error('無法確認完整分店資料權限，未產生人力統計');
+ };
+ const beginToast=()=>{if(current())render();};
+ try{
+  beginToast();
+  const days=wfStaffingDays(app.date,app.scheduleView);
+  await validateRole();
+  const rules=await page('wm_staffing_requirements',{select:'id,tenant_id,branch_id,weekday,starts_local,ends_local,needed',
+   branch_id:'eq.'+branch.id});
+  if(rules.some(r=>r.branch_id!==branch.id||!Number.isInteger(r.weekday)||r.weekday<0||r.weekday>6))
+   throw Error('最低人力需求不符合查詢範圍');
+  const windows=wfStaffingWindows(rules,days);
+  let result=[];
+  if(windows.length){
+   const left=new Date(Math.min(...windows.map(w=>w.start))).toISOString();
+   const right=new Date(Math.max(...windows.map(w=>w.end))).toISOString();
+   const shifts=await page('wm_shifts',{select:'id,tenant_id,branch_id,member_id,status,starts_at,ends_at',
+    branch_id:'eq.'+branch.id,status:'eq.published',starts_at:'lt.'+right,ends_at:'gt.'+left});
+   if(shifts.some(s=>s.branch_id!==branch.id||s.status!=='published'||!s.member_id))
+    throw Error('已發布班表不符合查詢範圍');
+   const members=[...new Set(shifts.map(s=>s.member_id))];
+   if(members.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))throw Error('班表人員範圍無法確認');
+   const leaves=[];
+   for(let offset=0;offset<members.length;offset+=50){
+    const group=members.slice(offset,offset+50),membership=new Set(group),selected='in.('+group.join(',')+')';
+    const verified=await page('wm_members',{select:'id,tenant_id',id:selected});
+    if(verified.length!==group.length||verified.some(m=>!membership.has(m.id)))
+     throw Error('分店人員資料不完整，未產生人力統計');
+    const approved=await page('wm_requests',{select:'id,tenant_id,member_id,kind,status,starts_at,ends_at',
+     member_id:selected,kind:'eq.leave',status:'eq.approved',starts_at:'lt.'+right,ends_at:'gt.'+left});
+    if(approved.some(x=>!membership.has(x.member_id)||x.kind!=='leave'||x.status!=='approved'))
+     throw Error('核准請假不符合查詢範圍');
+    leaves.push(...approved);
+    if(leaves.length>5000)throw Error('核准請假超過 5,000 筆，請縮小排班檢視');
+   }
+   result=wfPublishedCoverageSlices(windows,shifts,leaves);
+  }
+  await validateRole();check();
+  wfStaffingCoverage={context,snapshot,result};
+ }finally{
+  if(wfStaffingRequest===request){
+   wfStaffingRequest=null;
+   if(wfCanReadFullCoverage()&&context===wfStaffingContext()&&snapshot===app.data)render();
+  }
+ }
+}
+function wfStaffingPanel(){
+ if(!wfCanReadFullCoverage())return '';
+ const branch=wfStaffingBranch(),key=wfStaffingContext(),busy=wfStaffingRequest?.context===key;
+ const latest=key===wfStaffingCoverage?.context&&app.data===wfStaffingCoverage.snapshot?wfStaffingCoverage.result:null;
+ const branchSelector='<div class="field"><label for="wfStaffingBranch">分店</label>'+
+  '<select id="wfStaffingBranch">'+options((app.data?.branches||[]).filter(b=>b.tenant_id===app.tenantId),b=>b.name,branch?.id)+'</select></div>';
+ const rows=(latest||[]).flatMap(result=>result.slices.map(s=>tr([
+  esc(taiStamp(result.ruleStart)+' ～ '+taiStamp(result.ruleEnd)),esc(taiStamp(s.start)+' ～ '+taiStamp(s.end)),
+  result.needed,s.covered,s.missing?'<span class="chip rejected">缺 '+s.missing+' 人</span>':'達標'
+ ])));
+ return panel('已發布班表人力覆蓋',
+  '<p class="muted">依目前日／週／月檢視，計算同時排定人數，扣除已核准請假。草稿不計；這不是實際到班或工時法遵。</p>'+
+  '<div class="toolbar">'+branchSelector+
+  '<button class="btn" data-extra="staffingCoverage" '+(!branch||busy?'disabled':'')+'>'+(busy?'核對中…':'核對已發布人力')+'</button></div>'+
+  (latest?(latest.length?table(['最低人力班段','檢視區間（台灣）','最低需求','已排定','缺口'],rows):
+   '<p class="muted" role="status">此分店於所選期間沒有已設定的最低人力班段。</p>'):''));
+}
 function exportCalendar(){
  const rows=[['員工編號','姓名','門市','開始時間','結束時間','狀態'],
  ...calendarRows().map(s=>[person(s.member_id)?.employee_code||'',
@@ -1826,6 +2009,9 @@ function dateCard(day,compact=false){
  (shifts.length>(compact?3:50)?'<small>另 '+(shifts.length-(compact?3:50))+' 筆</small>':'')+
  (!shifts.length?'<small class="muted">無班次</small>':'')+'</div>';
 }
+$('appContent').addEventListener('change',e=>{
+ if(e.target.id==='wfStaffingBranch'){app.coverageBranch=e.target.value;render();}
+});
 const formerCalendar=schedule;
 schedule=function(){
  formerCalendar();
@@ -1837,6 +2023,7 @@ schedule=function(){
   '<button class="btn" data-extra="printSchedule">列印</button>'+
   (wfCanBatchPublish()?'<button class="btn" data-extra="batchPublishDrafts" '+(wfBatchDrafts().length?'':'disabled')+'>批次發布草稿</button>':'')+
   '</div>'));
+ if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  if(view==='week')return;
  const old=main.querySelector('.schedule-week');if(old)old.hidden=true;
  let dates=[];
@@ -1899,6 +2086,10 @@ document.addEventListener('click',e=>{
   else if(b.dataset.extra==='exportSchedule')exportCalendar();
   else if(b.dataset.extra==='printSchedule')window.print();
   else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
+  else if(b.dataset.extra==='staffingCoverage'){
+   const scope=wfStaffingContext();
+   void wfRunStaffingCoverage().catch(err=>{if(scope===wfStaffingContext())banner(err.message,true);});
+  }
   else if(b.dataset.extra==='moveShift')changeShiftDate(b.dataset.id);
  }catch(error){banner(error.message,true);}
 });

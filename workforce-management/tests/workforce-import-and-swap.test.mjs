@@ -163,3 +163,135 @@ test('batch double submit never sends a second patch and a late result cannot es
  release([{id:draftId(1),tenant_id:publishTenant,status:'published'}]);
  assert.equal(await result,null);
 });
+
+function staffingFixture({actor='owner',answer}={}){
+ const tenant=draftId(90),branch=draftId(91),user=draftId(92);
+ const state={mode:'real',token:'token',tenantId:tenant,tab:'schedule',scheduleView:'day',date:'2026-03-29',
+  user:{id:user},data:{branches:[{id:branch,tenant_id:tenant,name:'QA store'}]}};
+ const calls=[];
+ const a=app.indexOf('let wfStaffingCoverage='),b=app.indexOf('function exportCalendar()',a);
+ assert.ok(a>=0&&b>a,'read-only authoritative published coverage must exist');
+ const helpers=new Function('app','role','wfWorkspaceScope','dayAdd','query','render','options','panel','tr','esc','taiStamp','table',
+  app.slice(a,b)+';return {wfStaffingDays,wfStaffingWindows,wfPublishedCoverageSlices,wfReadCoveragePages,wfRunStaffingCoverage,wfStaffingPanel,value:()=>wfStaffingCoverage};')(
+  state,()=>actor,()=>state.tenantId+'|'+state.user.id,
+  (day,n)=>{const x=new Date(day+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);},
+  async(name,params)=>{const q=new URLSearchParams(params);calls.push([name,q]);return answer?.(name,q)??[];},
+  ()=>{},()=>'',(_title,html)=>html,row=>row.join('|'),String,t=>new Date(t).toISOString(),(_headers,rows)=>rows.join(''));
+ return {helpers,state,calls,tenant,branch,user};
+}
+const staffingRule={weekday:0,starts_local:'22:00',ends_local:'06:00:00',needed:2};
+function staffingSpan(member_id,starts_at,ends_at){return {member_id,starts_at,ends_at};}
+
+test('Taiwan coverage keeps overnight window and unions handoffs without counting same employee twice',()=>{
+ const f=staffingFixture(),h=f.helpers;
+ const [window]=h.wfStaffingWindows([staffingRule],['2026-03-29','2026-03-30']);
+ assert.equal(new Date(window.start).toISOString(),'2026-03-29T14:00:00.000Z');
+ assert.equal(new Date(window.end).toISOString(),'2026-03-29T22:00:00.000Z');
+ const shifts=[
+  staffingSpan('A','2026-03-29T22:00:00+08:00','2026-03-30T00:00:00+08:00'),
+  staffingSpan('A','2026-03-29T22:30:00+08:00','2026-03-29T23:30:00+08:00'),
+  staffingSpan('B','2026-03-30T00:00:00+08:00','2026-03-30T06:00:00+08:00'),
+  staffingSpan('C','2026-03-29T21:00:00+08:00','2026-03-30T06:00:00+08:00')
+ ];
+ const all=h.wfPublishedCoverageSlices([window],shifts,[])[0].slices;
+ assert.deepEqual(all,[{start:window.start,end:window.end,covered:2,missing:0}]);
+ const absences=[
+  staffingSpan('C','2026-03-30T01:00:00+08:00','2026-03-30T02:00:00+08:00'),
+  staffingSpan('C','2026-03-30T01:30:00+08:00','2026-03-30T02:30:00+08:00')
+ ];
+ const result=h.wfPublishedCoverageSlices([window],shifts,absences)[0].slices;
+ assert.deepEqual(result.map(x=>[new Date(x.start).toISOString(),new Date(x.end).toISOString(),x.covered,x.missing]),[
+  ['2026-03-29T14:00:00.000Z','2026-03-29T17:00:00.000Z',2,0],
+  ['2026-03-29T17:00:00.000Z','2026-03-29T18:30:00.000Z',1,1],
+  ['2026-03-29T18:30:00.000Z','2026-03-29T22:00:00.000Z',2,0]
+ ]);
+ assert.equal(h.wfPublishedCoverageSlices([window],[],[])[0].slices[0].missing,2);
+});
+
+test('published coverage needs verified role and complete selected branch data; manager cannot start a tenant-wide read',async()=>{
+ const manager=staffingFixture({actor:'manager'});
+ assert.equal(manager.helpers.wfStaffingPanel(),'');await assert.rejects(manager.helpers.wfRunStaffingCoverage(),/負責人或人資/);
+ assert.equal(manager.calls.length,0);
+ let f;let roleReads=0;
+ f=staffingFixture({actor:'hr',answer:(table,q)=>{
+  assert.equal(q.get('tenant_id'),'eq.'+f.tenant);
+  if(q.getAll('id').some(x=>x.startsWith('gt.')))return [];
+  if(table==='wm_members'&&q.has('user_id')){
+   roleReads++;assert.equal(q.get('user_id'),'eq.'+f.user);
+   return [{id:draftId(1),tenant_id:f.tenant,user_id:f.user,status:'active',role:'hr'}];
+  }
+  if(table==='wm_staffing_requirements'){
+   assert.equal(q.get('branch_id'),'eq.'+f.branch);
+   return [{...staffingRule,id:draftId(2),tenant_id:f.tenant,branch_id:f.branch}];
+  }
+  if(table==='wm_shifts'){
+   assert.equal(q.get('status'),'eq.published');
+   assert.equal(q.get('ends_at'),'gt.2026-03-29T14:00:00.000Z');
+   assert.equal(q.get('starts_at'),'lt.2026-03-29T16:00:00.000Z');
+   return [{...staffingSpan(draftId(3),'2026-03-29T21:30:00+08:00','2026-03-30T06:00:00+08:00'),
+    id:draftId(4),tenant_id:f.tenant,branch_id:f.branch,status:'published'}];
+  }
+  if(table==='wm_members'&&q.has('id'))return [{id:draftId(3),tenant_id:f.tenant}];
+  assert.equal(table,'wm_requests');assert.equal(q.get('member_id'),'in.('+draftId(3)+')');assert.equal(q.get('status'),'eq.approved');
+  return [];
+ }});
+ await f.helpers.wfRunStaffingCoverage();
+ assert.equal(roleReads,2);
+ assert.match(f.helpers.wfStaffingPanel(),/缺 1 人/);
+ assert.match(f.helpers.wfStaffingPanel(),/不是實際到班/);
+ assert.ok(f.calls.some(([_,q])=>q.getAll('id').some(x=>x.startsWith('gt.'))),'even a short page is followed by a completion check');
+});
+
+test('missing roster or rolled-back scope cannot create misleading staffing counts',async()=>{
+ let f;
+ f=staffingFixture({answer:(table,q)=>{
+  if(q.getAll('id').some(x=>x.startsWith('gt.')))return [];
+  if(table==='wm_members'&&q.has('user_id'))return [{id:draftId(1),tenant_id:f.tenant,user_id:f.user,status:'active',role:'owner'}];
+  if(table==='wm_staffing_requirements')return [{...staffingRule,id:draftId(2),tenant_id:f.tenant,branch_id:f.branch}];
+  if(table==='wm_shifts')return [{...staffingSpan(draftId(9),'2026-03-29T21:30:00+08:00','2026-03-30T06:00:00+08:00'),
+   id:draftId(4),tenant_id:f.tenant,branch_id:f.branch,status:'published'}];
+  return [];
+ }});
+ await assert.rejects(f.helpers.wfRunStaffingCoverage(),/人員資料不完整/);
+ assert.equal(f.helpers.value(),null);
+ let release;
+ const old=staffingFixture({answer:()=>new Promise(r=>{release=r;})});
+ const pending=old.helpers.wfRunStaffingCoverage();
+ old.state.date='2026-03-30';
+ release([]);
+ await assert.rejects(pending,/範圍已變更/);
+ assert.equal(old.helpers.value(),null);
+});
+
+test('more rows always need advancing canonical tenant keysets, never a partial result',async()=>{
+ let f;
+ f=staffingFixture({answer:()=>[{id:draftId(4),tenant_id:f.tenant}]});
+ await assert.rejects(f.helpers.wfReadCoveragePages('wm_shifts',{},f.tenant,()=>{}),/分頁異常/);
+ assert.equal(f.calls.length,2);
+ const other=staffingFixture({answer:()=>[{id:draftId(4),tenant_id:'wrong'}]});
+ await assert.rejects(other.helpers.wfReadCoveragePages('wm_shifts',{},other.tenant,()=>{}),/分頁異常/);
+});
+
+
+test('published coverage includes preceding overnight and clips both view edges while retaining rule labels',()=>{
+ const {helpers:h}=staffingFixture();
+ const rule={weekday:1,starts_local:'22:00',ends_local:'02:00',needed:3};
+ const utc=x=>new Date(x).toISOString();
+ const [startDay]=h.wfStaffingWindows([rule],['2026-12-07']);
+ assert.equal(utc(startDay.start),'2026-12-07T14:00:00.000Z');
+ assert.equal(utc(startDay.end),'2026-12-07T16:00:00.000Z');
+ assert.equal(utc(startDay.ruleEnd),'2026-12-07T18:00:00.000Z');
+ const [nextDay]=h.wfStaffingWindows([rule],['2026-12-08']);
+ assert.equal(utc(nextDay.ruleStart),'2026-12-07T14:00:00.000Z');
+ assert.equal(utc(nextDay.start),'2026-12-07T16:00:00.000Z');
+ assert.equal(utc(nextDay.end),'2026-12-07T18:00:00.000Z');
+ const monthDays=h.wfStaffingDays('2026-12-08','month');
+ const first=h.wfStaffingWindows([rule],monthDays)[0];
+ assert.equal(utc(first.start),'2026-11-30T16:00:00.000Z');
+ assert.equal(utc(first.ruleStart),'2026-11-30T14:00:00.000Z');
+ const sunday={...rule,weekday:0};
+ const week=h.wfStaffingWindows([sunday],h.wfStaffingDays('2026-12-09','week'));
+ assert.equal(utc(week[0].start),'2026-12-06T16:00:00.000Z');
+ assert.equal(utc(week.at(-1).end),'2026-12-13T16:00:00.000Z');
+ assert.equal(utc(week.at(-1).ruleEnd),'2026-12-13T18:00:00.000Z');
+});
