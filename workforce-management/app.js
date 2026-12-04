@@ -447,24 +447,38 @@ function csvSave(){
  const csv='\uFEFF'+data.map(row=>row.map(c=>{let text=String(c);if(/^[=+@\-\t\r]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';}).join(',')).join('\r\n');
  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='LINE-Workforce-'+app.date+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);banner('CSV 已產生');
 }
+let wfPendingPunch=null;
 async function clockPunch(kindValue){
+ const scope=wfWorkspaceScope();
+ if(wfPendingPunch?.scope===scope)throw Error('上一次打卡仍在處理，請稍候');
  const member=$('punchMember')?.value||getSelected();if(!member)return banner('請先選擇員工',true);
- const key='wm-'+crypto.randomUUID();const payload={member_id:member,kind:kindValue,key};
- // GPS-required locations fail clearly when device position is unavailable or too inaccurate.
- // Database wm_clock enforces at most 100m reported accuracy and 30m drift allowance.
- const gpsRequired=!!branch(person(member)?.branch_id)?.gps_required;
- if(gpsRequired&&!navigator.geolocation)throw Error('裝置無法取得定位，請改用補卡申請');
- if(navigator.geolocation&&(app.mode==='real'||gpsRequired)){
-  try{
-   const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:8000,maximumAge:0}));
-   payload.latitude=pos.coords.latitude;payload.longitude=pos.coords.longitude;payload.accuracy=pos.coords.accuracy;
-  }catch(error){
-   if(gpsRequired)throw Error('無法取得定位，請允許位置存取，或改用補卡申請');
+ const pending={scope};
+ const assertScope=()=>{
+  if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，請重新打卡');
+ };
+ wfPendingPunch=pending;
+ try{
+  const key='wm-'+crypto.randomUUID();const payload={member_id:member,kind:kindValue,key};
+  // GPS-required locations fail clearly when device position is unavailable or too inaccurate.
+  // Database wm_clock enforces at most 100m reported accuracy and 30m drift allowance.
+  const gpsRequired=!!branch(person(member)?.branch_id)?.gps_required;
+  if(gpsRequired&&!navigator.geolocation)throw Error('裝置無法取得定位，請改用補卡申請');
+  if(navigator.geolocation&&(app.mode==='real'||gpsRequired)){
+   try{
+    const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:8000,maximumAge:0}));
+    payload.latitude=pos.coords.latitude;payload.longitude=pos.coords.longitude;payload.accuracy=pos.coords.accuracy;
+   }catch(error){
+    assertScope();
+    if(gpsRequired)throw Error('無法取得定位，請允許位置存取，或改用補卡申請');
+   }
   }
+  assertScope();
+  if(gpsRequired&&(!Number.isFinite(payload.accuracy)||payload.accuracy>100))
+   throw Error('定位誤差過大（必須在 100 公尺內），請移到訊號較佳處重試');
+  await action('clock',payload);
+ }finally{
+  if(wfPendingPunch===pending)wfPendingPunch=null;
  }
- if(gpsRequired&&(!Number.isFinite(payload.accuracy)||payload.accuracy>100))
-  throw Error('定位誤差過大（必須在 100 公尺內），請移到訊號較佳處重試');
- await action('clock',payload);
 }
 async function approve(id,approved){if(!confirm(approved?'確定要核准這筆申請？':'確定要駁回這筆申請？'))return;const note=approved?'':'主管駁回';await action('decide',{id,status:approved?'approved':'rejected',note});}
 document.querySelector('#nav').addEventListener('click',e=>{const btn=e.target.closest('[data-tab]');if(btn)setTab(btn.dataset.tab);});
