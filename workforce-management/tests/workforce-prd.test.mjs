@@ -55,7 +55,8 @@ test('CSV parser supports Chinese headers, quoted commas and branch lookup',()=>
  assert.ok(start>0&&end>start);
  const fn=new Function('app',src.slice(start,end)+';return csvRows;')({
   mode:'demo',data:{branches:[{id:'b1',name:'台北,中山店'}]}});
- const rows=fn('員工編號,姓名,分店,角色,聘僱類型\nCSV003,"王,小明","台北,中山店",員工,兼職\n');
+ const {rows,issues}=fn('員工編號,姓名,分店,角色,聘僱類型\nCSV003,"王,小明","台北,中山店",員工,兼職\n');
+ assert.equal(issues.length,0);
  assert.equal(rows.length,1);
  assert.equal(rows[0].name,'王,小明');
  assert.equal(rows[0].branch_id,'b1');
