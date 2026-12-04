@@ -16,7 +16,7 @@ function fixture(){
  let resolvePage,calls=0;
  const ctx=vm.createContext({
   app,$:id=>dom[id],wfAuthGeneration:0,manager:()=>true,person:()=>null,
-  closeModal:()=>{},reload:async()=>{},render:()=>{},
+  clearWorkforceQr:()=>{},closeModal:()=>{},reload:async()=>{},render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
   query:async()=>{calls++;return new Promise(r=>{resolvePage=r;});}
  });
@@ -28,7 +28,7 @@ function fixture(){
 
 test('switching enterprise clears old rows and blocks cached CSV',async()=>{
  const {app,ctx,change}=fixture();
- app.attendanceDetail={scope:ctx.wfAttendanceDetailScope?.(),rows:[{name:'Fixture'}]};
+ app.attendanceDetail={scope:ctx.wfWorkspaceScope?.(),rows:[{name:'Fixture'}]};
  await change('fixture-b');
  assert.equal(app.attendanceDetail,null);
  assert.throws(()=>ctx.reportDownload(),/目前企業/);
@@ -46,7 +46,7 @@ test('late response cannot republish old report after leaving and returning',asy
 
 test('new login context cannot use a previous cached report',()=>{
  const {ctx,app}=fixture();
- app.attendanceDetail={scope:ctx.wfAttendanceDetailScope(),rows:[]};
+ app.attendanceDetail={scope:ctx.wfWorkspaceScope(),rows:[]};
  assert.equal(ctx.wfCurrentAttendanceDetail(),app.attendanceDetail);
  ctx.wfAuthGeneration++;
  assert.equal(ctx.wfCurrentAttendanceDetail(),null);
