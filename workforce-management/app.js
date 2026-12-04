@@ -1071,12 +1071,23 @@ function openCsvImport(){
  '<div class="modal-actions"><button class="btn primary" data-extra="runImport">確認匯入</button></div>');
 }
 async function runCsvImport(){
- const file=$('csvFile')?.files?.[0];if(!file)throw Error('請先選擇 CSV 檔案');
+ const scope=wfWorkspaceScope(),input=$('csvFile'),file=input?.files?.[0];
+ if(!file)throw Error('請先選擇 CSV 檔案');
  if(file.size>500000)throw Error('檔案超過 500 KB');
- const rows=csvRows(await file.text());
- if(!confirm('確定匯入 '+rows.length+' 名員工？已存在的編號將略過。'))return;
+ const tenantName=app.data?.tenant?.name||'目前企業';
+ const assertImport=()=>{
+  if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，請重新選擇 CSV');
+  if($('csvFile')!==input||input.files?.[0]!==file)throw Error('已取消原本的 CSV 匯入，請重新確認');
+ };
+ let text;
+ try{text=await file.text();}
+ finally{assertImport();}
+ // A branch name may exist in multiple companies. Map it only after the workspace check.
+ const rows=csvRows(text);
+ if(!confirm('確定將 '+rows.length+' 名員工匯入「'+tenantName+'」？已存在的編號將略過。'))return;
+ assertImport();
  const result=await action('employee_import',{rows});
- banner('已新增 '+(result?.created||0)+' 人，略過重複 '+(result?.skipped_existing||0)+' 人');
+ if(scope===wfWorkspaceScope())banner('已新增 '+(result?.created||0)+' 人，略過重複 '+(result?.skipped_existing||0)+' 人');
 }
 app.autoSuggestions=null;
 function proposeWorkforceWeek(){
@@ -1162,7 +1173,11 @@ document.addEventListener('click',async e=>{
 });
 $('overlay').addEventListener('click',async e=>{
  const b=e.target.closest('[data-extra]');if(!b)return;
- if(b.dataset.extra==='runImport')try{await runCsvImport();}catch(err){banner(err.message,true);}
+ if(b.dataset.extra==='runImport'&&!b.disabled){
+  b.disabled=true;
+  try{await runCsvImport();}catch(err){banner(err.message,true);}
+  finally{if(b.isConnected)b.disabled=false;}
+ }
 });
 
 
