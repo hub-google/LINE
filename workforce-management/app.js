@@ -751,12 +751,25 @@ function showRequest(requestKind='leave',missing=null){
   '<div class="modal-actions"><button type="button" class="btn" data-action="closeModal">取消</button><button type="submit" class="btn primary">'+esc(config.action)+'</button></div></form>';
  openModal(config.title,body);updateRequestDuration();
 }
+// Use the same +08:00 instants as the existing overtime payload, never device DST.
+function wfOvertimeWindow(startLocal,endLocal){
+ const invalid={startIso:'',endIso:'',minutes:NaN};
+ try{
+  const startIso=tzIso(startLocal),endIso=tzIso(endLocal);
+  const start=Date.parse(startIso),end=Date.parse(endIso);
+  // A Date can silently roll over a nonexistent calendar day. Round trip the
+  // existing Taipei wall-clock minute, rather than accepting a different date.
+  const taiwanMinute=stamp=>new Date(stamp+8*3600000).toISOString().slice(0,16);
+  if(!Number.isFinite(start)||!Number.isFinite(end)||taiwanMinute(start)!==startLocal||taiwanMinute(end)!==endLocal)return invalid;
+  return {startIso,endIso,minutes:(end-start)/60000};
+ }catch{return invalid;}
+}
 function updateRequestDuration(){
  const form=$('overlay')?.querySelector('form[data-request-kind="overtime"]');if(!form?.elements)return;
  const box=form.querySelector('#requestDuration');if(!box)return;
  const a=form.elements.starts_at?.value,b=form.elements.ends_at?.value;
  if(!a||!b){box.textContent='請選擇加班開始及結束時間';box.classList.remove('invalid');return;}
- const m=(new Date(b).getTime()-new Date(a).getTime())/60000;
+ const m=wfOvertimeWindow(a,b).minutes;
  if(!Number.isFinite(m)||m<=0||m>1440){box.textContent='結束時間須晚於開始時間，單次申請不得超過 24 小時';box.classList.add('invalid');return;}
  box.classList.remove('invalid');
  const h=m/60;box.textContent='預計加班：'+(Number.isInteger(h)?h:h.toFixed(2).replace(/0+$/,'').replace(/\.$/,''))+' 小時（未扣除休息）';
@@ -977,12 +990,17 @@ $('overlay').addEventListener('submit',async e=>{
   }else if(form.dataset.form==='request_rejection'){
    await wfReviewRequest(f.request_id,false,f.note,form);
   }else{
-   if(f.starts_at)f.starts_at=tzIso(f.starts_at);
-   if(f.ends_at)f.ends_at=tzIso(f.ends_at);
+   const overtime=form.dataset.form==='request'&&form.dataset.requestKind==='overtime'?wfOvertimeWindow(f.starts_at,f.ends_at):null;
+   if(overtime){
+    f.starts_at=overtime.startIso;f.ends_at=overtime.endIso;
+   }else{
+    if(f.starts_at)f.starts_at=tzIso(f.starts_at);
+    if(f.ends_at)f.ends_at=tzIso(f.ends_at);
+   }
    if(form.dataset.form==='request'){
      const kindValue=form.dataset.requestKind;
      if(!REQUEST_KINDS[kindValue]||f.kind!==kindValue)throw Error('申請類型不正確，請重新開啟表單');
-     const minutes=(Date.parse(f.ends_at)-Date.parse(f.starts_at))/60000;
+     const minutes=overtime?overtime.minutes:(Date.parse(f.ends_at)-Date.parse(f.starts_at))/60000;
      if(!Number.isFinite(minutes)||minutes<=0)throw Error('結束時間必須晚於開始時間');
      if(kindValue==='overtime'&&minutes>1440)throw Error('單次加班申請不得超過 24 小時');
      f.reason=String(f.reason||'').trim();
