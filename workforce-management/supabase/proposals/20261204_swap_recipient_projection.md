@@ -1,0 +1,11 @@
+# E2E-07 recipient projection (review only)
+
+Published QA showed the pending tagged request visible to Owner and initiator but absent for the active designated recipient and unrelated employee. The recipient's Pages view showed no request or consent button. The normal request RLS should remain unchanged because it also governs leave, overtime and private corrections.
+
+This fixed-column, paged, read-only RPC presents only swap invitations addressed to the caller's active membership in the requested tenant. Its SQL does not accept a recipient/member filter from callers. It exposes request ID for the existing decision, requester display name, original shift interval, created time, status, and recipient's own consent time; deliberately omits employee IDs, reasons, notes, unrelated shifts and private evidence. A caller not entitled to any matching invitation gets an empty page irrespective of whether the tenant exists. This does not identify an employee's role by their app display labels. It is not a bypass to the table policies or a change to the consent/supervisor RPCs.
+
+Pending versus terminal information is reported as stored, without changing backend history. UUID ordering is used for keyset pagination, not displayed as chronology. The existing UI would require a separate consumer after an approved installed endpoint; absence of that endpoint must not be treated as success. The initiator's chooser also has an independent RLS blocker: ordinary employee cannot see a coworker's eligible published shift. That requires its own minimal swap-only eligible-shift projection. Broadening generic shift or request RLS is out of scope.
+
+No Supabase apply, shared policy change, role grant beyond this callable projection, backfill, production website change, or external delivery. The SQL is outside the repository's migration order and needs separate authorization before installation.
+
+Local disposable PostgreSQL acceptance: exact projection executes with a synthetic ordinary recipient, requester, unrelated employee, inactive recipient, anonymous and service roles, and a user with memberships in two fixture tenants. It returns the three recipient-specific statuses and supports non-overlapping keyset pages, while generic request visibility stays unchanged and unauthorized actors get no rows or no execute permission. No shared apply was performed.
