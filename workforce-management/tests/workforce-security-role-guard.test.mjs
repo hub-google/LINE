@@ -1,3 +1,4 @@
+import './workforce-qr-display.test.mjs';
 import './workforce-attendance-scope.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
