@@ -269,3 +269,41 @@ test('request-history chronological pages retain tied timestamps and fence page 
  await f.ctx.wfLoadRequestHistory('prior');
  assert.equal(f.ctx.wfRequestHistoryPage().rows[0].id,timelineId(26));
 });
+
+test('older selected request is revalidated by exact authorized date, kind and ID before its timeline',async()=>{
+ const olderId=timelineId(98);
+ const f=timelineFixture({seed:false,count:q=>q.get('kind')==='eq.leave'||!q.get('kind')?1:0,
+  read:(table,q,r)=>{
+   if(table==='wm_request_actions'){
+    assert.equal(q.get('request_id'),'eq.'+olderId);
+    return [{tenant_id:timelineTenant,request_id:olderId,id:timelineId(4),action:'submitted',at:r.created_at}];
+   }
+   if(table!=='wm_requests')return undefined;
+   assert.equal(q.get('kind'),'eq.leave');assert.equal(q.get('member_id'),'eq.'+timelineMember);
+   assert.ok(q.getAll('created_at').length===2);
+   if(q.has('id'))assert.equal(q.get('id'),'eq.'+olderId);
+   assert.doesNotMatch(q.get('select'),/reason|note|attachment/);
+   return [{...r,id:olderId}];
+  }});
+ assert.ok(!f.app.data.requests.some(r=>r.id===olderId));
+ await f.ctx.wfLoadRequestHistory();
+ const result=await f.ctx.wfReadRequestTimeline(olderId);
+ assert.deepEqual(Array.from(result.rows,r=>r.event),['送出申請']);
+ assert.equal(f.calls.filter(([table,q])=>table==='wm_requests'&&q.get('id')==='eq.'+olderId).length,2);
+});
+
+test('requests auto-load the recent authorized window only in-tab and restore it after an acknowledged reload',async()=>{
+ const f=timelineFixture({seed:false,count:q=>q.get('kind')==='eq.leave'||!q.get('kind')?1:0});
+ f.app.tab='overview';f.ctx.wfResetRequestHistory(true);
+ await f.ctx.wfQueueRequestHistory();assert.equal(f.calls.length,0);
+ f.app.tab='requests';await Promise.all([f.ctx.wfQueueRequestHistory(),f.ctx.wfQueueRequestHistory()]);
+ assert.equal(f.countCalls.length,4);
+ const page=f.ctx.wfRequestHistoryPage();assert.equal(page.criteria.from,'2026-11-07');assert.equal(page.criteria.to,'2026-12-07');
+ assert.equal(page.rows.length,1);
+ f.ctx.wfChangeHistoryCriteria({from:'2026-12-02',to:'2026-12-05',type:'overtime'});
+ await f.ctx.wfQueueRequestHistory();assert.equal(f.countCalls.length,4);
+ f.ctx.wfResetRequestHistory(true);f.app.data={...f.app.data};
+ await f.ctx.wfQueueRequestHistory();
+ assert.equal(f.countCalls.length,8);assert.equal(f.ctx.wfRequestHistoryPage().criteria.type,'all');
+ assert.equal(f.ctx.wfRequestHistoryPage().criteria.from,'2026-11-07');
+});

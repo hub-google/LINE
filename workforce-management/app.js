@@ -214,11 +214,12 @@ async function action(name,data){
    else if(name==='availability')result=await call('/rest/v1/wm_availability','POST',{tenant_id,member_id:data.member_id,starts_at:data.starts_at,ends_at:data.ends_at,available:data.available,note:data.note||''},app.token);
    else throw Error('尚未支援此操作');
   }
+  if(name==='request'&&app.mode==='real'&&app.tab==='requests')wfResetRequestHistory(true);
   closeModal();app.busy=false;await reload(true);banner(name==='request'?'申請已送出，等待審核':name==='clock'?'打卡已完成':'操作已完成');
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(app.tab==='requests'&&tab!==app.tab)wfHistoryState=null;if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -416,7 +417,24 @@ async function wfOpenRequestTimeline(id){
 }
 const wfHistoryKinds=[['all','全部'],['leave','請假'],['overtime','加班'],['correction','補卡']];
 const wfHistoryPageSize=25;
-let wfHistoryFilters=null,wfHistoryState=null;
+let wfHistoryFilters=null,wfHistoryState=null,wfHistoryAuto=null,wfHistoryEdited=false;
+function wfResetRequestHistory(resetFilters=false){
+ wfHistoryState=null;wfHistoryAuto=null;wfHistoryEdited=false;
+ if(resetFilters)wfHistoryFilters=null;
+}
+function wfQueueRequestHistory(){
+ if(app.tab!=='requests'||app.mode!=='real'||!app.token||!app.user?.id||!app.data||app.busy||
+   wfHistoryEdited||wfCurrentRequestHistory())return;
+ const key=wfRequestHistoryKey(),data=app.data;
+ if(wfHistoryAuto?.key===key&&wfHistoryAuto.data===data)return;
+ const pending={key,data};wfHistoryAuto=pending;
+ return Promise.resolve().then(()=>{
+  if(wfHistoryAuto!==pending)return;
+  wfHistoryAuto=null;
+  if(app.tab==='requests'&&!app.busy&&app.data===data&&key===wfRequestHistoryKey()&&!wfHistoryEdited&&!wfCurrentRequestHistory())
+   return wfLoadRequestHistory();
+ }).catch(err=>{if(app.tab==='requests'&&key===wfRequestHistoryKey())banner(err.message,true);});
+}
 function wfHistoryCriteria(){
  return wfHistoryFilters||{from:dayAdd(today(),-30),to:today(),type:'all'};
 }
@@ -455,7 +473,7 @@ async function wfLoadRequestHistory(direction='first'){
  let cursors=direction==='next'&&old.more?[...old.cursors,old.rows.at(-1)]:
   direction==='prior'&&old.cursors.length?[...old.cursors.slice(0,-1)]:[];
  const tenant=app.tenantId,user=app.user.id,expectedRole=role(),data=app.data;
- const state={key:wfRequestHistoryKey(),criteria,cursors,data,status:'loading'};wfHistoryState=state;
+ const state={key:wfRequestHistoryKey(),criteria,cursors,data,status:'loading'};wfHistoryEdited=false;wfHistoryAuto=null;wfHistoryState=state;
  const current=()=>wfCurrentRequestHistory()===state;
  const check=()=>{if(!current())throw Error('日期、類型或企業已變更');};
  render();
@@ -497,7 +515,7 @@ async function wfLoadRequestHistory(direction='first'){
  }finally{if(current())render();}
 }
 function wfChangeHistoryCriteria(patch){
- wfHistoryFilters={...wfHistoryCriteria(),...patch};wfHistoryState=null;
+ wfHistoryFilters={...wfHistoryCriteria(),...patch};wfHistoryEdited=true;wfHistoryAuto=null;wfHistoryState=null;
 }
 async function wfOpenHistoryReason(id){
  const currentPage=wfRequestHistoryPage(),r=currentPage?.rows.find(row=>row.id===id);
@@ -559,6 +577,7 @@ function requests(){
    '<p class="muted">尚未為這位員工設定生效中的假別政策。</p>';;
  const requestTable=demoMode||info?.status==='ready'?table(['員工','項目','開始','結束','結果','說明','歷程'],rows):'';
  $('appContent').innerHTML=panel('申請紀錄',filterBar+requestTable+(demoMode?'':wfHistoryFooter(info)))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
+ if(!demoMode)void wfQueueRequestHistory();
 }
 function approvals(){
  heading();
