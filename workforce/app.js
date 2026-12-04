@@ -219,7 +219,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies'))wfMissingCorrectionPending=null;if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -717,8 +717,9 @@ const REQUEST_KINDS={
  overtime:{title:'加班申請',action:'送出加班申請',start:'加班開始時間',end:'加班結束時間',reason:'加班事由'},
  correction:{title:'補卡申請',action:'送出補卡申請',start:'出勤區間開始時間',end:'出勤區間結束時間',reason:'補卡原因'}
 };
-function showRequest(requestKind='leave'){
+function showRequest(requestKind='leave',missing=null){
  if(!REQUEST_KINDS[requestKind])throw Error('不支援的申請項目');
+ const context=requestKind==='correction'?missing:null;
  const config=REQUEST_KINDS[requestKind],day=today();
  const policies=[...(app.data?.leavePolicies||[])].filter(x=>x.effective_from<=day)
   .sort((a,b)=>b.effective_from.localeCompare(a.effective_from));
@@ -726,21 +727,26 @@ function showRequest(requestKind='leave'){
  for(const p of policies){if(!seen.has(p.leave_kind)){seen.add(p.leave_kind);if(p.is_active)latest.push(p);}}
  const leaveOptions=latest.length?latest.map(x=>'<option value="'+esc(x.leave_kind)+'">'+esc(x.label)+'</option>').join(''):
   '<option value="annual">特休</option><option value="sick">病假</option><option value="personal">事假</option><option value="other">其他假</option>';
- const fields=[{name:'member_id',label:'申請員工',html:memberFilter(getSelected())}];
+ const fields=[{name:'member_id',label:'申請員工',html:context?
+  '<input id="member_id" name="member_id" type="hidden" value="'+esc(context.member)+'"><span>本人</span>':
+  memberFilter(getSelected())}];
  if(requestKind==='leave')fields.push({name:'leave_kind',label:'請假假別',html:selectField('leave_kind',leaveOptions)});
  if(requestKind==='overtime')fields.push({name:'overtime_timing',label:'加班申請時點',html:selectField('overtime_timing',
   '<option value="advance">事前申請（尚未開始的時段）</option><option value="retroactive">事後補提（已經結束的時段）</option>')});
  if(requestKind==='correction')fields.push({name:'correction_type',label:'補卡類型',html:selectField('correction_type',
-  '<option value="漏上班卡">漏上班卡</option><option value="漏下班卡">漏下班卡</option><option value="上下班皆漏卡">上下班皆漏卡</option><option value="出勤時間更正">出勤時間更正</option>')});
+  ['漏上班卡','漏下班卡','上下班皆漏卡','出勤時間更正'].map(label=>'<option value="'+label+'" '+
+   (context?.type===label?'selected':'')+'>'+label+'</option>').join(''))});
  fields.push(
-  {name:'starts_at',label:config.start,html:input('starts_at','datetime-local',day+'T'+(requestKind==='overtime'?'18:00':'09:00'))},
-  {name:'ends_at',label:config.end,html:input('ends_at','datetime-local',day+'T'+(requestKind==='overtime'?'20:00':'18:00'))},
+  {name:'starts_at',label:config.start,html:input('starts_at','datetime-local',context?'':day+'T'+(requestKind==='overtime'?'18:00':'09:00'))},
+  {name:'ends_at',label:config.end,html:input('ends_at','datetime-local',context?'':day+'T'+(requestKind==='overtime'?'20:00':'18:00'))},
   {name:'reason',label:config.reason,wide:true,html:'<textarea id="reason" name="reason" required maxlength="500" rows="3" placeholder="'+esc(requestKind==='overtime'?'請說明加班工作內容':requestKind==='correction'?'請說明漏卡或更正原因':'請填寫請假原因')+'"></textarea>'}
  );
  const tip=requestKind==='overtime'?'<p class="request-hint">事前申請須未開始；事後補提須已完成，已月結期間需走歷史更正。核准加班申請不等於完成出勤打卡、核認加班或薪資結算。</p><p id="requestDuration" class="request-duration" aria-live="polite"></p>':
   requestKind==='correction'?'<p class="request-hint">填寫要補正的班次時間與原因。核准後仍保留原始打卡紀錄。</p>':
   '<p class="request-hint">請依實際請假時段填寫，額度以公司規則和審核結果為準。</p>';
  const body='<form data-form="request" data-request-kind="'+esc(requestKind)+'"><input type="hidden" name="kind" value="'+esc(requestKind)+'">'+
+  (context?'<p class="request-hint">異常日期（台灣）：<time datetime="'+esc(context.day)+'">'+esc(context.day)+
+   '</time>。這不是實際打卡時間；請自行填寫真實出勤區間與原因。</p>':'')+
   '<div class="form-grid">'+formFields(fields)+'</div>'+tip+
   '<div class="modal-actions"><button type="button" class="btn" data-action="closeModal">取消</button><button type="submit" class="btn primary">'+esc(config.action)+'</button></div></form>';
  openModal(config.title,body);updateRequestDuration();
@@ -1973,6 +1979,55 @@ extraNames.add('attendance_scan');extraNames.add('attendance_resolve');extraName
 app.anomalyFrom=dayAdd(today(),-7);
 app.anomalyThrough=today();
 const anomalyTitles={missing_in:'缺上班卡',missing_out:'缺下班卡',late:'遲到',early:'早退'};
+const wfMissingPunchTypes={missing_in:'漏上班卡',missing_out:'漏下班卡'};
+let wfMissingCorrectionPending=null;
+function wfOwnMissingAnomaly(id){
+ if(app.tab!=='anomalies'||app.mode!=='real'||!app.token||!app.user?.id||role()!=='employee'||
+   !/^[a-f0-9-]{36}$/i.test(id||''))return null;
+ const row=(app.data?.attendanceCases||[]).find(x=>x.id===id&&x.tenant_id===app.tenantId&&x.status==='open'&&
+  Object.hasOwn(wfMissingPunchTypes,x.kind)&&!/[^a-f0-9-]/i.test(x.shift_id||'')&&x.shift_id?.length===36);
+ if(!row||!app.data.members?.some(m=>m.id===row.member_id&&m.tenant_id===app.tenantId&&m.user_id===app.user.id&&
+   m.role==='employee'&&m.status==='active'))return null;
+ const shift=(app.data.shifts||[]).find(s=>s.id===row.shift_id);
+ return shift&&shift.status!=='published'?null:row;
+}
+async function wfOpenOwnMissingCorrection(id){
+ const cached=wfOwnMissingAnomaly(id);
+ if(!cached)throw Error('只能從本人的待確認缺卡開啟補卡');
+ const data=app.data,scope=wfWorkspaceScope(),tenant=app.tenantId,user=app.user.id,attempt={id};
+ wfMissingCorrectionPending=attempt;
+ const check=()=>{
+  if(wfMissingCorrectionPending!==attempt||data!==app.data||scope!==wfWorkspaceScope()||wfOwnMissingAnomaly(id)!==cached)
+   throw Error('異常或登入範圍已變更，請重新查閱');
+ };
+ const verify=()=>wfVerifyScopedScheduleRole(tenant,user,'employee',check,'本人補卡');
+ const own=await verify();
+ if(own.id!==cached.member_id)throw Error('只能從本人的待確認缺卡開啟補卡');
+ const read=async(table,filters)=>{
+  check();const q=new URLSearchParams({...filters,tenant_id:'eq.'+tenant,member_id:'eq.'+own.id,limit:'2'});
+  const rows=await query(table,q.toString());check();
+  const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+  if(!row||row.tenant_id!==tenant||row.member_id!==own.id)throw Error('無法確認本人的這筆異常或班次');
+  return row;
+ };
+ const verifyEvent=async()=>{
+  const r=await read('wm_attendance_anomalies',{select:'id,tenant_id,member_id,shift_id,kind,status,expected_at',
+   id:'eq.'+id,status:'eq.open',kind:'eq.'+cached.kind});
+  if(r.id!==id||r.shift_id!==cached.shift_id||r.kind!==cached.kind||r.status!=='open'||!Number.isFinite(Date.parse(r.expected_at))||
+    Date.parse(r.expected_at)!==Date.parse(cached.expected_at))throw Error('缺卡已變更，請先更新清單');
+  return r;
+ };
+ const event=await verifyEvent();
+ const [shift,again,confirmed]=await Promise.all([
+  read('wm_shifts',{select:'id,tenant_id,member_id,status',id:'eq.'+event.shift_id,status:'eq.published'}),
+  verifyEvent(),verify()
+ ]);
+ if(shift.id!==event.shift_id||shift.status!=='published'||confirmed.id!==own.id||
+   Date.parse(again.expected_at)!==Date.parse(event.expected_at))throw Error('無法確認這筆班次仍可補卡');
+ check();
+ if($('overlay')?.hidden===false)throw Error('請先關閉目前的表單');
+ showRequest('correction',{member:own.id,type:wfMissingPunchTypes[event.kind],day:taiDay(event.expected_at)});
+}
 function renderAttendanceCases(){
  heading(manager()?'<button class="btn primary" data-extra="scanAttendance">重新掃描異常</button>':'');
  const d=app.data||{},items=d.attendanceCases||[],rule=d.attendanceRules||{};
@@ -1985,6 +2040,7 @@ function renderAttendanceCases(){
   x.observed_at?taiStamp(x.observed_at):'未找到有效打卡',
   x.deviation_minutes?esc(x.deviation_minutes)+' 分鐘':'—',
   x.status==='open'?'<span class="chip pending">待確認</span>':'<span class="chip approved">已結案</span>',
+  wfOwnMissingAnomaly(x.id)?'<button type="button" class="btn small" data-extra="anomalyOwnCorrection" data-id="'+esc(x.id)+'">提出本人補卡</button>':
   x.status==='open'&&manager()?'<button type="button" class="btn small" data-extra="anomalyResolve" data-id="'+esc(x.id)+'">結案</button>':
    '<span class="muted">'+esc(x.resolution_note||'—')+'</span>'
  ]));
@@ -2042,6 +2098,7 @@ document.addEventListener('click',async e=>{
    const result=await action('attendance_scan',{from:app.anomalyFrom,through:app.anomalyThrough});
    banner('已完成 '+(result?.checked_shifts??0)+' 個班別檢查，新增 '+(result?.created_anomalies??0)+' 件異常');
   }
+  else if(b.dataset.extra==='anomalyOwnCorrection')await wfOpenOwnMissingCorrection(b.dataset.id);
   else if(b.dataset.extra==='anomalyResolve')showAnomalyResolve(b.dataset.id);
   else if(b.dataset.extra==='anomalyRule')showAnomalyRule();
  }catch(error){banner(error.message,true);}
