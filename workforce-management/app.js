@@ -1654,6 +1654,96 @@ function calendarRows(){
     day>=monday&&day<=dayAdd(monday,6);
  }).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
 }
+// Explicit review before publishing selected drafts through the existing shift UPDATE policy.
+const WF_BATCH_DRAFT_LIMIT=20;
+let wfBatchDraftBusy=false;
+function wfBatchViewKey(){
+ return [wfWorkspaceScope(),app.tab,app.scheduleView,app.date].join('|');
+}
+function wfCanBatchPublish(){
+ return app.mode==='real'&&!!app.token&&app.tab==='schedule'&&manager();
+}
+function wfBatchDrafts(){
+ if(!wfCanBatchPublish())return [];
+ return calendarRows().filter(s=>s.tenant_id===app.tenantId&&s.status==='draft'&&
+  /^[a-f0-9-]{36}$/i.test(s.id)&&/^[0-9TZtz:.+\-]+$/.test(s.updated_at||'')&&Number.isFinite(Date.parse(s.updated_at)));
+}
+async function wfPublishSelectedDrafts(reviewed,expectedView){
+ if(wfBatchDraftBusy||app.busy)throw Error('已有排班操作進行中');
+ if(!wfCanBatchPublish()||wfBatchViewKey()!==expectedView)throw Error('排班範圍已變更，請重新檢視草稿');
+ const byId=new Map(wfBatchDrafts().map(s=>[s.id,s.updated_at]));
+ const selected=new Set(reviewed.map(s=>s.id));
+ if(!selected.size||selected.size!==reviewed.length||selected.size>WF_BATCH_DRAFT_LIMIT)
+  throw Error('請選擇 1 至 '+WF_BATCH_DRAFT_LIMIT+' 筆班表草稿');
+ if(reviewed.some(s=>!byId.has(s.id)||byId.get(s.id)!==s.updated_at))
+  throw Error('選取的草稿已更新，請重新檢視後發布');
+ const tenant=app.tenantId, token=app.token;
+ const where=new URLSearchParams({
+  tenant_id:'eq.'+tenant,status:'eq.draft',select:'id,tenant_id,status',
+  or:'('+reviewed.map(s=>'and(id.eq.'+s.id+',updated_at.eq.'+s.updated_at+')').join(',')+')'
+ });
+ wfBatchDraftBusy=true;
+ try{
+  const response=await call('/rest/v1/wm_shifts?'+where.toString(),'PATCH',
+   {status:'published',updated_at:new Date().toISOString()},token,false);
+  if(wfBatchViewKey()!==expectedView)return null;
+  const published=new Set();
+  if(!Array.isArray(response))throw Error('無法確認發布結果，請重新整理班表');
+  for(const row of response){
+   if(row.tenant_id!==tenant||row.status!=='published'||!selected.has(row.id)||published.has(row.id))
+    throw Error('無法確認發布結果，請重新整理班表');
+   published.add(row.id);
+  }
+  return {published,unconfirmed:reviewed.filter(s=>!published.has(s.id))};
+ }finally{wfBatchDraftBusy=false;}
+}
+function wfOpenBatchPublishDrafts(){
+ if(wfBatchDraftBusy||app.busy)throw Error('已有排班操作進行中');
+ const candidates=wfBatchDrafts().map(s=>({...s})),view=wfBatchViewKey(),scope=wfWorkspaceScope();
+ if(!candidates.length)throw Error('目前排班檢視沒有可發布的草稿');
+ const slots=candidates.map(s=>'<label class="bar-row"><span><input type="checkbox" name="wfBatchDraft" value="'+esc(s.id)+'"> '+
+  personLabel(s.member_id)+' · '+esc(branch(s.branch_id)?.name||'—')+'</span><span>'+
+  esc(taiStamp(s.starts_at))+' ～ '+esc(taiStamp(s.ends_at))+'</span></label>').join('');
+ openModal('審閱並批次發布草稿',
+  '<p>只發布目前檢視中勾選的班次，每次最多 '+WF_BATCH_DRAFT_LIMIT+' 筆。發布後員工可看到班表；未確認的班次不會算成發布成功。</p>'+
+  '<div id="wfBatchDraftList">'+slots+'</div>'+
+  '<div class="modal-actions"><span id="wfBatchDraftCount" aria-live="polite">已選 0 筆</span>'+
+  '<button class="btn primary" type="button" id="wfBatchDraftSubmit" disabled>確認發布選取班次</button></div>');
+ const list=$('wfBatchDraftList'),submit=$('wfBatchDraftSubmit'),count=$('wfBatchDraftCount');
+ const checkboxes=[...list.querySelectorAll('input[name="wfBatchDraft"]')];
+ const selections=()=>new Set(checkboxes.filter(el=>el.checked).map(el=>el.value));
+ const setControls=(busy=false)=>{
+  const size=selections().size;
+  count.textContent='已選 '+size+' 筆';
+  submit.disabled=busy||!size;
+  checkboxes.forEach(el=>{el.disabled=busy||(!el.checked&&size>=WF_BATCH_DRAFT_LIMIT);});
+ };
+ list.addEventListener('change',()=>setControls());
+ submit.onclick=async()=>{
+  if(submit.disabled||wfBatchDraftBusy)return;
+  const ids=selections();
+  const reviewed=candidates.filter(s=>ids.has(s.id)).map(s=>({id:s.id,updated_at:s.updated_at,
+   name:person(s.member_id)?.display_name||'未知員工',starts_at:s.starts_at}));
+  setControls(true);
+  try{
+   const result=await wfPublishSelectedDrafts(reviewed,view);
+   if(!result)return;
+   if(submit.isConnected)closeModal();
+   await reload(true);
+   if(wfWorkspaceScope()!==scope)return;
+   if(result.unconfirmed.length){
+    const labels=result.unconfirmed.map(s=>s.name+' '+taiStamp(s.starts_at)).join('、');
+    banner('確認發布 '+result.published.size+' 筆；未確認 '+result.unconfirmed.length+' 筆，請檢查最新版：'+labels,true);
+   }else banner('已確認發布 '+result.published.size+' 筆班次');
+  }catch(err){
+   if(wfBatchViewKey()===view){
+    if(submit.isConnected)closeModal();
+    await reload(true);
+    if(wfWorkspaceScope()===scope)banner(err.message+'；請核對班表後再操作。',true);
+   }
+  }finally{if(submit.isConnected)setControls();}
+ };
+}
 function exportCalendar(){
  const rows=[['員工編號','姓名','門市','開始時間','結束時間','狀態'],
  ...calendarRows().map(s=>[person(s.member_id)?.employee_code||'',
@@ -1684,7 +1774,9 @@ schedule=function(){
   '<button class="btn '+(x===view?'primary':'')+'" data-extra="scheduleView" data-view="'+x+'">'+['日','週','月'][i]+'</button>').join('');
  main.insertAdjacentHTML('afterbegin',panel('排班檢視及匯出',
   '<div class="toolbar">'+buttons+'<button class="btn" data-extra="exportSchedule">匯出 CSV</button>'+
-  '<button class="btn" data-extra="printSchedule">列印</button></div>'));
+  '<button class="btn" data-extra="printSchedule">列印</button>'+
+  (wfCanBatchPublish()?'<button class="btn" data-extra="batchPublishDrafts" '+(wfBatchDrafts().length?'':'disabled')+'>批次發布草稿</button>':'')+
+  '</div>'));
  if(view==='week')return;
  const old=main.querySelector('.schedule-week');if(old)old.hidden=true;
  let dates=[];
@@ -1746,6 +1838,7 @@ document.addEventListener('click',e=>{
   if(b.dataset.extra==='scheduleView'){app.scheduleView=b.dataset.view;render();}
   else if(b.dataset.extra==='exportSchedule')exportCalendar();
   else if(b.dataset.extra==='printSchedule')window.print();
+  else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
   else if(b.dataset.extra==='moveShift')changeShiftDate(b.dataset.id);
  }catch(error){banner(error.message,true);}
 });
