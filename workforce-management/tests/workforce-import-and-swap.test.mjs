@@ -388,3 +388,94 @@ test('shift history forgery or malformed dates fail rather than show partial or 
  const rows=await missingName.api.wfReadShiftAudit(missingName.id);
  assert.equal(rows[0].old,'目前名冊未列此員工');
 });
+
+function calendarExportFixture({role='manager',send,mode='real',date='2027-01-20',view='day'}={}){
+ const tenant=draftId(70),own=draftId(71),user=draftId(72),other=draftId(73),branch=draftId(74);
+ const calls=[],downloads=[],roles={value:role};
+ const state={tab:'schedule',date,scheduleView:view,tenantId:tenant,user:{id:user},mode,token:'fixture',data:{shifts:[]}};
+ const a=app.indexOf('function exportCalendar()'),b=app.indexOf('function dateCard(',a);
+ const c=app.indexOf('function wfStaffingDays('),d=app.indexOf('function wfStaffingWindows(',c);
+ const p=app.indexOf('async function wfReadTenantKeyset('),q=app.indexOf('async function wfRunStaffingCoverage(',p);
+ assert.ok(a>0&&b>a&&c>0&&d>c&&p>0&&q>p&&app.slice(a,b).includes('wfExportScopedSchedule'));
+ const code=app.slice(a,b)+app.slice(c,d)+app.slice(p,q)+';return {exportCalendar,wfExportScopedSchedule};';
+ const personRows=[{id:own,tenant_id:tenant,employee_code:'0001',display_name:'虛構員工'},{id:other,tenant_id:tenant,employee_code:'QA-2',display_name:'另一位'}];
+ const env=new Function('app','wfWorkspaceScope','role','query','dayAdd','taiStamp','reportCell','wfDetailXlsxBlob','Blob','URL','document','setTimeout','calendarRows',code)(
+  state,()=>state.tenantId+'|'+state.user.id,()=>roles.value,
+  async(name,params)=>{
+   const qp=new URLSearchParams(params);calls.push([name,qp]);
+   if(qp.getAll('id').some(x=>x.startsWith('gt.')))return [];
+   const override=send?.(name,qp,{tenant,own,user,other,branch});
+   if(override!==undefined)return override;
+   if(name==='wm_members'&&qp.has('user_id'))return [{id:own,tenant_id:tenant,user_id:user,role:roles.value,status:'active'}];
+   if(name==='wm_members')return personRows.filter(x=>qp.get('id').includes(x.id));
+   if(name==='wm_branches')return [{id:branch,tenant_id:tenant,name:'虛構分店'}];
+   if(name==='wm_shifts')return [
+    {id:draftId(81),tenant_id:tenant,member_id:own,branch_id:branch,status:'published',starts_at:'2027-01-20T23:30:00+08:00',ends_at:'2027-01-21T02:00:00+08:00'},
+    ...(['owner','hr','manager'].includes(roles.value)?[{id:draftId(82),tenant_id:tenant,member_id:other,branch_id:branch,status:'draft',
+     starts_at:'2027-01-20T14:00:00+08:00',ends_at:'2027-01-20T16:00:00+08:00'}]:[])
+   ];
+   throw Error('Unexpected test query');
+  },
+  (d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),String,
+  v=>'"'+String(v??'').replaceAll('"','""')+'"',
+  (rows,sheet)=>({rows,sheet}),
+  class{constructor(parts){this.text=parts[0];}},
+  {createObjectURL:b=>{downloads.push({payload:b});return 'fixture-url';},revokeObjectURL:()=>{}},
+  {createElement:()=>({click(){downloads.at(-1).name=this.download;},remove(){}}),body:{appendChild(){}}},
+  ()=>{},()=>[]);
+ return {env,state,calls,downloads,roles};
+}
+test('same scoped manager day yields equal CSV/XLSX rows with explicit draft and full overnight span',async()=>{
+ const f=calendarExportFixture();
+ await f.env.exportCalendar();await f.env.wfExportScopedSchedule('xlsx');
+ assert.deepEqual(f.downloads.map(x=>x.name),['workforce-schedule-2027-01-20.csv','workforce-schedule-2027-01-20.xlsx']);
+ const rows=f.downloads[1].payload.rows;
+ assert.equal(f.downloads[1].payload.sheet,'schedule');
+ assert.deepEqual(rows.slice(1).map(r=>r.at(-1)),['draft','published']);
+ assert.equal(rows[2][4],'2027-01-21T02:00:00+08:00');
+ assert.match(f.downloads[0].payload.text,/"2027-01-21T02:00:00\+08:00","published"/);
+ const shifts=f.calls.filter(([name,p])=>name==='wm_shifts'&&!p.get('id'));
+ assert.equal(shifts.length,2);
+ for(const [_,p] of shifts){
+  assert.deepEqual(p.getAll('starts_at'),['gte.2027-01-19T16:00:00.000Z','lt.2027-01-20T16:00:00.000Z']);
+  assert.equal(p.get('status'),'in.(draft,published)');
+ }
+});
+
+test('employee scope sends only own published shifts; week and month use exact Taiwan start bounds',async()=>{
+ for(const [view,bounds] of [
+  ['week',['gte.2026-12-27T16:00:00.000Z','lt.2027-01-03T16:00:00.000Z']],
+  ['month',['gte.2026-11-30T16:00:00.000Z','lt.2026-12-31T16:00:00.000Z']]
+ ]){
+  const f=calendarExportFixture({role:'employee',view,date:'2026-12-31',send:(table,p,fixture)=>{
+   if(table==='wm_shifts'){
+    assert.equal(p.get('status'),'eq.published');
+    assert.equal(p.get('member_id'),'eq.'+fixture.own);
+    assert.deepEqual(p.getAll('starts_at'),bounds);
+    return [];
+   }
+  }});
+  await f.env.wfExportScopedSchedule('xlsx');
+  assert.equal(f.downloads[0].payload.rows.length,1,'genuine empty result exports header only');
+ }
+ const injected=calendarExportFixture({role:'employee',send:(table,_p,f)=>table==='wm_shifts'?[{
+  id:draftId(81),tenant_id:f.tenant,member_id:f.other,branch_id:f.branch,status:'draft',
+  starts_at:'2027-01-20T14:00:00+08:00',ends_at:'2027-01-20T16:00:00+08:00'}]:undefined});
+ await assert.rejects(injected.env.exportCalendar(),/班表回應超出/);
+ assert.equal(injected.downloads.length,0);
+});
+
+test('incomplete names, a capped demo snapshot, or stale scope/date cannot download a partial roster',async()=>{
+ const f=calendarExportFixture({send:(table,q)=>table==='wm_members'&&!q.has('user_id')?[]:undefined});
+ await assert.rejects(f.env.exportCalendar(),/不完整/);assert.equal(f.downloads.length,0);
+ const demo=calendarExportFixture({mode:'demo'});demo.state.data.shifts=Array(600).fill({});
+ await assert.rejects(demo.env.wfExportScopedSchedule('xlsx'),/快照不完整/);
+ assert.equal(demo.downloads.length,0);
+ for(const mutate of [f=>{f.state.date='2027-01-21';},f=>{f.state.tenantId=draftId(99);},f=>{f.roles.value='employee';}]){
+  let release,begin;
+  const waiting=new Promise(r=>{release=r;}),started=new Promise(r=>{begin=r;});
+  const f=calendarExportFixture({send:name=>{if(name==='wm_shifts'){begin();return waiting;}}});
+  const pending=f.env.wfExportScopedSchedule('xlsx');await started;mutate(f);release([]);
+  await assert.rejects(pending,/未下載/);assert.equal(f.downloads.length,0);
+ }
+});
