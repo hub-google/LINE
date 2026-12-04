@@ -304,3 +304,77 @@ test('comparison rejects unauthorized, draft or repeated published shift data in
  await assert.rejects(repeat.ctx.runAttendanceDetail(),/資料異動/);
  assert.equal(repeat.ctx.wfCurrentAttendanceDetail(),null);
 });
+
+const weeklyId=n=>n.toString(16).padStart(8,'0')+'-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+function weeklyFixture({employee=false,respond,onPunch,expectedMode='real'}={}){
+ const who={...staff,id:weeklyId(1),employee_code:'=QA-001',role:employee?'employee':'manager',status:'active'};
+ const other={...staff,id:weeklyId(2),employee_code:'QA-002',user_id:'different-fake',display_name:'Assigned QA employee'};
+ const key='2026-10-01',app={mode:expectedMode,tenantId:reportTenant,user:{id:who.user_id},token:'test',date:key,tab:'reports',
+  data:{members:[who,other],punches:Array.from({length:600},()=>({punched_at:'2026-12-01T08:00:00Z'}))}};
+ const page={},calls=[],files=[],errors=[];
+ const ctx=vm.createContext({URLSearchParams,app,wfAuthGeneration:0,role:()=>who.role,manager:()=>!employee,
+  esc:String,branch:()=>({name:'QA branch'}),heading(){},stat:()=>'',panel:(t,s)=>s,table:(t,r)=>r.join('~'),tr:r=>r.join('|'),$:()=>page,person:()=>null,
+  taiDay:t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t)),
+  taiStamp:String,dayAdd:(day,n)=>new Date(Date.parse(day)+n*864e5).toISOString().slice(0,10),
+  query:async(table,raw)=>{
+   const q=new URLSearchParams(raw);calls.push([table,q]);
+   assert.equal(q.get('tenant_id'),'eq.'+reportTenant);
+   if(table==='wm_members'){
+    if(q.get('status'))return [who];
+    if(q.get('id'))return [];
+    if(employee)assert.equal(q.get('user_id'),'eq.'+who.user_id);
+    return employee?[who]:[who,other];
+   }
+   assert.equal(table,'wm_punches');
+   if(onPunch)await onPunch();
+   return respond?respond(q,who,other):[];
+  },
+  banner:(...a)=>errors.push(a),render:()=>ctx.reports(),setTimeout:()=>{},
+  Blob:class{constructor(parts){files.push(parts[0]);}},URL:{createObjectURL:()=>'',revokeObjectURL:()=>{}},
+  document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}}
+ });
+ vm.runInContext(between('let wfWorkspaceGeneration=0;','async function call(')+
+  between('let wfWeeklyReport=null','function settings(){')+between('function csvSave(){','let wfPendingPunch')+
+  between('async function wfReadTenantKeyset(','async function wfRunStaffingCoverage(')+
+  between('app.attendanceDetail=null;\n','const beforeAttendanceReport=reports;'),ctx);
+ return {app,ctx,page,calls,files,errors};
+}
+const weeklyPunch=(n,person,kind,iso)=>({id:weeklyId(n),tenant_id:reportTenant,member_id:person.id,kind,punched_at:iso});
+test('weekly exact scoped history overrides 600 newer cached events and pairs an overnight break',async()=>{
+ const w=weeklyFixture({respond:(q,who,other)=>{
+  assert.equal(q.get('member_id'),'in.('+who.id+','+other.id+')');
+  assert.deepEqual(q.getAll('punched_at'),['gte.2026-09-28T16:00:00.000Z','lt.2026-10-09T16:00:00.000Z']);
+  if(q.has('id'))return [];
+  return [weeklyPunch(10,who,'IN','2026-10-07T22:00:00+08:00'),
+   weeklyPunch(11,who,'BREAK_START','2026-10-08T00:00:00+08:00'),
+   weeklyPunch(12,who,'BREAK_END','2026-10-08T00:30:00+08:00'),
+   weeklyPunch(13,who,'OUT','2026-10-08T06:00:00+08:00'),
+   weeklyPunch(14,other,'IN','2026-10-02T10:00:00+08:00')];
+ }});
+ w.ctx.reports();assert.match(w.page.innerHTML,/尚未取得/);assert.throws(()=>w.ctx.csvSave(),/請先查詢/);
+ await w.ctx.wfQueryWeeklyReport();
+ assert.match(w.page.innerHTML,/QA Employee\|QA branch\|1\|7\.50 小時/);
+ assert.match(w.page.innerHTML,/Assigned QA employee\|QA branch\|1\|—\|有/);
+ w.ctx.csvSave();assert.match(w.files[0],/'=QA-001.*"7\.50"/);assert.match(w.files[0],/Assigned QA employee","QA branch","1","","有"/);
+ assert.equal(w.calls.filter(([t,q])=>t==='wm_members'&&q.has('status')).length,2);
+ w.app.date='2026-10-10';assert.throws(()=>w.ctx.csvSave(),/請先查詢/);
+});
+test('weekly employee may query only their own IDs and rejects an event outside response scope',async()=>{
+ const w=weeklyFixture({employee:true,respond:(q,who)=>{assert.equal(q.get('member_id'),'in.('+who.id+')');return [];}});
+ await w.ctx.wfQueryWeeklyReport();assert.doesNotMatch(w.page.innerHTML,/Assigned QA employee/);
+ const invalid=weeklyFixture({employee:true,respond:(q,who,other)=>q.has('id')?[]:[weeklyPunch(10,other,'IN','2026-10-02T08:00:00Z')]});
+ await assert.rejects(invalid.ctx.wfQueryWeeklyReport(),/超出員工範圍/);
+ assert.throws(()=>invalid.ctx.csvSave(),/請先查詢/);
+});
+test('incomplete paging and an in-flight date change never export a partial week',async()=>{
+ const capped=weeklyFixture({respond:(q,who)=>Array.from({length:251},(_,i)=>weeklyPunch(i+10,who,'IN','2026-10-02T08:00:00Z'))});
+ await assert.rejects(capped.ctx.wfQueryWeeklyReport(),/分頁無法驗證/);
+ assert.throws(()=>capped.ctx.csvSave(),/請先查詢/);
+ let entered,finish;
+ const started=new Promise(r=>{entered=r;}),gate=new Promise(r=>{finish=r;});
+ const pending=weeklyFixture({onPunch:async()=>{entered();await gate;}});
+ const request=pending.ctx.wfQueryWeeklyReport();await started;
+ pending.app.date='2026-10-10';finish();
+ await assert.rejects(request,/已變更/);
+ assert.throws(()=>pending.ctx.csvSave(),/請先查詢/);
+});
