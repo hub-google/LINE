@@ -448,8 +448,9 @@ $('switchReal').onclick=()=>{app.mode='real';app.data=null;app.tab='overview';re
 $('tenantPicker').onchange=async e=>{
  const tenant=e.target.value;
  if(tenant===app.tenantId)return;
- wfAttendanceDetailGeneration++;
+ wfWorkspaceGeneration++;
  app.attendanceDetail=null;app.data=null;app.focusMember='';
+ clearWorkforceQr();
  app.tenantId=tenant;closeModal();
  $('appContent').innerHTML='<div class="loading">切換企業，正在讀取資料...</div>';
  $('pageActions').innerHTML='';
@@ -1855,9 +1856,29 @@ extraNames.add('qr_setting');
 app.qrToken=new URLSearchParams(location.search).get('wqr')||'';
 if(!/^[0-9a-f]{48}$/i.test(app.qrToken))app.qrToken='';
 app.issuedQr=null;
+let wfQrExpiryTimer=null,wfQrIssueSerial=0;
+function clearWorkforceQr(){
+ wfQrIssueSerial++;
+ clearTimeout(wfQrExpiryTimer);wfQrExpiryTimer=null;
+ app.issuedQr=null;
+}
+function currentWorkforceQr(){
+ const issued=app.issuedQr;
+ return issued?.scope===wfWorkspaceScope()&&Date.parse(issued.expires_at)>Date.now()?issued:null;
+}
+function expireWorkforceQr(issued){
+ if(app.issuedQr!==issued)return;
+ const sameScope=issued.scope===wfWorkspaceScope();
+ clearTimeout(wfQrExpiryTimer);wfQrExpiryTimer=null;
+ app.issuedQr=null;
+ if(sameScope&&app.tab==='qr'){
+  const box=$('wmQrIssued');
+  if(box)box.textContent='QR 已逾時，請重新產生。';
+ }
+}
 if(app.qrToken)app.tab='qr';
 function qrUrl(token){return new URL('./?wqr='+encodeURIComponent(token),location.href).href;}
-async function drawWorkforceQr(url){
+async function drawWorkforceQr(issued){
  const root=$('wmQrGraphic');if(!root)return;
  root.textContent='';
  try{
@@ -1869,9 +1890,10 @@ async function drawWorkforceQr(url){
     document.head.appendChild(script);
    });
   }
-  new window.QRCode(root,{text:url,width:240,height:240,
+  if(currentWorkforceQr()!==issued||$('wmQrGraphic')!==root)return;
+  new window.QRCode(root,{text:qrUrl(issued.token),width:240,height:240,
    correctLevel:window.QRCode.CorrectLevel.M});
- }catch(err){root.textContent='QR 圖碼無法顯示，請使用下方連結。';banner(err.message,true);}
+ }catch(err){if(currentWorkforceQr()===issued&&$('wmQrGraphic')===root){root.textContent='QR 圖碼無法顯示，請使用下方連結。';banner(err.message,true);}}
 }
 function qrPage(){
  heading();
@@ -1882,6 +1904,7 @@ function qrPage(){
  }
  const conf=app.data?.qrSettings||[];
  const branches=app.data?.branches||[];
+ const issued=currentWorkforceQr();
  let html=panel('員工掃描後打卡',
   '<p class="muted">相機掃描 QR 後會帶入短效憑證；資料庫以已登入員工身分和伺服器時間驗證。</p>'+
   '<div class="field"><label for="wmQrToken">QR 代碼（掃描後自動帶入）</label>'+
@@ -1891,15 +1914,14 @@ function qrPage(){
   '<div class="notice">QR 是短效場域憑證，不等於 GPS 定位。企業如強制 GPS，必須另行明確允許 QR 替代後，才可不提供定位打卡。</div>');
  if(manager()){
   let active='';
-  if(app.issuedQr){
-   const expires=Date.parse(app.issuedQr.expires_at);
-   active='<div class="inset"><div id="wmQrGraphic"></div>'+
-    '<p>QR 有效至：'+esc(taiStamp(app.issuedQr.expires_at))+'</p>'+
-    '<p class="muted">'+(expires>Date.now()?'短效憑證可供掃描':'已逾時，請重新產生')+'</p>'+
-    '<p><a href="'+esc(qrUrl(app.issuedQr.token))+'" target="_blank" rel="noopener">測試 QR 連結</a></p></div>';
+  if(issued){
+   active='<div class="inset" id="wmQrIssued" role="status"><div id="wmQrGraphic"></div>'+
+    '<p>門市：'+esc(issued.branchName)+'</p>'+
+    '<p>QR 有效至：'+esc(taiStamp(issued.expires_at))+'</p>'+
+    '<p><a href="'+esc(qrUrl(issued.token))+'" target="_blank" rel="noopener">測試 QR 連結</a></p></div>';
   }
   html=panel('主管產生門市 QR',
-   '<div class="field"><label>門市</label><select id="wmQrBranch">'+options(branches,x=>x.name)+'</select></div>'+
+   '<div class="field"><label>門市</label><select id="wmQrBranch">'+options(branches,x=>x.name,issued?.branchId)+'</select></div>'+
    '<button class="btn primary" data-qr-action="issue">產生 90 秒 QR</button>'+active)+html;
  }
  const rows=branches.map(b=>{
@@ -1911,7 +1933,7 @@ function qrPage(){
   table(['分店','QR 打卡','定位要求'],rows),
   ['owner','hr'].includes(role())?'<button class="btn" data-qr-action="settings">修改 QR 規則</button>':'');
  $('appContent').innerHTML=html;
- if(app.issuedQr)void drawWorkforceQr(qrUrl(app.issuedQr.token));
+ if(issued&&manager())void drawWorkforceQr(issued);
 }
 const oldQrRender=render;
 render=function(){
@@ -1929,12 +1951,28 @@ function showQrSettingsForm(){
  ],'儲存 QR 設定');
 }
 async function issueWorkforceQr(){
- if(!manager()||app.mode!=='real')throw Error('需登入主管帳號');
- const branch=$('wmQrBranch')?.value;if(!branch)throw Error('請選擇門市');
- app.issuedQr=await call('/rest/v1/rpc/wm_issue_qr','POST',
-  {p_tenant:app.tenantId,p_branch:branch},app.token);
+ if(!app.token||!manager()||app.mode!=='real')throw Error('需登入主管帳號');
+ const branchId=$('wmQrBranch')?.value,branch=app.data?.branches?.find(row=>row.id===branchId);
+ if(!branch)throw Error('請選擇目前企業的門市');
+ const scope=wfWorkspaceScope(), serial=++wfQrIssueSerial;
+ let result;
+ try{
+  result=await call('/rest/v1/rpc/wm_issue_qr','POST',
+   {p_tenant:app.tenantId,p_branch:branchId},app.token);
+ }catch(err){
+  if(serial!==wfQrIssueSerial||scope!==wfWorkspaceScope()||app.tab!=='qr')return;
+  throw err;
+ }
+ if(serial!==wfQrIssueSerial||scope!==wfWorkspaceScope()||app.tab!=='qr'||!manager())return;
+ const remaining=Date.parse(result?.expires_at)-Date.now();
+ if(!/^[0-9a-f]{48}$/i.test(result?.token||'')||!Number.isFinite(remaining)||remaining<=0)
+  throw Error('未取得有效的門市 QR，請重新產生');
+ clearTimeout(wfQrExpiryTimer);
+ const issued={scope,branchId,branchName:branch.name,token:result.token,expires_at:result.expires_at};
+ app.issuedQr=issued;
+ wfQrExpiryTimer=setTimeout(()=>expireWorkforceQr(issued),remaining);
  qrPage();
- banner('90 秒 QR 已產生，超過有效期限必須刷新');
+ banner('90 秒 QR 已產生，超過有效期限請重新產生');
 }
 async function clockWorkforceQr(kindValue){
  if(app.mode!=='real'||!app.token)throw Error('請先登入正式企業');
@@ -1967,13 +2005,13 @@ document.addEventListener('click',async e=>{
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
-let wfAttendanceDetailGeneration=0;
-function wfAttendanceDetailScope(){
- return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfAttendanceDetailGeneration].join('|');
+let wfWorkspaceGeneration=0;
+function wfWorkspaceScope(){
+ return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
 }
 function wfCurrentAttendanceDetail(){
  const detail=app.attendanceDetail;
- return detail?.scope===wfAttendanceDetailScope()?detail:null;
+ return detail?.scope===wfWorkspaceScope()?detail:null;
 }
 function reportCell(v){
  const x=String(v??'');return '"'+(/^\s*[=+\-@]/.test(x)?"'"+x:x).replaceAll('"','""')+'"';
@@ -2032,8 +2070,8 @@ function attendanceRows(events,from,to){
  return rows.sort((a,b)=>a.day.localeCompare(b.day)||a.code.localeCompare(b.code));
 }
 async function runAttendanceDetail(){
- const scope=wfAttendanceDetailScope(),tenant=app.tenantId;
- const assertScope=()=>{if(scope!==wfAttendanceDetailScope())throw Error('企業或登入身分已變更，取消明細查詢');};
+ const scope=wfWorkspaceScope(),tenant=app.tenantId;
+ const assertScope=()=>{if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，取消明細查詢');};
  const from=$('detailFrom')?.value,to=$('detailTo')?.value;
  if(!from||!to||to<from||dayAdd(from,31)<to)throw Error('查詢日期必須在連續 31 日內');
  const branchId=$('detailBranch')?.value||'',departmentId=$('detailDepartment')?.value||'',
