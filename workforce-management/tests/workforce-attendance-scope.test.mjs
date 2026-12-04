@@ -72,7 +72,8 @@ function filteredReport({manager=true,respond,fields={}}){
  const calls=[],csv=[],workbooks=[],names=[];
  const ctx=vm.createContext({
   app,URLSearchParams,TextEncoder,$:id=>dom[id],wfAuthGeneration:0,manager:()=>manager,person:()=>null,
-  kind:id=>id==='annual'?'新版特休':id,taiStamp:String,taiDay:t=>t.slice(0,10),render:()=>{},
+  kind:id=>id==='annual'?'新版特休':id,taiStamp:String,
+  taiDay:t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t)),render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
   query:async(table,params)=>{const q=new URLSearchParams(params);calls.push([table,q]);return respond(table,q);},
   Blob:class{constructor(parts,info){if(info.type.includes('spreadsheetml'))workbooks.push(parts);else csv.push(parts[0]);}},
@@ -223,4 +224,78 @@ test('workbook escapes SpreadsheetML odd strings, limits text, and never creates
  assert.match(xml,/繁體中文 🐉/);
  assert.doesNotMatch(xml,/<f[ >]|<hyperlink|\u0000|\uD800/u);
  assert.throws(()=>f.ctx.wfDetailXlsxParts([['x'.repeat(32768)]],'punch'),/長度/);
+});
+
+const compareDay='2026-12-03';
+const raw=(id,kind,time,member=staff.id)=>({id,kind,punched_at:time,member_id:member,tenant_id:reportTenant});
+const plan=(id,start,end,member=staff.id)=>({id,starts_at:start,ends_at:end,status:'published',member_id:member,tenant_id:reportTenant});
+const overnightPlan=plan('p-overnight','2026-12-03T22:00:00+08:00','2026-12-04T06:00:00+08:00');
+const overnightRaw=[
+ raw('in','IN','2026-12-03T22:05:00+08:00'),raw('break','BREAK_START','2026-12-04T00:00:00+08:00'),
+ raw('resume','BREAK_END','2026-12-04T00:30:00+08:00'),raw('out','OUT','2026-12-04T05:50:00+08:00')
+];
+
+test('comparison attributes the entire Taiwan overnight pairing and break, dedupes planned spans and exports the exact observed difference',async()=>{
+ const f=filteredReport({fields:{detailMode:'compare'},respond:(table,q)=>{
+  if(table==='wm_members')return [staff];
+  assert.equal(q.get('member_id'),'in.('+staff.id+')');
+  if(table==='wm_punches'){
+   assert.deepEqual(q.getAll('punched_at'),['gte.2026-11-30T16:00:00.000Z','lt.2026-12-05T16:00:00.000Z']);
+   return overnightRaw;
+  }
+  assert.equal(table,'wm_shifts','approved leaves never become actual working minutes');
+  assert.equal(q.get('status'),'eq.published');
+  assert.equal(q.get('ends_at'),'gt.2026-12-02T16:00:00.000Z');
+  assert.equal(q.get('starts_at'),'lt.2026-12-03T16:00:00.000Z');
+  return [overnightPlan,plan('same-day-overlap','2026-12-03T23:30:00+08:00','2026-12-04T04:00:00+08:00')];
+ }});
+ await f.ctx.runAttendanceDetail();
+ const d=f.ctx.wfCurrentAttendanceDetail();
+ assert.equal(d.rows.length,1);assert.equal(d.rows[0].day,compareDay);
+ assert.deepEqual([d.rows[0].plannedMinutes,d.rows[0].observedMinutes,d.rows[0].deltaMinutes,d.rows[0].comparisonStatus],[480,435,-45,'已配對可比較']);
+ f.ctx.reportDownload();f.ctx.wfReportDetailExport('xlsx');
+ assert.equal(f.names[0],'workforce-schedule-attendance-comparison-2026-12-03-2026-12-03.csv');
+ assert.match(f.csv[0],/"2026-12-03","480","435","-45","已配對可比較"$/);
+ assert.equal(f.names[1],'workforce-schedule-attendance-comparison-2026-12-03-2026-12-03.xlsx');
+ const bytes=f.workbooks[0].find(p=>new TextDecoder().decode(p).includes('<sheetData>'));
+ assert.match(new TextDecoder().decode(bytes),/<c r="G2" t="n"><v>-45<\/v><\/c>/);
+});
+
+test('planned-only, observed-only, and padded-edge open or invalid breaks never produce a false delta',()=>{
+ const f=filteredReport({fields:{detailMode:'compare'},respond:()=>[]});
+ const known=new Map([[staff.id,staff]]);
+ const row=(events,shifts)=>f.ctx.wfCompareReportRows(events,shifts,compareDay,compareDay,known)[0];
+ let r=row([], [overnightPlan]);assert.deepEqual([r.plannedMinutes,r.observedMinutes,r.deltaMinutes,r.comparisonStatus],[480,null,null,'無原始打卡']);
+ r=row(overnightRaw,[]);assert.deepEqual([r.plannedMinutes,r.observedMinutes,r.deltaMinutes,r.comparisonStatus],[null,435,null,'無已發布排班']);
+ r=row([raw('open','IN','2026-12-03T23:58:00+08:00')],[overnightPlan]);
+ assert.deepEqual([r.plannedMinutes,r.observedMinutes,r.deltaMinutes,r.comparisonStatus],[480,null,null,'原始打卡不完整']);
+ r=row([overnightRaw[0],overnightRaw[1],overnightRaw[3]],[overnightPlan]);
+ assert.deepEqual([r.plannedMinutes,r.observedMinutes,r.deltaMinutes,r.comparisonStatus],[480,null,null,'原始打卡不完整']);
+ r=row([raw('orphan','OUT','2026-12-03T09:00:00+08:00')],[]);
+ assert.deepEqual([r.plannedMinutes,r.observedMinutes,r.deltaMinutes,r.comparisonStatus],[null,null,null,'原始打卡不完整']);
+ r=row(overnightRaw.concat(raw('unfinished-earlier','IN','2026-12-03T09:00:00+08:00')),[overnightPlan]);
+ assert.equal(r.observedMinutes,null,'a correctly paired interval must not hide an incomplete session on the same day');
+});
+
+test('reconciliation detects preceding-day plan conflicts and never displays the preceding day as current',()=>{
+ const f=filteredReport({fields:{detailMode:'compare'},respond:()=>[]});
+ const known=new Map([[staff.id,staff]]);
+ const preceding=plan('previous','2026-12-02T22:00:00+08:00','2026-12-03T02:00:00+08:00');
+ const conflicting=plan('new-day','2026-12-03T01:00:00+08:00','2026-12-03T03:00:00+08:00');
+ assert.throws(()=>f.ctx.wfCompareReportRows([],[preceding,conflicting],compareDay,compareDay,known),/跨日.*重疊/);
+ assert.equal(f.ctx.wfCompareReportRows([],[preceding],compareDay,compareDay,known).length,0);
+ const lastYear=plan('year-edge','2026-12-31T23:00:00+08:00','2027-01-01T02:00:00+08:00');
+ assert.equal(f.ctx.wfCompareReportRows([],[lastYear],'2026-12-31','2026-12-31',known)[0].plannedMinutes,180);
+ assert.equal(f.ctx.wfCompareReportRows([],[lastYear],'2027-01-01','2027-01-01',known).length,0);
+});
+
+test('comparison rejects unauthorized, draft or repeated published shift data instead of a partial report',async()=>{
+ for(const bad of [{...overnightPlan,status:'draft'},{...overnightPlan,member_id:'not-authorized'}]){
+  const f=filteredReport({fields:{detailMode:'compare'},respond:table=>table==='wm_members'?[staff]:table==='wm_shifts'?[bad]:[]});
+  await assert.rejects(f.ctx.runAttendanceDetail(),/班表不符合/);
+  assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
+ }
+ const repeat=filteredReport({fields:{detailMode:'compare'},respond:table=>table==='wm_members'?[staff]:table==='wm_shifts'?[overnightPlan,overnightPlan]:[]});
+ await assert.rejects(repeat.ctx.runAttendanceDetail(),/資料異動/);
+ assert.equal(repeat.ctx.wfCurrentAttendanceDetail(),null);
 });
