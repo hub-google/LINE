@@ -83,6 +83,10 @@ function role(){if(app.mode==='demo')return 'owner';return (app.data?.members||[
 function manager(){return app.mode==='demo'||['owner','hr','manager'].includes(role());}
 function banner(m,err=false){$('toast').insertAdjacentHTML('beforeend','<div class="toast '+(err?'error':'')+'">'+esc(m)+'</div>');setTimeout(()=>{const e=$('toast').firstElementChild;if(e)e.remove();},4800);}
 let wfAuthGeneration=0;
+let wfWorkspaceGeneration=0;
+function wfWorkspaceScope(){
+ return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
+}
 async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Error(j?.message||j?.error_description||j?.error||'連線失敗 ('+res.status+')');return j;}
 let wfRenewInFlight=null;
 // Parallel API reads can all expire together. Supabase rotates refresh tokens,
@@ -112,23 +116,27 @@ async function demo(action='snapshot',data={}){return call('/rest/v1/rpc/wm_demo
 async function query(table,params=''){return call('/rest/v1/'+table+'?'+params,'GET',null,app.token);}
 async function reload(silent=false){
  if(app.busy){app.reloadQueued=true;$('connectionLabel').textContent='資料更新中';return;}
- const loadingMode=app.mode,loadingAuthGeneration=wfAuthGeneration;
+ const scope=wfWorkspaceScope(),mode=app.mode,userId=app.user?.id;
+ let data=null,tenants=app.tenants,tenant=app.tenantId;
+ // Keep in-flight rows local, even when a later request requires the same tenant again.
+ const obsolete=()=>app.reloadQueued||scope!==wfWorkspaceScope();
+ const restart=()=>{app.busy=false;app.reloadQueued=false;return reload(true);};
  app.busy=true;$('connectionLabel').textContent='資料更新中';if(!silent)$('appContent').innerHTML='<div class="loading">資料更新中，請稍後...</div>';
  try{
-  if(app.mode==='demo'){
+  if(mode==='demo'){
    const [snapshot,leaveSnapshot,anomalySnapshot,scheduleRules,memberBranches]=await Promise.all([
     demo(),call('/rest/v1/rpc/wm_demo_leave_api','POST',{p_action:'snapshot',p_data:{}}),
     call('/rest/v1/rpc/wm_demo_attendance_api','POST',{p_action:'snapshot',p_data:{}}),
     call('/rest/v1/rpc/wm_demo_schedule_api','POST',{p_action:'snapshot',p_data:{}}),
     call('/rest/v1/rpc/wm_demo_branch_support','POST',{p_action:'snapshot',p_data:{}})]);
-   app.data={...snapshot,...leaveSnapshot,...anomalySnapshot,scheduleRules,memberBranches};
+   data={...snapshot,...leaveSnapshot,...anomalySnapshot,scheduleRules,memberBranches};
   }
-  else if(!app.token){app.data=null;}
-  else{
-   app.tenants=await query('wm_tenants','select=id,name,is_demo&order=name');
-   if(!app.tenants.find(t=>t.id===app.tenantId))app.tenantId=app.tenants[0]?.id||'';
-   if(!app.tenantId){app.data=null;}else{
-    const p='tenant_id=eq.'+encodeURIComponent(app.tenantId);
+  else if(app.token){
+   tenants=await query('wm_tenants','select=id,name,is_demo&order=name');
+   if(obsolete())return restart();
+   if(!tenants.some(t=>t.id===tenant))tenant=tenants[0]?.id||'';
+   if(tenant){
+    const p='tenant_id=eq.'+encodeURIComponent(tenant);
     const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,closures,adjustments,corrections,leavePolicies,attendanceCases,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
      query('wm_branches','select=*&'+p+'&order=name'),query('wm_members','select=id,tenant_id,branch_id,user_id,display_name,employee_code,role,employment_type,status,created_at,department_id,reports_to,job_title,hired_on,left_on,skills&'+p+'&order=employee_code'),
      query('wm_shifts','select=*&'+p+'&order=starts_at.desc&limit=600'),query('wm_punches','select=*&'+p+'&order=punched_at.desc&limit=600'),
@@ -143,38 +151,42 @@ async function reload(silent=false){
      query('wm_schedule_rules','select=*&'+p+'&order=effective_from.desc&limit=10'),
      query('wm_member_branches','select=*&'+p+'&order=active_from.desc'),
      query('wm_branch_qr_settings','select=*&'+p),
-     call('/rest/v1/rpc/wm_list_leave_cancellations','POST',{p_tenant:app.tenantId},app.token),
-     call('/rest/v1/rpc/wm_get_availability_policy','POST',{p_tenant:app.tenantId},app.token),
-     call('/rest/v1/rpc/wm_list_leave_amendments','POST',{p_tenant:app.tenantId},app.token) ]);
-    if(members.some(m=>m.user_id===app.user?.id&&['owner','hr'].includes(m.role))){
-      const wages=await call('/rest/v1/rpc/wm_staff_wages','POST',{p_tenant:app.tenantId},app.token);
+     call('/rest/v1/rpc/wm_list_leave_cancellations','POST',{p_tenant:tenant},app.token),
+     call('/rest/v1/rpc/wm_get_availability_policy','POST',{p_tenant:tenant},app.token),
+     call('/rest/v1/rpc/wm_list_leave_amendments','POST',{p_tenant:tenant},app.token) ]);
+    if(obsolete())return restart();
+    if(members.some(m=>m.user_id===userId&&['owner','hr'].includes(m.role))){
+      const wages=await call('/rest/v1/rpc/wm_staff_wages','POST',{p_tenant:tenant},app.token);
+      if(obsolete())return restart();
       const lookup=new Map((wages||[]).map(w=>[w.member_id,w.hourly_rate]));
       members.forEach(m=>{m.hourly_rate=lookup.has(m.id)?lookup.get(m.id):null;});
     }
-    app.data={tenant:app.tenants.find(t=>t.id===app.tenantId),branches,members,shifts,punches,requests,
+    data={tenant:tenants.find(t=>t.id===tenant),branches,members,shifts,punches,requests,
       entitlements,availability,departments,templates,requirements,notifications,closures,
       adjustments,corrections,leavePolicies,attendanceCases,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.effective_from<=today())||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
       leaveBalances:{},requestStages:[],server_at:new Date().toISOString()};
-    const selected=getSelected();
+    const selected=wfSelectMember(members,app.focusMember,mode,tenant,userId);
     if(selected){
       const [balances,steps]=await Promise.all([
-       call('/rest/v1/rpc/wm_leave_balances','POST',{p_tenant:app.tenantId,p_member:selected,p_on:today()},app.token),
-       call('/rest/v1/rpc/wm_request_step_status','POST',{p_tenant:app.tenantId},app.token)]);
-      app.data.leaveBalances[selected]=balances;
-      app.data.requestStages=steps;
+       call('/rest/v1/rpc/wm_leave_balances','POST',{p_tenant:tenant,p_member:selected,p_on:today()},app.token),
+       call('/rest/v1/rpc/wm_request_step_status','POST',{p_tenant:tenant},app.token)]);
+      data.leaveBalances[selected]=balances;
+      data.requestStages=steps;
     }
    }
   }
-  if(app.reloadQueued||loadingMode!==app.mode||loadingAuthGeneration!==wfAuthGeneration){
-   app.busy=false;app.reloadQueued=false;app.data=null;return reload(true);
-  }
+  if(obsolete())return restart();
+  app.tenantId=tenant;app.tenants=tenants;app.data=data;
   $('connectionLabel').textContent=app.data?'資料已同步':'尚未登入';
   if(!silent)banner(app.data?'已取得最新資料':'請先登入或建立企業');
- }catch(e){$('connectionLabel').textContent='資料庫連線異常';if(!silent)banner(e.message,true);$('appContent').innerHTML='<div class="error">'+esc(e.message)+'<p><button class="btn" id="retryLoad" data-action="retryLoad">重新載入</button></p></div>';app.busy=false;
-  if(app.reloadQueued||loadingMode!==app.mode||loadingAuthGeneration!==wfAuthGeneration){app.reloadQueued=false;return reload(true);}
-  return;}
+ }catch(e){
+  if(obsolete())return restart();
+  $('connectionLabel').textContent='資料庫連線異常';
+  if(!silent)banner(e.message,true);
+  $('appContent').innerHTML='<div class="error">'+esc(e.message)+'<p><button class="btn" id="retryLoad" data-action="retryLoad">重新載入</button></p></div>';
+  app.busy=false;return;
+ }
  app.busy=false;
- if(app.reloadQueued||loadingMode!==app.mode||loadingAuthGeneration!==wfAuthGeneration){app.reloadQueued=false;return reload(true);}
  render();
 }
 async function action(name,data){
@@ -211,7 +223,16 @@ function panel(title,content,actions=''){return '<div class="panel"><div class="
 function rowButtons(id,mode){if(!manager())return '';if(mode==='shift')return '<button class="btn small danger" data-action="cancelShift" data-id="'+id+'">取消班次</button>';if(mode==='draft')return '<button class="btn small" data-action="publishShift" data-id="'+id+'">發布</button>';return '';}
 function memberFilter(selected='',name='member_id'){let arr=app.data?.members||[];if(app.mode==='real'&&!manager())arr=arr.filter(m=>m.user_id===app.user?.id);return '<select name="'+name+'" required>'+options(arr,m=>m.display_name,selected)+'</select>';}
 function branchFilter(selected='',name='branch_id'){return '<select name="'+name+'" required>'+options(app.data?.branches||[],b=>b.name,selected)+'</select>';}
-function getSelected(){const arr=app.data?.members||[];if(!arr.some(m=>m.id===app.focusMember)){app.focusMember=(app.mode==='real'&&!manager()?arr.find(x=>x.user_id===app.user?.id):arr.find(x=>x.role==='employee')||arr[0])?.id||'';}return app.focusMember;}
+function wfSelectMember(members,focus,mode,tenant,userId){
+ if(members.some(m=>m.id===focus))return focus;
+ const own=members.find(m=>m.tenant_id===tenant&&m.user_id===userId);
+ const manages=mode==='demo'||['owner','hr','manager'].includes(own?.role);
+ return (mode==='real'&&!manages?own:members.find(m=>m.role==='employee')||members[0])?.id||'';
+}
+function getSelected(){
+ app.focusMember=wfSelectMember(app.data?.members||[],app.focusMember,app.mode,app.tenantId,app.user?.id);
+ return app.focusMember;
+}
 function requestShortcutButtons(){
  return '<div class="request-shortcuts"><button type="button" class="btn primary" data-action="newLeaveRequest">＋ 請假</button><button type="button" class="btn" data-action="newOvertimeRequest">＋ 加班</button><button type="button" class="btn" data-action="newCorrectionRequest">＋ 補卡</button></div>';
 }
@@ -322,7 +343,13 @@ function render(){
  $('tenantPicker').innerHTML=app.tenants.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===app.tenantId?'selected':'')+'>'+esc(t.name)+'</option>').join('');
  const pending=app.data?.requests?.filter(x=>x.status==='pending').length||0;
  $('pendingDot').hidden=!pending;$('pendingDot').textContent=pending;
- if(!app.data){noTenant();return;}
+ if(!app.data){
+  if(app.busy&&app.token){
+   heading();
+   $('appContent').innerHTML='<div class="loading">正在讀取企業資料...</div>';
+  }else noTenant();
+  return;
+ }
  const fn={overview,schedule,punch,requests,approvals,employees,reports,settings}[app.tab]||overview;fn();
 }
 function openModal(title,body){
@@ -2005,10 +2032,6 @@ document.addEventListener('click',async e=>{
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
-let wfWorkspaceGeneration=0;
-function wfWorkspaceScope(){
- return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
-}
 function wfCurrentAttendanceDetail(){
  const detail=app.attendanceDetail;
  return detail?.scope===wfWorkspaceScope()?detail:null;
