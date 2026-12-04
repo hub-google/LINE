@@ -750,7 +750,8 @@ function showPeriods(){
  let rows=(r?.rows||[]).map(x=>tr([
   esc(x.name),esc(x.employee_code),Number(x.scheduled_minutes/60).toFixed(2),
   Number(x.observed_minutes/60).toFixed(2),Number(x.leave_minutes/60).toFixed(2),
-  esc(x.incomplete_count),x.hourly_rate===null?'—':'NT$ '+Number(x.estimated_cost).toLocaleString('zh-TW')
+  esc(x.incomplete_count),x.hourly_rate==null||!Number.isFinite(x.estimated_cost)?
+   '—':'NT$ '+x.estimated_cost.toLocaleString('zh-TW')
  ]));
  let adjust=(d.adjustments||[]).filter(x=>x.closure_id===closure?.id).map(x=>tr([
   personLabel(x.member_id),String(x.minutes_delta)+' 分',esc(x.reason),taiStamp(x.created_at)]));
