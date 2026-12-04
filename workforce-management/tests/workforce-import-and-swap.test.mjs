@@ -184,7 +184,7 @@ function staffingSpan(member_id,starts_at,ends_at){return {member_id,starts_at,e
 
 test('Taiwan coverage keeps overnight window and unions handoffs without counting same employee twice',()=>{
  const f=staffingFixture(),h=f.helpers;
- const [window]=h.wfStaffingWindows([staffingRule],h.wfStaffingDays('2026-03-29','day'));
+ const [window]=h.wfStaffingWindows([staffingRule],['2026-03-29','2026-03-30']);
  assert.equal(new Date(window.start).toISOString(),'2026-03-29T14:00:00.000Z');
  assert.equal(new Date(window.end).toISOString(),'2026-03-29T22:00:00.000Z');
  const shifts=[
@@ -227,7 +227,7 @@ test('published coverage needs verified role and complete selected branch data; 
   if(table==='wm_shifts'){
    assert.equal(q.get('status'),'eq.published');
    assert.equal(q.get('ends_at'),'gt.2026-03-29T14:00:00.000Z');
-   assert.equal(q.get('starts_at'),'lt.2026-03-29T22:00:00.000Z');
+   assert.equal(q.get('starts_at'),'lt.2026-03-29T16:00:00.000Z');
    return [{...staffingSpan(draftId(3),'2026-03-29T21:30:00+08:00','2026-03-30T06:00:00+08:00'),
     id:draftId(4),tenant_id:f.tenant,branch_id:f.branch,status:'published'}];
   }
@@ -270,4 +270,28 @@ test('more rows always need advancing canonical tenant keysets, never a partial 
  assert.equal(f.calls.length,2);
  const other=staffingFixture({answer:()=>[{id:draftId(4),tenant_id:'wrong'}]});
  await assert.rejects(other.helpers.wfReadCoveragePages('wm_shifts',{},other.tenant,()=>{}),/分頁異常/);
+});
+
+
+test('published coverage includes preceding overnight and clips both view edges while retaining rule labels',()=>{
+ const {helpers:h}=staffingFixture();
+ const rule={weekday:1,starts_local:'22:00',ends_local:'02:00',needed:3};
+ const utc=x=>new Date(x).toISOString();
+ const [startDay]=h.wfStaffingWindows([rule],['2026-12-07']);
+ assert.equal(utc(startDay.start),'2026-12-07T14:00:00.000Z');
+ assert.equal(utc(startDay.end),'2026-12-07T16:00:00.000Z');
+ assert.equal(utc(startDay.ruleEnd),'2026-12-07T18:00:00.000Z');
+ const [nextDay]=h.wfStaffingWindows([rule],['2026-12-08']);
+ assert.equal(utc(nextDay.ruleStart),'2026-12-07T14:00:00.000Z');
+ assert.equal(utc(nextDay.start),'2026-12-07T16:00:00.000Z');
+ assert.equal(utc(nextDay.end),'2026-12-07T18:00:00.000Z');
+ const monthDays=h.wfStaffingDays('2026-12-08','month');
+ const first=h.wfStaffingWindows([rule],monthDays)[0];
+ assert.equal(utc(first.start),'2026-11-30T16:00:00.000Z');
+ assert.equal(utc(first.ruleStart),'2026-11-30T14:00:00.000Z');
+ const sunday={...rule,weekday:0};
+ const week=h.wfStaffingWindows([sunday],h.wfStaffingDays('2026-12-09','week'));
+ assert.equal(utc(week[0].start),'2026-12-06T16:00:00.000Z');
+ assert.equal(utc(week.at(-1).end),'2026-12-13T16:00:00.000Z');
+ assert.equal(utc(week.at(-1).ruleEnd),'2026-12-13T18:00:00.000Z');
 });

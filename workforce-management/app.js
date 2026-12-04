@@ -1836,13 +1836,16 @@ function wfStaffingWindows(rules,days){
   if(!Number.isFinite(parsed))throw Error('最低人力班段格式無法確認');
   return parsed;
  };
- return days.flatMap(day=>rules.filter(r=>r.weekday===new Date(day+'T12:00:00Z').getUTCDay()).map(rule=>{
-  const start=t(day,rule.starts_local),sameDayEnd=t(day,rule.ends_local);
-  const end=sameDayEnd<=start?t(dayAdd(day,1),rule.ends_local):sameDayEnd;
-  if(!Number.isInteger(rule.needed)||rule.needed<1||rule.needed>100||end<=start)
-   throw Error('最低人力需求格式無法確認');
-  return {start,end,needed:rule.needed};
- })).sort((a,b)=>a.start-b.start||a.end-b.end||a.needed-b.needed);
+ if(!days.length)return [];
+ const viewStart=t(days[0],'00:00'),viewEnd=t(dayAdd(days.at(-1),1),'00:00');
+ return [dayAdd(days[0],-1),...days].flatMap(day=>
+  rules.filter(r=>r.weekday===new Date(day+'T12:00:00Z').getUTCDay()).map(rule=>{
+   const ruleStart=t(day,rule.starts_local),sameDayEnd=t(day,rule.ends_local);
+   const ruleEnd=sameDayEnd<=ruleStart?t(dayAdd(day,1),rule.ends_local):sameDayEnd;
+   if(!Number.isInteger(rule.needed)||rule.needed<1||rule.needed>100||ruleEnd<=ruleStart)
+    throw Error('最低人力需求格式無法確認');
+   return {ruleStart,ruleEnd,start:Math.max(ruleStart,viewStart),end:Math.min(ruleEnd,viewEnd),needed:rule.needed};
+  })).filter(w=>w.end>w.start).sort((a,b)=>a.start-b.start||a.ruleStart-b.ruleStart||a.needed-b.needed);
 }
 function wfPublishedCoverageSlices(windows,shifts,leaves){
  const span=row=>{
@@ -1885,7 +1888,7 @@ function wfPublishedCoverageSlices(windows,shifts,leaves){
    if(previous?.covered===covered)previous.end=end;
    else slices.push({start,end,covered,missing:Math.max(0,w.needed-covered)});
   }
-  return {start:w.start,end:w.end,needed:w.needed,slices};
+  return {...w,slices};
  });
 }
 async function wfReadCoveragePages(table,filters,tenant,check){
@@ -1974,7 +1977,7 @@ function wfStaffingPanel(){
  const branchSelector='<div class="field"><label for="wfStaffingBranch">分店</label>'+
   '<select id="wfStaffingBranch">'+options((app.data?.branches||[]).filter(b=>b.tenant_id===app.tenantId),b=>b.name,branch?.id)+'</select></div>';
  const rows=(latest||[]).flatMap(result=>result.slices.map(s=>tr([
-  esc(taiStamp(result.start)+' ～ '+taiStamp(result.end)),esc(taiStamp(s.start)+' ～ '+taiStamp(s.end)),
+  esc(taiStamp(result.ruleStart)+' ～ '+taiStamp(result.ruleEnd)),esc(taiStamp(s.start)+' ～ '+taiStamp(s.end)),
   result.needed,s.covered,s.missing?'<span class="chip rejected">缺 '+s.missing+' 人</span>':'達標'
  ])));
  return panel('已發布班表人力覆蓋',
