@@ -295,6 +295,11 @@ test('comparison rejects unauthorized, draft or repeated published shift data in
   await assert.rejects(f.ctx.runAttendanceDetail(),/班表不符合/);
   assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
  }
+ const plannedOnly=filteredReport({fields:{detailMode:'compare'},respond:table=>table==='wm_members'?[staff]:table==='wm_shifts'?[overnightPlan]:[]});
+ await plannedOnly.ctx.runAttendanceDetail();
+ plannedOnly.ctx.wfReportDetailExport('xlsx');
+ const xml=plannedOnly.workbooks[0].map(p=>new TextDecoder().decode(p)).find(p=>p.includes('<sheetData>'));
+ assert.match(xml,/<c r="E2" t="n"><v>480<\/v><\/c><c r="F2"\/><c r="G2"\/>/);
  const repeat=filteredReport({fields:{detailMode:'compare'},respond:table=>table==='wm_members'?[staff]:table==='wm_shifts'?[overnightPlan,overnightPlan]:[]});
  await assert.rejects(repeat.ctx.runAttendanceDetail(),/資料異動/);
  assert.equal(repeat.ctx.wfCurrentAttendanceDetail(),null);

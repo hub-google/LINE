@@ -2559,6 +2559,7 @@ function wfDetailXlsxParts(rows,mode){
   const at=i+1;
   const markup='<row r="'+at+'">'+row.map((value,j)=>{
    const address=String.fromCharCode(65+j)+at;
+   if(value==null)return '<c r="'+address+'"/>';
    return typeof value==='number'&&Number.isFinite(value)?
     '<c r="'+address+'" t="n"><v>'+value+'</v></c>':
     '<c r="'+address+'" t="inlineStr"><is><t xml:space="preserve">'+wfXlsxText(value)+'</t></is></c>';
