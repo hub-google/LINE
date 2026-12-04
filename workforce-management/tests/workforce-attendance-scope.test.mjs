@@ -21,6 +21,7 @@ function fixture(){
   query:async()=>{calls++;return new Promise(r=>{resolvePage=r;});}
  });
  vm.runInContext(between("$('tenantPicker').onchange=","$('appContent').addEventListener('change'")+
+  between('let wfWorkspaceGeneration=0;','async function call(')+
   between('app.attendanceDetail=null;\n','const beforeAttendanceReport=reports;'),ctx);
  return {app,ctx,change:tenant=>dom.tenantPicker.onchange({target:{value:tenant}}),
   respond:rows=>resolvePage(rows),calls:()=>calls};
