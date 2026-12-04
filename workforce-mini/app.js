@@ -2251,17 +2251,85 @@ function wfStaffingPanel(){
   (latest?(latest.length?table(['最低人力班段','檢視區間（台灣）','最低需求','已排定','缺口'],rows):
    '<p class="muted" role="status">此分店於所選期間沒有已設定的最低人力班段。</p>'):''));
 }
-function exportCalendar(){
- const rows=[['員工編號','姓名','門市','開始時間','結束時間','狀態'],
- ...calendarRows().map(s=>[person(s.member_id)?.employee_code||'',
-  person(s.member_id)?.display_name||'',branch(s.branch_id)?.name||'',
-  taiStamp(s.starts_at),taiStamp(s.ends_at),s.status])];
- const cell=v=>{let x=String(v??'');if(/^\s*[=+\-@]/.test(x))x="'"+x;return '"'+x.replaceAll('"','""')+'"';};
- const blob=new Blob(['\uFEFF'+rows.map(row=>row.map(cell).join(',')).join('\r\n')],
- {type:'text/csv;charset=utf-8'});
- const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='workforce-schedule-'+app.date+'.csv';document.body.appendChild(a);a.click();a.remove();
- setTimeout(()=>URL.revokeObjectURL(url),1000);
+function exportCalendar(){return wfExportScopedSchedule('csv');}
+let wfScheduleExportFlight=null;
+function wfScheduleExportKey(){
+ return [wfWorkspaceScope(),app.tab,app.date,app.scheduleView,role()].join('|');
+}
+async function wfScheduleExportRows(context,check){
+ const {date,view,tenant,user,snapshot,mode}=context;
+ const headers=['員工編號','姓名','門市','開始時間','結束時間','狀態'];
+ if(mode==='demo'){
+  if(!Array.isArray(snapshot?.shifts)||snapshot.shifts.length>=600)throw Error('示範資料快照不完整，未下載');
+  return [headers,...calendarRows().map(s=>[person(s.member_id)?.employee_code||'',
+   person(s.member_id)?.display_name||'',branch(s.branch_id)?.name||'',taiStamp(s.starts_at),taiStamp(s.ends_at),s.status])];
+ }
+ if(mode!=='real'||!user||!app.token)throw Error('請先登入有效的企業帳號');
+ const expectedRole=role();
+ const verifyRole=async()=>{
+  check();
+  const filters=new URLSearchParams({select:'id,tenant_id,user_id,role,status',
+   tenant_id:'eq.'+tenant,user_id:'eq.'+user,status:'eq.active',limit:'2'});
+  const own=await query('wm_members',filters.toString());check();
+  if(!Array.isArray(own)||own.length!==1||own[0].tenant_id!==tenant||own[0].user_id!==user||own[0].status!=='active'||
+     own[0].role!==expectedRole||!['owner','hr','manager','employee'].includes(expectedRole)||
+     !/^[a-f0-9-]{36}$/i.test(own[0].id||''))throw Error('無法確認目前企業及班表匯出權限');
+  return own[0];
+ };
+ const own=await verifyRole(),staff=own.role==='employee';
+ const days=wfStaffingDays(date,view);
+ const from=new Date(days[0]+'T00:00:00+08:00').toISOString();
+ const to=new Date(dayAdd(days.at(-1),1)+'T00:00:00+08:00').toISOString();
+ const filters=new URLSearchParams({select:'id,tenant_id,member_id,branch_id,starts_at,ends_at,status',
+  status:staff?'eq.published':'in.(draft,published)'});
+ filters.append('starts_at','gte.'+from);filters.append('starts_at','lt.'+to);
+ if(staff)filters.set('member_id','eq.'+own.id);
+ const shifts=await wfReadTenantKeyset('wm_shifts',filters,tenant,check);
+ const validStatus=staff?['published']:['draft','published'];
+ if(shifts.some(s=>!validStatus.includes(s.status)||(staff&&s.member_id!==own.id)||
+    !Number.isFinite(Date.parse(s.starts_at))||!Number.isFinite(Date.parse(s.ends_at))||
+    Date.parse(s.starts_at)<Date.parse(from)||Date.parse(s.starts_at)>=Date.parse(to)||Date.parse(s.ends_at)<=Date.parse(s.starts_at)))
+  throw Error('班表回應超出目前角色或日期，未下載');
+ const readNames=async(table,ids,select)=>{
+  const unique=[...new Set(ids)],out=new Map();
+  if(unique.some(id=>!/^[a-f0-9-]{36}$/i.test(id||'')))throw Error('班表的人員或門市無法確認');
+  for(let start=0;start<unique.length;start+=50){
+   const batch=unique.slice(start,start+50),wanted=new Set(batch);
+   const rows=await wfReadTenantKeyset(table,{select,id:'in.('+batch.join(',')+')'},tenant,check);
+   if(rows.length!==batch.length||rows.some(r=>!wanted.has(r.id)))throw Error('人員或門市資料不完整，未下載部分內容');
+   rows.forEach(r=>out.set(r.id,r));
+  }
+  return out;
+ };
+ const people=await readNames('wm_members',shifts.map(s=>s.member_id),'id,tenant_id,employee_code,display_name');
+ const stores=await readNames('wm_branches',shifts.map(s=>s.branch_id),'id,tenant_id,name');
+ if([...people.values()].some(r=>typeof r.employee_code!=='string'||typeof r.display_name!=='string')||
+    [...stores.values()].some(r=>typeof r.name!=='string'))throw Error('人員或門市欄位不完整，未下載部分內容');
+ const confirmed=await verifyRole();check();
+ if(confirmed.id!==own.id)throw Error('員工身分已變更，請重新匯出');
+ shifts.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||a.id.localeCompare(b.id));
+ return [headers,...shifts.map(s=>[people.get(s.member_id).employee_code,people.get(s.member_id).display_name,
+  stores.get(s.branch_id).name,taiStamp(s.starts_at),taiStamp(s.ends_at),s.status])];
+}
+async function wfExportScopedSchedule(format){
+ if(app.tab!=='schedule'||!app.data)throw Error('請先開啟目前企業的排班');
+ const key=wfScheduleExportKey(),old=wfScheduleExportFlight;
+ if(old?.key===key)throw Error('正在準備排班檔案，請稍候');
+ const context={key,date:app.date,view:app.scheduleView,tenant:app.tenantId,user:app.user?.id,snapshot:app.data,mode:app.mode};
+ const check=()=>{
+  if(wfScheduleExportFlight!==context||key!==wfScheduleExportKey()||context.snapshot!==app.data)
+   throw Error('排班日期或登入範圍已變更，未下載');
+ };
+ wfScheduleExportFlight=context;
+ try{
+  const rows=await wfScheduleExportRows(context,check);check();
+  const excel=format==='xlsx';
+  const blob=excel?wfDetailXlsxBlob(rows,'schedule'):
+   new Blob(['\uFEFF'+rows.map(row=>row.map(reportCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='workforce-schedule-'+context.date+(excel?'.xlsx':'.csv');
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }finally{if(wfScheduleExportFlight===context)wfScheduleExportFlight=null;}
 }
 function dateCard(day,compact=false){
  const shifts=(app.data?.shifts||[]).filter(x=>x.status!=='cancelled'&&taiDay(x.starts_at)===day)
@@ -2284,9 +2352,11 @@ schedule=function(){
   '<button class="btn '+(x===view?'primary':'')+'" data-extra="scheduleView" data-view="'+x+'">'+['日','週','月'][i]+'</button>').join('');
  main.insertAdjacentHTML('afterbegin',panel('排班檢視及匯出',
   '<div class="toolbar">'+buttons+'<button class="btn" data-extra="exportSchedule">匯出 CSV</button>'+
+  '<button class="btn" data-extra="exportScheduleXlsx">匯出 Excel (.xlsx)</button>'+
   '<button class="btn" data-extra="printSchedule">列印</button>'+
   (wfCanBatchPublish()?'<button class="btn" data-extra="batchPublishDrafts" '+(wfBatchDrafts().length?'':'disabled')+'>批次發布草稿</button>':'')+
-  '</div>'));
+  '</div><p class="muted">'+(app.mode==='demo'?'僅匯出示範快照，不是完整歷史。':
+   '按班次開始的台灣日期匯出當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  if(view==='week')return;
  const old=main.querySelector('.schedule-week');if(old)old.hidden=true;
@@ -2347,7 +2417,11 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-extra]');if(!b)return;
  try{
   if(b.dataset.extra==='scheduleView'){app.scheduleView=b.dataset.view;render();}
-  else if(b.dataset.extra==='exportSchedule')exportCalendar();
+  else if(['exportSchedule','exportScheduleXlsx'].includes(b.dataset.extra)){
+   const key=wfScheduleExportKey();
+   void (b.dataset.extra==='exportSchedule'?exportCalendar():wfExportScopedSchedule('xlsx'))
+    .catch(err=>{if(key===wfScheduleExportKey())banner(err.message,true);});
+  }
   else if(b.dataset.extra==='printSchedule')window.print();
   else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
   else if(b.dataset.extra==='shiftAudit')void wfOpenShiftAudit(b.dataset.id).catch(err=>banner(err.message,true));
@@ -2818,7 +2892,7 @@ function wfDetailXlsxParts(rows,mode){
  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const packageRel='http://schemas.openxmlformats.org/package/2006/relationships';
  const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
- const sht=mode==='leave'?'已核准請假':mode==='compare'?'排班出勤對照':'出勤明細';
+ const sht=mode==='schedule'?'排班表':mode==='leave'?'已核准請假':mode==='compare'?'排班出勤對照':'出勤明細';
  let sheetUnits=0;
  const worksheet=rows.map((row,i)=>{
   const at=i+1;
