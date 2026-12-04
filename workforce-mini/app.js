@@ -1811,8 +1811,80 @@ $('overlay').addEventListener('change',e=>{
 const oldShiftActions=rowButtons;
 rowButtons=function(id,mode){
  const current=oldShiftActions(id,mode);
- return manager()?current+'<button class="btn small" data-extra="moveShift" data-id="'+esc(id)+'">改期</button>':current;
+ if(!manager())return current;
+ return current+'<button class="btn small" data-extra="moveShift" data-id="'+esc(id)+'">改期</button>'+
+  (wfCurrentAuditShift(id)?'<button class="btn small" data-extra="shiftAudit" data-id="'+esc(id)+'">異動明細</button>':'');
 };
+// Show only the already recorded, selected published shift's date changes or swaps.
+function wfCanSeeShiftAudit(){
+ return app.mode==='real'&&!!app.token&&!!app.user?.id&&app.tab==='schedule'&&['owner','hr'].includes(role());
+}
+function wfCurrentAuditShift(id){
+ if(!wfCanSeeShiftAudit()||!/^[a-f0-9-]{36}$/i.test(id||''))return null;
+ return (app.data?.shifts||[]).find(s=>s.id===id&&s.tenant_id===app.tenantId&&s.status==='published')||null;
+}
+async function wfReadShiftAudit(id,stillOpen=()=>true){
+ const shift=wfCurrentAuditShift(id);
+ if(!shift)throw Error('只能查詢目前排班中已發布的班次（限負責人／人資）');
+ const scope=wfWorkspaceScope(),tenant=app.tenantId,own=app.user.id,snapshot=app.data,date=app.date,view=app.scheduleView;
+ const version=shift.updated_at;
+ const check=()=>{
+  if(!stillOpen()||scope!==wfWorkspaceScope()||snapshot!==app.data||date!==app.date||view!==app.scheduleView||
+     shift!==wfCurrentAuditShift(id)||version!==shift.updated_at)
+   throw Error('排班或登入範圍已變更，請重新查詢異動');
+ };
+ const verifyRole=async()=>{
+  check();
+  const filters=new URLSearchParams({select:'tenant_id,user_id,role,status',
+   tenant_id:'eq.'+tenant,user_id:'eq.'+own,status:'eq.active',limit:'2'});
+  const rows=await query('wm_members',filters.toString());check();
+  if(!Array.isArray(rows)||rows.length!==1||rows[0].tenant_id!==tenant||rows[0].user_id!==own||
+     rows[0].status!=='active'||!['owner','hr'].includes(rows[0].role))
+   throw Error('無法確認負責人或人資的查閱權限');
+ };
+ await verifyRole();
+ const moves=await wfReadTenantKeyset('wm_audit',{
+  select:'id,tenant_id,target_type,target_id,action,at,old_start:details->>old_start,old_end:details->>old_end,new_start:details->>new_start,new_end:details->>new_end',
+  action:'eq.shift_time_moved',target_type:'eq.shift',target_id:'eq.'+id
+ },tenant,check);
+ const swaps=await wfReadTenantKeyset('wm_shift_revisions',{
+  select:'id,tenant_id,shift_id,old_member_id,new_member_id,changed_at',shift_id:'eq.'+id
+ },tenant,check);
+ await verifyRole();check();
+ const validDate=t=>typeof t==='string'&&Number.isFinite(Date.parse(t));
+ const span=(start,end)=>taiStamp(start)+' ～ '+taiStamp(end);
+ const memberName=id=>(snapshot.members||[]).find(m=>m.tenant_id===tenant&&m.id===id)?.display_name||'目前名冊未列此員工';
+ const result=[];
+ for(const r of moves){
+  if(r.target_id!==id||r.target_type!=='shift'||r.action!=='shift_time_moved'||
+     ![r.at,r.old_start,r.old_end,r.new_start,r.new_end].every(validDate)||
+     Date.parse(r.old_end)<=Date.parse(r.old_start)||Date.parse(r.new_end)<=Date.parse(r.new_start))
+   throw Error('班次改期紀錄不完整，未顯示部分結果');
+  result.push({event:'改期',when:r.at,old:span(r.old_start,r.old_end),next:span(r.new_start,r.new_end)});
+ }
+ for(const r of swaps){
+  if(r.shift_id!==id||!r.old_member_id||!r.new_member_id||!validDate(r.changed_at))
+   throw Error('班次換班紀錄不完整，未顯示部分結果');
+  result.push({event:'換班分配變更',when:r.changed_at,old:memberName(r.old_member_id),next:memberName(r.new_member_id)});
+ }
+ return result.sort((a,b)=>Date.parse(b.when)-Date.parse(a.when));
+}
+async function wfOpenShiftAudit(id){
+ const shift=wfCurrentAuditShift(id);
+ if(!shift)throw Error('沒有此已發布班次的查閱權限');
+ openModal('班次異動明細','<div id="wfShiftAuditBody" role="status">正在查詢這個班次已記錄的改期與換班…</div>');
+ const body=$('wfShiftAuditBody'),scope=wfWorkspaceScope();
+ const live=()=>body?.isConnected&&$('wfShiftAuditBody')===body&&scope===wfWorkspaceScope();
+ try{
+  const rows=await wfReadShiftAudit(id,live);
+  if(!live())return;
+  body.innerHTML='<p class="muted">只列出已記錄的改期與換班分配，姓名顯示目前名冊資料。不代表每次發布或取消都有版本。</p>'+
+   (rows.length?table(['異動時間（台灣）','項目','原資料','新資料'],
+    rows.map(r=>tr([esc(taiStamp(r.when)),esc(r.event),esc(r.old),esc(r.next)]))):
+    '<p>這個班次沒有已記錄的改期或換班分配。</p>');
+ }catch(error){if(live())body.textContent=error.message;}
+}
+
 function calendarRows(){
  const all=(app.data?.shifts||[]).filter(x=>x.status!=='cancelled');
  const date=app.date,d=new Date(date+'T12:00:00Z'),monday=dayAdd(date,-((d.getUTCDay()+6)%7));
@@ -2000,7 +2072,7 @@ function wfPublishedCoverageSlices(windows,shifts,leaves){
   return {...w,slices};
  });
 }
-async function wfReadCoveragePages(table,filters,tenant,check){
+async function wfReadTenantKeyset(table,filters,tenant,check){
  const rows=[],ids=new Set(),maximum=5000;
  let cursor='';
  while(true){
@@ -2029,7 +2101,7 @@ async function wfRunStaffingCoverage(){
  const current=()=>wfStaffingRequest===request&&snapshot===app.data&&wfCanReadFullCoverage()&&context===wfStaffingContext();
  const check=()=>{if(!current())throw Error('排班或企業範圍已變更，請重新查詢');};
  wfStaffingRequest=request;wfStaffingCoverage=null;
- const page=(table,filters)=>wfReadCoveragePages(table,filters,tenant,check);
+ const page=(table,filters)=>wfReadTenantKeyset(table,filters,tenant,check);
  const validateRole=async()=>{
   const rows=await page('wm_members',{select:'id,tenant_id,user_id,status,role',user_id:'eq.'+user,status:'eq.active'});
   if(rows.length!==1||rows[0].user_id!==user||rows[0].status!=='active'||!['owner','hr'].includes(rows[0].role))
@@ -2195,6 +2267,7 @@ document.addEventListener('click',e=>{
   else if(b.dataset.extra==='exportSchedule')exportCalendar();
   else if(b.dataset.extra==='printSchedule')window.print();
   else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
+  else if(b.dataset.extra==='shiftAudit')void wfOpenShiftAudit(b.dataset.id).catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='staffingCoverage'){
    const scope=wfStaffingContext();
    void wfRunStaffingCoverage().catch(err=>{if(scope===wfStaffingContext())banner(err.message,true);});
