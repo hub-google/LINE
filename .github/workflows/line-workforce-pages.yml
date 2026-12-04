@@ -57,6 +57,7 @@ jobs:
           node --test workforce-management/tests/workforce-employee-import-scope.test.mjs
           node --test workforce-management/tests/workforce-archive-export.test.mjs
           node --test workforce-management/tests/workforce-attendance-history-scope.test.mjs
+          node --test workforce-management/tests/workforce-month-summary-scope.test.mjs
           node --test workforce-management/tests/workforce-line-monitor.test.mjs
           node --test workforce-management/tests/workforce-security-role-guard.test.mjs
       - name: Deploy workforce website and independent WF MINI App to existing gh-pages branch

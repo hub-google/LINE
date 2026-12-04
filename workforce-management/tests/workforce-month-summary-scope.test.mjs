@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+
+const s=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+function part(start,end){
+ const a=s.indexOf(start),b=s.indexOf(end,a+start.length);
+ assert.ok(a>=0&&b>a);
+ return s.slice(a,b);
+}
+const selection={year:2026,month:11};
+function report(tenant_id,name='Person '+tenant_id){
+ return {tenant_id,...selection,rows:[{name,employee_code:tenant_id,scheduled_minutes:0,observed_minutes:0,
+  leave_minutes:0,incomplete_count:0,hourly_rate:50,estimated_cost:1200}]};
+}
+function fixture({blocked=false}={}){
+ const app={mode:'real',tenantId:'A',user:{id:'fixture-user'},token:'token',busy:false,data:{closures:[]}};
+ let release,announce;
+ const gate=new Promise(r=>{release=r;}),started=new Promise(r=>{announce=r;});
+ const page={innerHTML:''},downloads=[],banners=[],reloads=[];
+ const env=vm.createContext({
+  app,wfAuthGeneration:0,wfWorkspaceGeneration:0,action:()=>{},dayAdd:()=> '2026-11-30',today:()=> '2026-12-04',
+  call:async(path,method,{p_tenant})=>{
+   assert.match(path,/wm_month_report$/);
+   if(blocked){announce();await gate;}
+   return report(p_tenant);
+  },
+  $:()=>page,heading:()=>{},esc:String,taiStamp:String,personLabel:String,
+  table:(title,rows)=>rows.join(''),tr:row=>row.join('|'),panel:(title,body)=>title+'|'+body,
+  role:()=> 'owner',manager:()=>true,closeModal:()=>{},reload:async()=>{reloads.push(app.tenantId);},
+  render:()=>{env.showPeriods();},banner:(...args)=>banners.push(args),
+  Blob:class {constructor(parts){downloads.push(parts.join(''));}},
+  URL:{createObjectURL:()=> 'mock',revokeObjectURL:()=>{}},
+  document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}},setTimeout:()=>{}
+ });
+ const start=s.indexOf('function wfWorkspaceScope(){');
+ assert.ok(start>=0);
+ vm.runInContext(s.slice(start,s.indexOf('\n}',start)+2)+
+  part('app.monthSelected=','function showExtraForm(')+part('function monthCsvExport(','async function showInvite('),env);
+ return {env,app,page,downloads,banners,reloads,started,release,
+  run:()=>env.action('month_report',selection),
+  switchTo:id=>{app.tenantId=id;app.data={closures:[]};env.wfWorkspaceGeneration++;}};
+}
+
+test('a completed A monthly preview cannot show or download in B',async()=>{
+ const f=fixture();
+ await f.run();
+ assert.match(f.page.innerHTML,/Person A/);
+ f.env.monthCsvExport();
+ assert.match(f.downloads[0],/Person A/);
+ f.switchTo('B');
+ f.env.showPeriods();
+ assert.doesNotMatch(f.page.innerHTML,/Person A/);
+ f.env.monthCsvExport();
+ assert.equal(f.downloads.length,1);
+ assert.match(f.banners.at(-1)[0],/先試算/);
+});
+
+test('a B monthly lock remains the view and CSV source instead of an A preview',async()=>{
+ const f=fixture();
+ await f.run();
+ f.switchTo('B');
+ f.app.data.closures=[{...selection,closed_at:'2026-12-04',snapshot:report('B','Verified Person B')}];
+ f.env.showPeriods();
+ f.env.monthCsvExport();
+ assert.match(f.page.innerHTML,/Verified Person B/);
+ assert.match(f.downloads[0],/Verified Person B/);
+ assert.doesNotMatch(f.downloads[0],/Person A/);
+});
+
+test('a response pending during switch is discarded and the queued workspace reload is serviced',async()=>{
+ const f=fixture({blocked:true}),pending=f.run();
+ await f.started;
+ f.switchTo('B');f.app.reloadQueued=true;f.release();
+ await pending;
+ assert.deepEqual(f.reloads,['B']);
+ assert.equal(f.app.busy,false);
+ assert.equal(f.app.reloadQueued,false);
+ assert.doesNotMatch(f.page.innerHTML,/Person A/);
+ f.env.monthCsvExport();
+ assert.deepEqual(f.downloads,[]);
+});
+
+test('a previous month arriving late is never exported under the new month',async()=>{
+ const f=fixture({blocked:true}),pending=f.run();
+ await f.started;
+ f.app.monthSelected='2026-10';
+ f.release();await pending;
+ f.env.showPeriods();
+ assert.doesNotMatch(f.page.innerHTML,/Person A/);
+ f.env.monthCsvExport();
+ assert.deepEqual(f.downloads,[]);
+});
+
+test('a same-company preview does not replace an existing locked monthly snapshot',async()=>{
+ const f=fixture();
+ f.app.data.closures=[{...selection,closed_at:'2026-12-04',snapshot:report('A','Locked Person A')}];
+ await f.run();
+ f.env.monthCsvExport();
+ assert.match(f.page.innerHTML,/Locked Person A/);
+ assert.match(f.downloads[0],/Locked Person A/);
+});
