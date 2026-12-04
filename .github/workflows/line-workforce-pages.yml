@@ -52,6 +52,7 @@ jobs:
           node --test workforce-management/tests/workforce-mini-behavior.test.mjs
           node --test workforce-management/tests/workforce-mini-oa-entry.test.mjs
           node --test workforce-management/tests/workforce-auth-session.test.mjs
+          node --test workforce-management/tests/workforce-workspace-reload.test.mjs
           node --test workforce-management/tests/workforce-import-and-swap.test.mjs
           node --test workforce-management/tests/workforce-archive-export.test.mjs
           node --test workforce-management/tests/workforce-line-monitor.test.mjs

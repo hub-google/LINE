@@ -232,11 +232,6 @@ test('real Auth onboarding uses safe minimal-response inserts without exposing p
  assert.match(src,/newTenantId=crypto\.randomUUID\(\)/);
 });
 
-test('real login reloads tenant data after switching from an unfinished public demo load',()=>{
- assert.ok(src.includes("if(app.busy){app.reloadQueued=true;$('connectionLabel').textContent='資料更新中';return;}"));
- assert.ok(src.includes("app.busy=false;app.reloadQueued=false;app.data=null;return reload(true);"));
- assert.match(src,/loadingMode!==app\.mode\|\|loadingAuthGeneration!==wfAuthGeneration/);
-});
 test('evidence RLS invokes only a granted, identity-checked private predicate',()=>{
  const sql=migration('20261105102630_workforce_evidence_rls_authenticated_execute.sql');
  assert.match(sql,/GRANT EXECUTE ON FUNCTION wm_private\.can_access_evidence\(text, boolean\)/);
