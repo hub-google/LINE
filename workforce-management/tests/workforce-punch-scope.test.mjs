@@ -68,3 +68,76 @@ test('GPS denial and insufficient quality never result in a write, while a fresh
  f.agree(2);await allowed;
  assert.equal(f.writes[0].accuracy,20);
 });
+
+function statusFixture({read,offline=false}={}){
+ const own={id:'personal-A',tenant_id:'A',user_id:'active-user',status:'active',branch_id:'branch-A'};
+ const colleague={...own,id:'colleague-A',user_id:'another-user'};
+ const app={mode:'real',token:'fixture-token',tenantId:'A',tab:'punch',user:{id:'active-user'},focusMember:colleague.id,data:{members:[colleague,own]}};
+ const calls=[],node={innerHTML:''},navigator={onLine:!offline};
+ const env=vm.createContext({
+  app,navigator,URLSearchParams,setTimeout,clearTimeout,$:id=>id==='wfLatestPunchContent'?node:null,
+  wfWorkspaceScope:()=>app.tenantId+'|'+app.user.id,esc:String,taiStamp:String,
+  query:async(table,params)=>{calls.push([table,new URLSearchParams(params)]);return read?.()??[];}
+ });
+ const start=source.indexOf('let wfLatestPunchState='),end=source.indexOf('function punch(){',start);
+ assert.ok(start>=0&&end>start,'authoritative own punch status must exist');
+ vm.runInContext(source.slice(start,end),env);
+ return {env,app,calls,node,navigator,own};
+}
+const recorded={id:'raw-punch-1',tenant_id:'A',member_id:'personal-A',kind:'BREAK_START',punched_at:'2026-12-03T23:01:23.456+08:00'};
+
+test('status reads only the authenticated own most recent punch, not selected colleague or device time',async()=>{
+ const f=statusFixture({read:async()=>[recorded]});
+ await f.env.wfRefreshLatestPunch();
+ const [[table,q]]=f.calls;
+ assert.equal(table,'wm_punches');
+ assert.equal(q.get('tenant_id'),'eq.A');
+ assert.equal(q.get('member_id'),'eq.personal-A');
+ assert.equal(q.get('order'),'punched_at.desc,id.desc');
+ assert.equal(q.get('limit'),'1');
+ assert.match(f.node.innerHTML,/休息尚未結束.*最近原始打卡/);
+ assert.match(f.node.innerHTML,/最近一次伺服器認定的打卡時間/);
+ assert.match(f.node.innerHTML,/datetime="2026-12-03T23:01:23.456\+08:00"/);
+ assert.match(f.node.innerHTML,/跨日仍顯示最後一筆/);
+ assert.doesNotMatch(source,/當前伺服器時間.*taiStamp\(new Date/);
+});
+
+test('unknown on transport failure or mismatched member, but a confirmed empty response is not unknown',async()=>{
+ for(const read of [async()=>{throw Error('transport unavailable');},async()=>[{...recorded,member_id:'colleague-A'}]]){
+  const f=statusFixture({read});
+  await f.env.wfRefreshLatestPunch();
+  assert.match(f.node.innerHTML,/無法確認打卡狀態/);
+  assert.doesNotMatch(f.node.innerHTML,/伺服器沒有你的原始打卡紀錄|休息尚未結束/);
+ }
+ const f=statusFixture({read:async()=>[]});
+ await f.env.wfRefreshLatestPunch();
+ assert.match(f.node.innerHTML,/伺服器沒有你的原始打卡紀錄/);
+});
+
+test('tenant switch, branch change and offline render never reuse an old confirmation',async()=>{
+ let release;
+ const first=statusFixture({read:()=>new Promise(r=>{release=r;})});
+ const initial=first.env.wfRefreshLatestPunch();
+ first.app.tenantId='B';
+ first.app.data={members:[{...first.own,id:'personal-B',tenant_id:'B'}]};
+ release([recorded]);await initial;
+ assert.equal(first.node.innerHTML,'');
+ assert.doesNotMatch(first.env.wfLatestPunchPanel(),/休息尚未結束/);
+ const second=statusFixture({read:async()=>[recorded]});
+ await second.env.wfRefreshLatestPunch();
+ second.own.branch_id='branch-else';
+ assert.doesNotMatch(second.env.wfLatestPunchPanel(),/休息尚未結束/);
+ second.navigator.onLine=false;
+ assert.match(second.env.wfLatestPunchPanel(),/無法確認打卡狀態/);
+});
+
+test('latest raw punch kinds map to recorded states with no synthetic clock or closure',async()=>{
+ for(const [kind,label] of [['IN','上班未結束'],['BREAK_START','休息尚未結束'],['BREAK_END','休息結束，上班未結束'],['OUT','已打下班卡']]){
+  const f=statusFixture({read:async()=>[{...recorded,kind}]});
+  await f.env.wfRefreshLatestPunch();assert.ok(f.node.innerHTML.includes(label));
+ }
+ const offline=statusFixture({offline:true});
+ assert.match(offline.env.wfLatestPunchPanel(),/無法確認打卡狀態/);
+ await offline.env.wfRefreshLatestPunch();
+ assert.equal(offline.calls.length,0);
+});
