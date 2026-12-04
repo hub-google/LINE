@@ -1,3 +1,4 @@
+-- REJECTED PRIVACY DESIGN, NON-ADOPTABLE. DO NOT RUN: employee code is not authorization.
 -- REVIEW ONLY. No shared policy/DDL/apply without coordinated approval.
 BEGIN;
 CREATE FUNCTION public.wm_swap_target_options(
