@@ -172,7 +172,7 @@ function staffingFixture({actor='owner',answer}={}){
  const a=app.indexOf('let wfStaffingCoverage='),b=app.indexOf('function exportCalendar()',a);
  assert.ok(a>=0&&b>a,'read-only authoritative published coverage must exist');
  const helpers=new Function('app','role','wfWorkspaceScope','dayAdd','query','render','options','panel','tr','esc','taiStamp','table',
-  app.slice(a,b)+';return {wfStaffingDays,wfStaffingWindows,wfPublishedCoverageSlices,wfReadCoveragePages,wfRunStaffingCoverage,wfStaffingPanel,value:()=>wfStaffingCoverage};')(
+  app.slice(a,b)+';return {wfStaffingDays,wfStaffingWindows,wfPublishedCoverageSlices,wfReadTenantKeyset,wfRunStaffingCoverage,wfStaffingPanel,value:()=>wfStaffingCoverage};')(
   state,()=>actor,()=>state.tenantId+'|'+state.user.id,
   (day,n)=>{const x=new Date(day+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);},
   async(name,params)=>{const q=new URLSearchParams(params);calls.push([name,q]);return answer?.(name,q)??[];},
@@ -266,10 +266,10 @@ test('missing roster or rolled-back scope cannot create misleading staffing coun
 test('more rows always need advancing canonical tenant keysets, never a partial result',async()=>{
  let f;
  f=staffingFixture({answer:()=>[{id:draftId(4),tenant_id:f.tenant}]});
- await assert.rejects(f.helpers.wfReadCoveragePages('wm_shifts',{},f.tenant,()=>{}),/分頁異常/);
+ await assert.rejects(f.helpers.wfReadTenantKeyset('wm_shifts',{},f.tenant,()=>{}),/分頁異常/);
  assert.equal(f.calls.length,2);
  const other=staffingFixture({answer:()=>[{id:draftId(4),tenant_id:'wrong'}]});
- await assert.rejects(other.helpers.wfReadCoveragePages('wm_shifts',{},other.tenant,()=>{}),/分頁異常/);
+ await assert.rejects(other.helpers.wfReadTenantKeyset('wm_shifts',{},other.tenant,()=>{}),/分頁異常/);
 });
 
 
@@ -294,4 +294,97 @@ test('published coverage includes preceding overnight and clips both view edges 
  assert.equal(utc(week[0].start),'2026-12-06T16:00:00.000Z');
  assert.equal(utc(week.at(-1).end),'2026-12-13T16:00:00.000Z');
  assert.equal(utc(week.at(-1).ruleEnd),'2026-12-13T18:00:00.000Z');
+});
+
+function shiftAuditFixture({role='owner',read}={}){
+ const tenant=draftId(80),shift=draftId(81),user=draftId(82),old=draftId(83),next=draftId(84);
+ const state={mode:'real',token:'authenticated',tenantId:tenant,tab:'schedule',date:'2026-12-03',scheduleView:'day',
+  user:{id:user},data:{shifts:[{id:shift,tenant_id:tenant,status:'published',updated_at:'2026-12-03T03:00Z'}],
+  members:[{id:old,tenant_id:tenant,display_name:'舊班人員'},{id:next,tenant_id:tenant,display_name:'新班人員'}]}};
+ const calls=[],activeRole={value:role};
+ const envelope={id:shift,tenant,own:user,old,next};
+ const start=app.indexOf('function wfCanSeeShiftAudit('),end=app.indexOf('function calendarRows(',start);
+ const pages=app.indexOf('async function wfReadTenantKeyset('),pagesEnd=app.indexOf('async function wfRunStaffingCoverage(',pages);
+ assert.ok(start>=0&&end>start&&pages>=0&&pagesEnd>pages,'scoped shift audit UI and keyset must exist');
+ const api=new Function('app','role','wfWorkspaceScope','query','taiStamp',
+  app.slice(start,end)+app.slice(pages,pagesEnd)+';return {wfCurrentAuditShift,wfReadShiftAudit};')(
+  state,()=>activeRole.value,()=>state.tenantId+'|'+state.user.id,async(name,raw)=>{
+   const q=new URLSearchParams(raw);calls.push([name,q]);
+   if(q.get('id')?.startsWith('gt.'))return [];
+   if(read){
+    const replacement=await read(name,q,envelope);
+    if(replacement!==undefined)return replacement;
+   }
+   if(name==='wm_members')return [{tenant_id:tenant,user_id:user,role:activeRole.value,status:'active'}];
+   if(name==='wm_audit')return [{id:draftId(91),tenant_id:tenant,target_type:'shift',target_id:shift,action:'shift_time_moved',
+    at:'2026-12-03T04:00Z',old_start:'2026-12-03T05:00Z',old_end:'2026-12-03T06:00Z',
+    new_start:'2026-12-03T06:00Z',new_end:'2026-12-03T07:00Z',hidden_actor_id:'excluded'}];
+   return [{id:draftId(92),tenant_id:tenant,shift_id:shift,old_member_id:old,new_member_id:next,changed_at:'2026-12-03T05:00Z'}];
+  },String);
+ return {api,state,calls,role:activeRole,id:shift,tenant,user};
+}
+
+test('selected actual move/swap timeline reads only exact shift fields, orders real prior/new witnesses, and returns no IDs',async()=>{
+ const f=shiftAuditFixture({role:'hr'});
+ const rows=await f.api.wfReadShiftAudit(f.id);
+ assert.deepEqual(rows.map(x=>[x.event,x.old,x.next]),[
+  ['換班分配變更','舊班人員','新班人員'],
+  ['改期','2026-12-03T05:00Z ～ 2026-12-03T06:00Z','2026-12-03T06:00Z ～ 2026-12-03T07:00Z']
+ ]);
+ assert.ok(rows.every(x=>!Object.hasOwn(x,'id')&&!Object.hasOwn(x,'actor_id')));
+ for(const [table,q] of f.calls){
+  assert.equal(q.get('tenant_id'),'eq.'+f.tenant);
+  assert.ok(!q.get('select').includes('actor_id'));
+  if(table==='wm_members')assert.equal(q.get('user_id'),'eq.'+f.user);
+  if(table==='wm_audit'){
+   assert.equal(q.get('target_id'),'eq.'+f.id);assert.equal(q.get('action'),'eq.shift_time_moved');assert.equal(q.get('target_type'),'eq.shift');
+   assert.ok(q.get('select').includes('old_start:details->>old_start'));
+   assert.ok(!q.get('select').includes(',details,'));
+  }
+  if(table==='wm_shift_revisions')assert.equal(q.get('shift_id'),'eq.'+f.id);
+ }
+});
+
+test('ordinary manager, unselected history, and lost server role never initiate or complete history',async()=>{
+ const m=shiftAuditFixture({role:'manager'});
+ await assert.rejects(m.api.wfReadShiftAudit(m.id),/負責人／人資/);
+ assert.equal(m.calls.length,0);
+ const notSelected=shiftAuditFixture();
+ await assert.rejects(notSelected.api.wfReadShiftAudit(draftId(99)),/已發布/);
+ assert.equal(notSelected.calls.length,0);
+ let roles=0;const f=shiftAuditFixture({read:(name,_q,e)=>{
+  if(name==='wm_members'&&++roles===2)return [{tenant_id:e.tenant,user_id:e.own,role:'manager',status:'active'}];
+ }});
+ await assert.rejects(f.api.wfReadShiftAudit(f.id),/查閱權限/);
+});
+
+test('old selected shift, tenant, or modal cannot republish history after asynchronous replacement',async()=>{
+ for(const change of [
+  f=>{f.state.data.shifts[0].updated_at='different';},
+  f=>{f.state.tenantId='other';},
+  f=>{f.state.date='2026-12-04';}
+ ]){
+  let release,begin;
+  const pending=new Promise(r=>{release=r;}),started=new Promise(r=>{begin=r;});
+  const f=shiftAuditFixture({read:name=>{if(name==='wm_audit'){begin();return pending;}}});
+  const response=f.api.wfReadShiftAudit(f.id);
+  await started;change(f);release([]);
+  await assert.rejects(response,/範圍已變更/);
+  assert.ok(!f.calls.some(([table])=>table==='wm_shift_revisions'));
+ }
+ const closed=shiftAuditFixture();
+ await assert.rejects(closed.api.wfReadShiftAudit(closed.id,()=>false),/範圍已變更/);
+ assert.equal(closed.calls.length,0);
+});
+
+test('shift history forgery or malformed dates fail rather than show partial or identity data',async()=>{
+ const invalid=shiftAuditFixture({read:(table,_q,e)=>table==='wm_audit'?
+  [{id:draftId(98),tenant_id:e.tenant,target_type:'shift',target_id:e.id,action:'shift_time_moved',at:'not-a-timestamp'}]:undefined});
+ await assert.rejects(invalid.api.wfReadShiftAudit(invalid.id),/改期紀錄不完整/);
+ const invalidShift=shiftAuditFixture({read:(table,_q,e)=>table==='wm_shift_revisions'?
+  [{id:draftId(98),tenant_id:e.tenant,shift_id:draftId(99),old_member_id:e.old,new_member_id:e.next,changed_at:'2026-12-03T00:00Z'}]:undefined});
+ await assert.rejects(invalidShift.api.wfReadShiftAudit(invalidShift.id),/換班紀錄不完整/);
+ const missingName=shiftAuditFixture();missingName.state.data.members=[];
+ const rows=await missingName.api.wfReadShiftAudit(missingName.id);
+ assert.equal(rows[0].old,'目前名冊未列此員工');
 });
