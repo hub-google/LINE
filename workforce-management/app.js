@@ -137,14 +137,13 @@ async function reload(silent=false){
    if(!tenants.some(t=>t.id===tenant))tenant=tenants[0]?.id||'';
    if(tenant){
     const p='tenant_id=eq.'+encodeURIComponent(tenant);
-    const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,closures,adjustments,corrections,leavePolicies,attendanceCases,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
+    const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,corrections,leavePolicies,attendanceCases,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
      query('wm_branches','select=*&'+p+'&order=name'),query('wm_members','select=id,tenant_id,branch_id,user_id,display_name,employee_code,role,employment_type,status,created_at,department_id,reports_to,job_title,hired_on,left_on,skills&'+p+'&order=employee_code'),
      query('wm_shifts','select=*&'+p+'&order=starts_at.desc&limit=600'),query('wm_punches','select=*&'+p+'&order=punched_at.desc&limit=600'),
      query('wm_requests','select=*&'+p+'&order=created_at.desc&limit=300'),query('wm_leave_entitlements','select=*&'+p),
      query('wm_availability','select=*&'+p+'&limit=200'),
      query('wm_departments','select=*&'+p),query('wm_shift_templates','select=*&'+p),query('wm_staffing_requirements','select=*&'+p),
      query('wm_notifications','select=*&'+p+'&order=created_at.desc&limit=200'),
-     query('wm_period_closures','select=*&'+p+'&order=closed_at.desc&limit=36'),query('wm_period_adjustments','select=*&'+p+'&limit=300'),
      query('wm_attendance_adjustments','select=*&'+p+'&limit=300'),query('wm_leave_policies','select=*&'+p+'&order=effective_from.desc'),
      query('wm_attendance_anomalies','select=*&'+p+'&order=created_at.desc&limit=300'),
      query('wm_attendance_rules','select=*&'+p+'&limit=1'),query('wm_request_documents','select=*&'+p+'&order=created_at.desc&limit=300'),
@@ -162,8 +161,8 @@ async function reload(silent=false){
       members.forEach(m=>{m.hourly_rate=lookup.has(m.id)?lookup.get(m.id):null;});
     }
     data={tenant:tenants.find(t=>t.id===tenant),branches,members,shifts,punches,requests,
-      entitlements,availability,departments,templates,requirements,notifications,closures,
-      adjustments,corrections,leavePolicies,attendanceCases,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.effective_from<=today())||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
+      entitlements,availability,departments,templates,requirements,notifications,
+      corrections,leavePolicies,attendanceCases,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.effective_from<=today())||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
       leaveBalances:{},requestStages:[],server_at:new Date().toISOString()};
     const selected=wfSelectMember(members,app.focusMember,mode,tenant,userId);
     if(selected){
@@ -213,7 +212,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -878,36 +877,112 @@ function showInbox(){
 }
 app.monthSelected=dayAdd(today().slice(0,7)+'-01',-1).slice(0,7);
 app.monthPreview=null;
+let wfPeriodRequest=null;
+function wfPeriodState(){
+ const month=app.monthSelected;
+ if(app.mode==='demo'){
+  const closure=(app.data?.closures||[]).find(x=>x.year===Number(month.slice(0,4))&&x.month===Number(month.slice(5,7)));
+  return {kind:closure?'closed':'open',closure,adjustments:(app.data?.adjustments||[]).filter(x=>x.closure_id===closure?.id)};
+ }
+ if(!['owner','hr'].includes(role()))return {kind:'forbidden'};
+ if(!/^20[0-9]{2}-(0[1-9]|1[0-2])$|^21([0-4][0-9]|50)-(0[1-9]|1[0-2])$/.test(month))return {kind:'invalid'};
+ const key=[wfWorkspaceScope(),month,role()].join('|'),data=app.data;
+ if(wfPeriodRequest?.key!==key||wfPeriodRequest.data!==data){
+  const request={key,data,kind:'loading'},tenant=app.tenantId,user=app.user?.id,expectedRole=role();
+  wfPeriodRequest=request;
+  const current=()=>wfPeriodRequest===request&&app.tab==='periods'&&app.data===data&&
+   key===[wfWorkspaceScope(),app.monthSelected,role()].join('|');
+  const check=()=>{if(!current())throw Error('月份、企業或登入身分已變更');};
+  request.done=Promise.resolve().then(async()=>{
+   const verify=async()=>{
+    check();
+    if(!user||!app.token)throw Error('無法驗證登入身分');
+    const own=await query('wm_members',new URLSearchParams({select:'id,tenant_id,user_id,role,status',tenant_id:'eq.'+tenant,
+     user_id:'eq.'+user,status:'eq.active',limit:'2'}).toString());
+    check();
+    if(!Array.isArray(own)||own.length!==1||own[0].tenant_id!==tenant||own[0].user_id!==user||
+      own[0].status!=='active'||own[0].role!==expectedRole||!own[0].id)throw Error('無法驗證這個企業的月結權限');
+    return own[0].id;
+   };
+   const member=await verify(),year=Number(month.slice(0,4)),mo=Number(month.slice(5,7));
+   const rows=await query('wm_period_closures',new URLSearchParams({
+    select:'id,tenant_id,year,month,status,closed_at,snapshot',tenant_id:'eq.'+tenant,year:'eq.'+year,month:'eq.'+mo,limit:'2'}).toString());
+   check();
+   if(!Array.isArray(rows)||rows.length>1)throw Error('無法確認所選月結');
+   const closure=rows[0];
+   if(closure&&(closure.tenant_id!==tenant||closure.year!==year||closure.month!==mo||closure.status!=='closed'||
+     !/^[a-f0-9-]{36}$/i.test(closure.id||'')||!Number.isFinite(Date.parse(closure.closed_at))||
+     !Array.isArray(closure.snapshot?.rows)))throw Error('無法確認所選月結');
+   let adjustments=null;
+   if(closure){
+    try{
+     adjustments=await wfReadTenantKeyset('wm_period_adjustments',{select:'id,tenant_id,closure_id,member_id,minutes_delta,reason,created_at,staff:wm_members!wm_period_adjustments_tenant_id_member_id_fkey(employee_code)',
+      closure_id:'eq.'+closure.id},tenant,check);
+     if(adjustments.some(x=>x.closure_id!==closure.id||!Number.isInteger(x.minutes_delta)||typeof x.reason!=='string'||
+      !x.staff?.employee_code||!Number.isFinite(Date.parse(x.created_at))))throw Error('更正資料不完整');
+     adjustments.sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||a.id.localeCompare(b.id));
+    }catch{adjustments=null;}
+   }
+   if(await verify()!==member)throw Error('員工身分已變更');
+   Object.assign(request,{kind:closure?'closed':'open',closure,adjustments});
+  }).catch(()=>{if(current())request.kind='error';}).finally(()=>{if(current())render();});
+ }
+ return wfPeriodRequest;
+}
+let wfPeriodExportFlight=null;
+async function wfExportPeriodAdjustments(){
+ const initial=wfPeriodState(),month=app.monthSelected;
+ if(app.tab!=='periods'||app.mode!=='real'||initial.kind!=='closed'||!Array.isArray(initial.adjustments))
+  throw Error('無法確認完整月結更正，未下載');
+ if(wfPeriodExportFlight===initial)throw Error('正在準備更正 CSV');
+ wfPeriodRequest=null;
+ const status=wfPeriodState();
+ wfPeriodExportFlight=status;
+ try{await status.done;}finally{if(wfPeriodExportFlight===status)wfPeriodExportFlight=null;}
+ if(app.tab!=='periods'||wfPeriodRequest!==status||wfPeriodState()!==status||status.kind!=='closed'||
+  status.closure.id!==initial.closure.id||!Array.isArray(status.adjustments))
+  throw Error('月結資料或範圍已變更，未下載');
+ const rows=[['月結月份','員工編號','調整分鐘','更正時間（台灣）'],
+  ...status.adjustments.map(x=>[month,x.staff.employee_code,x.minutes_delta,taiStamp(x.created_at)])];
+ const body='\uFEFF'+rows.map(r=>r.map(v=>typeof v==='number'?String(v):reportCell(v)).join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');
+ link.href=url;link.download='workforce-period-adjustments-'+month+'.csv';
+ document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function wfSelectedMonthSummary(){
  const month=app.monthSelected,year=Number(month.slice(0,4)),mo=Number(month.slice(5,7));
- const closure=(app.data?.closures||[]).find(x=>x.year===year&&x.month===mo);
+ const period=wfPeriodState(),closure=period.closure;
  const preview=app.monthPreview;
  const currentPreview=preview?.scope===wfWorkspaceScope()&&preview.result.year===year&&preview.result.month===mo?
   preview.result:null;
- return {month,closure,summary:closure?.snapshot||currentPreview};
+ return {month,closure,period,summary:closure?.snapshot||currentPreview};
 }
 function showPeriods(){
  heading();
- const d=app.data,{month,closure,summary:r}=wfSelectedMonthSummary();
+ const {month,closure,period,summary:r}=wfSelectedMonthSummary();
  let rows=(r?.rows||[]).map(x=>tr([
   esc(x.name),esc(x.employee_code),Number(x.scheduled_minutes/60).toFixed(2),
   Number(x.observed_minutes/60).toFixed(2),Number(x.leave_minutes/60).toFixed(2),
   esc(x.incomplete_count),x.hourly_rate==null||!Number.isFinite(x.estimated_cost)?
    '—':'NT$ '+x.estimated_cost.toLocaleString('zh-TW')
  ]));
- let adjust=(d.adjustments||[]).filter(x=>x.closure_id===closure?.id).map(x=>tr([
-  personLabel(x.member_id),String(x.minutes_delta)+' 分',esc(x.reason),taiStamp(x.created_at)]));
+ let adjust=(period.adjustments||[]).map(x=>tr([
+  x.staff?esc(x.staff.employee_code):personLabel(x.member_id),String(x.minutes_delta)+' 分',esc(x.reason),taiStamp(x.created_at)]));
  let tool='<div class="toolbar"><div class="field"><label>選擇月份</label><input id="monthPicker" type="month" class="filter" value="'+esc(month)+'"></div>'+
  '<button class="btn" data-action="monthPreview">試算本月工時</button>'+
- (manager()&&closure?'':'')+
- ((app.mode==='demo'||['owner','hr'].includes(role()))&&!closure?'<button class="btn primary" data-action="monthClose">確認鎖定月結</button>':'')+
- '<button class="btn" data-action="monthExport" '+(!r?'disabled':'')+'>匯出 CSV</button></div>';
+ (period.kind==='open'&&r?'<button class="btn primary" data-action="monthClose">確認鎖定月結</button>':'')+
+ '<button class="btn" data-action="monthExport" '+(!r||['loading','error','invalid'].includes(period.kind)?'disabled':'')+'>匯出 CSV</button></div>';
  $('appContent').innerHTML=panel('月度工時與假勤彙整',tool+
  '<div class="notice warning">這是以打卡事件配對和班表計算的行政試算；未涵蓋全部法定工時、補休及薪資規則，不可直接用來發放薪資。</div>'+
- (closure?'<p><span class="chip approved">已鎖定</span>　'+esc(taiStamp(closure.closed_at))+'，歷史快照不會被覆寫。</p>':'<p class="muted">目前未月結；請先試算並處理異常。</p>')+
+ (closure?'<p><span class="chip approved">已鎖定</span>　'+esc(taiStamp(closure.closed_at))+'，歷史快照不會被覆寫。</p>':'<p class="muted" role="status">'+esc({open:'目前未月結；請先試算並處理異常。',loading:'正在確認所選月份的月結狀態…',
+  forbidden:'此角色無權查看月結狀態；試算不是月結快照。',invalid:'請選擇有效月份。',error:'無法確認月結狀態；請重試。'}[period.kind])+
+  '</p>'+(period.kind==='error'?'<button class="btn" data-action="monthReadRetry">重試月結查詢</button>':''))+
  table(['員工','編號','排定時數','觀察工時','核准請假','未完成事件','預估成本'],rows))+
- (closure?panel('月結追溯更正',table(['員工','調整','原因','時間'],adjust),
- (app.mode==='demo'||['owner','hr'].includes(role()))?'<button class="btn small" data-action="newAdjustment" data-id="'+esc(closure.id)+'">＋ 新增調整單</button>':''):'');
+ (closure?panel('月結追溯更正',period.adjustments===null?
+  '<p class="muted">無法取得完整更正資料，未開放匯出或新增。請重新查詢。</p><button class="btn" data-action="monthReadRetry">重試月結查詢</button>':
+  table([app.mode==='demo'?'員工':'員工編號','調整','原因','時間'],adjust),
+  period.adjustments===null?'':'<button class="btn small" data-action="newAdjustment" data-id="'+esc(closure.id)+'">＋ 新增調整單</button>'+
+  (app.mode==='real'?'<button class="btn small" data-action="monthAdjustmentExport">匯出月結更正 CSV</button><p class="muted">CSV 僅含月份、員工編號、調整分鐘及時間，不含原因或操作者。</p>':'')):'');
 }
 const extraNames=new Set(['department','template','requirement','availability','branch_gps',
  'assign_department','employee_status','withdraw','notify_read','month_report',
@@ -916,6 +991,11 @@ const baseAction=action;
 action=async function(name,data){
  if(!extraNames.has(name))return baseAction(name,data);
  if(app.busy)throw Error('上一個操作仍在處理中，請勿重複送出');
+ if(name==='period_adjustment'){
+  const p=wfPeriodState();
+  if(p.kind!=='closed'||p.closure.id!==data.closure_id||!Array.isArray(p.adjustments)||
+    wfPeriodFormScope!==[wfWorkspaceScope(),app.monthSelected,p.closure.id].join('|'))throw Error('月結或企業已變更，請重新開啟更正表單');
+ }
  const monthScope=name==='month_report'?wfWorkspaceScope():null;
  const staleMonth=()=>monthScope&&monthScope!==wfWorkspaceScope();
  const resumeWorkspace=()=>{app.busy=false;app.reloadQueued=false;return reload(true);};
@@ -1066,7 +1146,9 @@ function showGpsSettings(id){
   {name:'radius_m',label:'半徑（公尺）',html:input('radius_m','number',b.radius_m||200,'min="30" max="5000"'),wide:true}
  ],'儲存打卡規則');
 }
+let wfPeriodFormScope=null;
 function showPeriodAdjustment(id){
+ wfPeriodFormScope=[wfWorkspaceScope(),app.monthSelected,id].join('|');
  showExtraForm('月結更正單','period_adjustment',[
   {name:'closure_id',label:'月結 ID',html:'<input id="closure_id" name="closure_id" value="'+esc(id)+'" readonly>'},
   {name:'member_id',label:'員工',html:memberFilter(getSelected())},
@@ -1075,8 +1157,8 @@ function showPeriodAdjustment(id){
  ],'確認新增更正');
 }
 function monthCsvExport(){
- const {month,summary:source}=wfSelectedMonthSummary();
- if(!source)return banner('請先試算月份',true);
+ const {month,period,summary:source}=wfSelectedMonthSummary();
+ if(!source||['loading','error','invalid'].includes(period.kind))return banner('請先試算月份並確認月結狀態',true);
  const rows=[['員工','員工編號','排班分鐘','出勤分鐘','請假分鐘','未完成事件','成本預估'],
   ...(source.rows||[]).map(r=>[r.name,r.employee_code,r.scheduled_minutes,r.observed_minutes,r.leave_minutes,r.incomplete_count,r.estimated_cost])];
  const cell=v=>{let text=String(v??'');if(/^[\s]*[=+@\-]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';};
@@ -1130,12 +1212,20 @@ document.addEventListener('click',async e=>{
   else if(a==='newDepartment')showDepartment();
   else if(a==='employeeEdit')showEmployeeSettings(b.dataset.id);
   else if(a==='gpsEdit')showGpsSettings(b.dataset.id);
-  else if(a==='newAdjustment')showPeriodAdjustment(b.dataset.id);
+  else if(a==='newAdjustment'){
+   const p=wfPeriodState();
+   if(p.kind!=='closed'||p.closure.id!==b.dataset.id||!Array.isArray(p.adjustments))throw Error('無法確認所選月結及更正狀態');
+   showPeriodAdjustment(b.dataset.id);
+  }
+  else if(a==='monthReadRetry'){wfPeriodRequest=null;render();}
+  else if(a==='monthAdjustmentExport')await wfExportPeriodAdjustments();
   else if(a==='inviteMember')await showInvite(b.dataset.id);
   else if(a==='withdrawReq'){if(confirm('撤回後不得恢復，確定嗎？'))await action('withdraw',{id:b.dataset.id});}
   else if(a==='readNotice')await action('notify_read',{id:b.dataset.id});
   else if(a==='monthPreview')await action('month_report',{year:Number(app.monthSelected.slice(0,4)),month:Number(app.monthSelected.slice(5,7))});
   else if(a==='monthClose'){
+   const selected=wfSelectedMonthSummary();
+   if(selected.period.kind!=='open'||!selected.summary)throw Error('須先確認未月結並完成試算');
    if(confirm('確認鎖定此月份？鎖定後只能用更正單調整，不能覆寫快照。'))
     await action('month_close',{year:Number(app.monthSelected.slice(0,4)),month:Number(app.monthSelected.slice(5,7))});
   }
