@@ -87,7 +87,7 @@ let wfWorkspaceGeneration=0;
 function wfWorkspaceScope(){
  return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
 }
-async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Error(j?.message||j?.error_description||j?.error||'連線失敗 ('+res.status+')');return j;}
+async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Object.assign(Error(j?.message||j?.error_description||j?.error||'連線失敗 ('+res.status+')'),{httpStatus:res.status});return j;}
 let wfRenewInFlight=null;
 // Parallel API reads can all expire together. Supabase rotates refresh tokens,
 // so deduplicate refreshes to prevent valid users being signed out.
@@ -206,7 +206,6 @@ async function action(name,data){
    else if(name==='request'&&data.kind==='overtime')result=await call('/rest/v1/rpc/wm_submit_overtime_request','POST',
     {p_member:data.member_id,p_start:data.starts_at,p_end:data.ends_at,p_reason:data.reason||'',p_timing:data.overtime_timing},app.token);
    else if(name==='request')result=await call('/rest/v1/rpc/wm_submit_request','POST',{p_member:data.member_id,p_kind:data.kind,p_start:data.starts_at,p_end:data.ends_at,p_reason:data.reason||'',p_leave_kind:data.leave_kind||null,p_target_member:null},app.token);
-   else if(name==='decide')result=await call('/rest/v1/rpc/wm_decide_request','POST',{p_request:data.id,p_decision:data.status,p_note:data.note||''},app.token);
    else if(name==='availability')result=await call('/rest/v1/wm_availability','POST',{tenant_id,member_id:data.member_id,starts_at:data.starts_at,ends_at:data.ends_at,available:data.available,note:data.note||''},app.token);
    else throw Error('尚未支援此操作');
   }
@@ -480,7 +479,62 @@ async function clockPunch(kindValue){
   if(wfPendingPunch===pending)wfPendingPunch=null;
  }
 }
-async function approve(id,approved){if(!confirm(approved?'確定要核准這筆申請？':'確定要駁回這筆申請？'))return;const note=approved?'':'主管駁回';await action('decide',{id,status:approved?'approved':'rejected',note});}
+function wfPendingRequestReview(id){
+ const request=app.data?.requests?.find(row=>row.id===id);
+ if(!manager()||request?.status!=='pending')throw Error('沒有審核權限或申請已處理');
+ return request;
+}
+async function wfReviewRequest(id,approved,reason='',form=null){
+ const request=wfPendingRequestReview(id);
+ if(app.busy)throw Error('上一個操作仍在處理中，請勿重複送出');
+ const note=String(reason).trim();
+ if(!approved&&(!note||note.length>500))throw Error('請輸入駁回原因（最多 500 字）');
+ const scope=wfWorkspaceScope(),decision=approved?'approved':'rejected';
+ const staged=app.mode==='real'&&request.kind==='leave';
+ let result,error,refresh=false;
+ app.busy=true;
+ try{
+  if(app.mode==='demo')result=await demo('decide',{id,status:decision,note});
+  else if(!app.token)throw Error('請先登入企業');
+  else if(staged)result=await call('/rest/v1/rpc/wm_review_request_step','POST',
+   {p_request:id,p_approved:approved,p_note:note},app.token);
+  else result=await call('/rest/v1/rpc/wm_decide_request','POST',
+   {p_request:id,p_decision:decision,p_note:note},app.token);
+  refresh=true;
+ }catch(failure){
+  error=failure;
+  // Another session might have already decided. Reload the queue, never retry a decision.
+  refresh=[400,403,409].includes(failure?.httpStatus);
+ }finally{
+  app.busy=false;
+  if(refresh||app.reloadQueued||scope!==wfWorkspaceScope()){
+   app.reloadQueued=false;
+   await reload(true);
+  }
+ }
+ if(scope!==wfWorkspaceScope())return;
+ if(error){
+  const requests=app.data?.requests;
+  if(form?.isConnected&&refresh&&Array.isArray(requests)&&!requests.some(row=>row.id===id&&row.status==='pending'))closeModal();
+  throw error;
+ }
+ if(form?.isConnected)closeModal();
+ if(staged&&result?.status==='pending')banner('已完成本層簽核，待下一位主管核准');
+ else banner(approved?'這筆申請已核准':'這筆申請已駁回');
+}
+async function approve(id,approved){
+ const request=wfPendingRequestReview(id);
+ if(!approved){
+  openModal('駁回申請',modalForm('request_rejection',[
+   {name:'request_id',label:'申請',wide:true,html:'<input type="hidden" name="request_id" value="'+esc(id)+'"><p>'+personLabel(request.member_id)+' · '+esc(kind(request.kind))+'</p>'},
+   {name:'note',label:'駁回原因',wide:true,html:'<textarea id="note" name="note" required maxlength="500" rows="3"></textarea>'}
+  ],'確認駁回'));
+  return;
+ }
+ const staged=app.mode==='real'&&request.kind==='leave';
+ if(confirm(staged?'確認執行這一層請假簽核？':'確定要核准這筆申請？'))
+  await wfReviewRequest(id,true,staged?'主管簽核同意':'');
+}
 document.querySelector('#nav').addEventListener('click',e=>{const btn=e.target.closest('[data-tab]');if(btn)setTab(btn.dataset.tab);});
 $('menuToggle').onclick=()=>document.querySelector('.sidebar').classList.toggle('open');
 $('refreshBtn').onclick=()=>reload();
@@ -555,6 +609,8 @@ $('overlay').addEventListener('submit',async e=>{
    app.tenantId=newTenantId;closeModal();await reload(true);
    if(!app.tenants.some(t=>t.id===newTenantId))throw Error('企業已送出，但無法讀取建立結果，請重新登入確認');
    banner('企業建立完成');
+  }else if(form.dataset.form==='request_rejection'){
+   await wfReviewRequest(f.request_id,false,f.note,form);
   }else{
    if(f.starts_at)f.starts_at=tzIso(f.starts_at);
    if(f.ends_at)f.ends_at=tzIso(f.ends_at);
@@ -781,8 +837,6 @@ action=async function(name,data){
    else if(name==='attendance_rule')result=await rpc('wm_save_attendance_rule',{
     p_tenant:tenant_id,p_grace:Number(data.grace_minutes),p_sla:Number(data.anomaly_sla_hours),
     p_quiet_from:data.quiet_from,p_quiet_until:data.quiet_until});
-   else if(name==='leave_stage')result=await rpc('wm_review_request_step',{
-    p_request:data.id,p_approved:data.approved===true,p_note:data.note||''});
    else if(name==='swap_create')result=await rpc('wm_create_swap',{p_source:data.source_shift_id,p_target:data.target_shift_id,p_reason:data.reason||''});
    else if(name==='swap_accept')result=await rpc('wm_consent_swap',{p_request:data.id,p_accepted:data.accepted===true});
    else if(name==='swap_review')result=await rpc('wm_review_swap',{p_request:data.id,p_approved:data.approved===true});
@@ -1245,7 +1299,7 @@ $('overlay').addEventListener('change',e=>{
 
 
 /* HR-LVE policies: tenant-scoped rule versions, entitlement grants and staged approvals. */
-extraNames.add('leave_policy');extraNames.add('leave_grant');extraNames.add('leave_stage');
+extraNames.add('leave_policy');extraNames.add('leave_grant');
 function currentLeavePolicies(){
  const data=[...(app.data?.leavePolicies||[])].filter(x=>x.effective_from<=today())
   .sort((a,b)=>b.effective_from.localeCompare(a.effective_from));
@@ -1314,17 +1368,6 @@ async function refreshLeaveMemberBalance(id){
 $('appContent').addEventListener('change',e=>{
  if(e.target.id==='balanceMember')void refreshLeaveMemberBalance(e.target.value);
 });
-const oldLeaveApprove=approve;
-approve=async function(id,approved){
- const item=(app.data?.requests||[]).find(r=>r.id===id);
- if(app.mode==='real'&&item?.kind==='leave'){
-  if(!confirm(approved?'確認執行這一層請假簽核？':'確定駁回這筆請假申請？'))return;
-  const result=await action('leave_stage',{id,approved,note:approved?'主管簽核同意':'主管駁回'});
-  if(result?.status==='pending')banner('已完成本層簽核，待下一位主管核准');
-  return;
- }
- return oldLeaveApprove(id,approved);
-};
 const previousStageApprovals=approvals;
 approvals=function(){
  previousStageApprovals();
