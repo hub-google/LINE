@@ -445,7 +445,16 @@ $('menuToggle').onclick=()=>document.querySelector('.sidebar').classList.toggle(
 $('refreshBtn').onclick=()=>reload();
 $('authBtn').onclick=()=>app.token?logout():showAuth();
 $('switchReal').onclick=()=>{app.mode='real';app.data=null;app.tab='overview';render();showAuth();};
-$('tenantPicker').onchange=async e=>{app.tenantId=e.target.value;await reload(true);};
+$('tenantPicker').onchange=async e=>{
+ const tenant=e.target.value;
+ if(tenant===app.tenantId)return;
+ wfAttendanceDetailGeneration++;
+ app.attendanceDetail=null;app.data=null;app.focusMember='';
+ app.tenantId=tenant;closeModal();
+ $('appContent').innerHTML='<div class="loading">切換企業，正在讀取資料...</div>';
+ $('pageActions').innerHTML='';
+ await reload(true);
+};
 $('appContent').addEventListener('change',e=>{
  if(e.target.id==='weekPicker'){app.date=e.target.value;app.autoSuggestions=null;render();}
  if(e.target.id==='reportDate'){app.date=e.target.value;render();}
@@ -1958,12 +1967,20 @@ document.addEventListener('click',async e=>{
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
+let wfAttendanceDetailGeneration=0;
+function wfAttendanceDetailScope(){
+ return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfAttendanceDetailGeneration].join('|');
+}
+function wfCurrentAttendanceDetail(){
+ const detail=app.attendanceDetail;
+ return detail?.scope===wfAttendanceDetailScope()?detail:null;
+}
 function reportCell(v){
  const x=String(v??'');return '"'+(/^\s*[=+\-@]/.test(x)?"'"+x:x).replaceAll('"','""')+'"';
 }
 function reportDownload(){
- if(!app.attendanceDetail)throw Error('請先查詢明細');
- const data=app.attendanceDetail;
+ const data=wfCurrentAttendanceDetail();
+ if(!data)throw Error('請先查詢目前企業的出勤明細');
  const rows=[['員工編號','員工姓名','班次開始日','上班時間','下班時間','實際工作分鐘','資料狀態'],
  ...data.rows.map(r=>[r.code,r.name,r.day,r.inAt,r.outAt||'',r.workMinutes,r.incomplete?'未完成':'完整'])];
  const blob=new Blob(['\uFEFF'+rows.map(r=>r.map(reportCell).join(',')).join('\r\n')],
@@ -2015,6 +2032,8 @@ function attendanceRows(events,from,to){
  return rows.sort((a,b)=>a.day.localeCompare(b.day)||a.code.localeCompare(b.code));
 }
 async function runAttendanceDetail(){
+ const scope=wfAttendanceDetailScope(),tenant=app.tenantId;
+ const assertScope=()=>{if(scope!==wfAttendanceDetailScope())throw Error('企業或登入身分已變更，取消明細查詢');};
  const from=$('detailFrom')?.value,to=$('detailTo')?.value;
  if(!from||!to||to<from||dayAdd(from,31)<to)throw Error('查詢日期必須在連續 31 日內');
  const branchId=$('detailBranch')?.value||'',departmentId=$('detailDepartment')?.value||'',
@@ -2026,10 +2045,12 @@ async function runAttendanceDetail(){
   const begin=new Date(dayAdd(from,-1)+'T00:00:00+08:00').toISOString();
   const end=new Date(dayAdd(to,2)+'T00:00:00+08:00').toISOString();
   for(let offset=0;offset<5000;offset+=1000){
-   const params='select=member_id,kind,punched_at,id,source&tenant_id=eq.'+encodeURIComponent(app.tenantId)+
+   assertScope();
+   const params='select=member_id,kind,punched_at,id,source&tenant_id=eq.'+encodeURIComponent(tenant)+
     '&punched_at=gte.'+encodeURIComponent(begin)+'&punched_at=lt.'+encodeURIComponent(end)+
     '&order=punched_at.asc&limit=1000&offset='+offset;
    const chunk=await query('wm_punches',params);
+   assertScope();
    events.push(...chunk);
    if(chunk.length<1000)break;
   }
@@ -2040,7 +2061,8 @@ async function runAttendanceDetail(){
   (!memberId||m.id===memberId)&&
   (app.mode==='demo'||manager()||m.user_id===app.user?.id)).map(x=>x.id));
  events=events.filter(x=>permitted.has(x.member_id));
- app.attendanceDetail={from,to,branchId,departmentId,memberId,rows:attendanceRows(events,from,to),eventCount:events.length};
+ assertScope();
+ app.attendanceDetail={scope,from,to,branchId,departmentId,memberId,rows:attendanceRows(events,from,to),eventCount:events.length};
  render();
 }
 const beforeAttendanceReport=reports;
@@ -2048,7 +2070,7 @@ reports=function(){
  beforeAttendanceReport();
  const me=app.mode==='demo'||manager()?app.data.members||[]:
   (app.data.members||[]).filter(m=>m.user_id===app.user?.id);
- const d=app.attendanceDetail,rows=d?.rows||[];
+ const d=wfCurrentAttendanceDetail(),rows=d?.rows||[];
  const dates='<div class="toolbar">'+
   '<div class="field"><label>起日</label><input type="date" id="detailFrom" value="'+esc(d?.from||dayAdd(today(),-7))+'"></div>'+
   '<div class="field"><label>迄日</label><input type="date" id="detailTo" value="'+esc(d?.to||today())+'"></div>'+
