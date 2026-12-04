@@ -213,7 +213,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -258,13 +258,70 @@ function schedule(){
  const rows=shifts.filter(x=>taiDay(x.starts_at)>=mon&&taiDay(x.starts_at)<=week[6]).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).map(x=>tr([personLabel(x.member_id),esc(branch(x.branch_id)?.name||''),taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),rowButtons(x.id,x.status==='draft'?'draft':'shift')]));
  $('appContent').innerHTML='<div class="panel"><div class="toolbar"><div class="field"><label>查看週次</label><input id="weekPicker" class="filter" type="date" value="'+esc(date)+'"></div><button class="btn" data-action="prevWeek">上一週</button><button class="btn" data-action="nextWeek">下一週</button><button class="btn" data-action="todayWeek">今天</button></div><div class="schedule-week">'+cards+'</div></div>'+panel('本週班表明細',table(['員工','分店','開始','結束','狀態','操作'],rows));
 }
+// The status is inferred only from the latest confirmed *raw* server event, not the device clock.
+let wfLatestPunchState=null;
+function wfOwnPunchContext(){
+ if(app.mode!=='real'||!app.token||!app.user?.id||!app.data)return null;
+ const member=app.data.members?.find(m=>m.tenant_id===app.tenantId&&m.user_id===app.user.id&&m.status==='active');
+ if(!member)return null;
+ return {scope:wfWorkspaceScope(),snapshot:app.data,tenant:app.tenantId,member:member.id,branch:member.branch_id};
+}
+function wfSamePunchContext(a,b){
+ return !!a&&!!b&&a.scope===b.scope&&a.snapshot===b.snapshot&&a.member===b.member&&a.branch===b.branch;
+}
+function wfReadPunchStateHtml(state){
+ if(state?.phase==='loading')return '<p class="muted">正在核對伺服器的最後打卡紀錄…</p>';
+ if(state?.phase!=='ready')return '<p class="muted">目前無法確認打卡狀態；請連線並重新查詢。</p>';
+ const latest=state.event;
+ if(!latest)return '<p>伺服器沒有你的原始打卡紀錄。</p>';
+ const labels={IN:'上班未結束',OUT:'已打下班卡',BREAK_START:'休息尚未結束',BREAK_END:'休息結束，上班未結束'};
+ return '<p><strong>'+esc(labels[latest.kind])+'</strong>（依最近原始打卡）</p>'+
+  '<p>最近一次伺服器認定的打卡時間：<time datetime="'+esc(latest.punched_at)+'">'+esc(taiStamp(latest.punched_at))+'</time></p>'+
+  (latest.kind==='OUT'?'':'<p class="muted">跨日仍顯示最後一筆，不代表人在場；若前一班漏打，請送補卡。</p>');
+}
+function wfLatestPunchPanel(){
+ if(app.mode==='demo')return '<div class="inset"><p class="muted">公開 DEMO，不顯示企業員工的打卡狀態。打卡以伺服器記錄為準。</p></div>';
+ const context=wfOwnPunchContext();
+ const state=navigator.onLine!==false&&wfSamePunchContext(context,wfLatestPunchState?.context)?wfLatestPunchState:null;
+ return '<div class="inset" id="wfLatestPunchStatus"><strong>我的打卡狀態</strong>'+
+  '<div id="wfLatestPunchContent" role="status" aria-live="polite">'+
+  wfReadPunchStateHtml(context&&!state&&navigator.onLine!==false?{phase:'loading'}:state)+'</div></div>';
+}
+async function wfRefreshLatestPunch(){
+ const context=wfOwnPunchContext(),visible=$('wfLatestPunchContent');
+ if(!context||!visible||app.tab!=='punch'||navigator.onLine===false||
+    wfSamePunchContext(wfLatestPunchState?.context,context))return;
+ const state={context,phase:'loading',event:null};
+ wfLatestPunchState=state;
+ let expiry;
+ try{
+  const params=new URLSearchParams({select:'id,tenant_id,member_id,kind,punched_at',
+   tenant_id:'eq.'+context.tenant,member_id:'eq.'+context.member,order:'punched_at.desc,id.desc',limit:'1'});
+  const rows=await Promise.race([query('wm_punches',params.toString()),new Promise((_,reject)=>{
+   expiry=setTimeout(()=>reject(Error('打卡狀態查詢逾時')),12000);
+  })]);
+  if(!Array.isArray(rows)||rows.length>1)throw Error('無法確認打卡狀態');
+  const event=rows[0]||null;
+  if(event&&(!event.id||event.member_id!==context.member||event.tenant_id!==context.tenant||
+     !['IN','OUT','BREAK_START','BREAK_END'].includes(event.kind)||!Number.isFinite(Date.parse(event.punched_at))))
+   throw Error('無法確認打卡狀態');
+  if(navigator.onLine!==false){state.phase='ready';state.event=event;}
+  else state.phase='unknown';
+ }catch{state.phase='unknown';}
+ finally{clearTimeout(expiry);}
+ if(wfLatestPunchState===state&&app.tab==='punch'&&wfSamePunchContext(context,wfOwnPunchContext())){
+  const node=$('wfLatestPunchContent');
+  if(node)node.innerHTML=wfReadPunchStateHtml(state);
+ }
+}
 function punch(){
  const sel=getSelected();const punches=(app.data.punches||[]).filter(x=>x.member_id===sel).slice(0,40);
  heading();
  const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(x.source||'web')])));
  const buttons=['IN','OUT','BREAK_START','BREAK_END'].map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'">'+esc(kind(k))+'打卡</button>').join('');
  const roleDemo=app.mode==='demo'?'<div class="notice warning">DEMO 可切換虛構員工模擬操作；正式模式會由資料庫確認打卡者身分，不允許替其他員工打卡。</div>':'';
- $('appContent').innerHTML='<div class="split">'+panel('快速打卡',roleDemo+'<div class="field"><label>員工</label><select id="punchMember">'+options((app.mode==='real'&&!manager()?app.data.members.filter(x=>x.user_id===app.user?.id):app.data.members),x=>x.display_name,sel)+'</select></div><p class="muted">定位資訊由使用者授權後才會讀取。沒有 GPS 的測試門市仍可打卡。</p><div class="flex">'+buttons+'</div><div class="inset" style="margin-top:18px"><strong>當前伺服器時間</strong><p id="serverTime">'+esc(taiStamp(new Date()))+'</p></div>')+panel('最近打卡紀錄',history)+'</div>';
+ $('appContent').innerHTML='<div class="split">'+panel('快速打卡',roleDemo+'<div class="field"><label>員工</label><select id="punchMember">'+options((app.mode==='real'&&!manager()?app.data.members.filter(x=>x.user_id===app.user?.id):app.data.members),x=>x.display_name,sel)+'</select></div><p class="muted">定位資訊由使用者授權後才會讀取。沒有 GPS 的測試門市仍可打卡。</p><div class="flex">'+buttons+'</div>'+wfLatestPunchPanel())+panel('最近打卡紀錄',history)+'</div>';
+ void wfRefreshLatestPunch();
 }
 function requests(){
  const sel=getSelected(),allReq=(app.data.requests||[]).slice(0,50);
@@ -536,6 +593,9 @@ async function approve(id,approved){
   await wfReviewRequest(id,true,staged?'主管簽核同意':'');
 }
 document.querySelector('#nav').addEventListener('click',e=>{const btn=e.target.closest('[data-tab]');if(btn)setTab(btn.dataset.tab);});
+for(const event of ['offline','online'])window.addEventListener(event,()=>{
+ if(app.tab==='punch'&&app.data){wfLatestPunchState=null;render();}
+});
 $('menuToggle').onclick=()=>document.querySelector('.sidebar').classList.toggle('open');
 $('refreshBtn').onclick=()=>reload();
 $('authBtn').onclick=()=>app.token?logout():showAuth();
