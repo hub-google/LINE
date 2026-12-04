@@ -87,7 +87,13 @@ let wfWorkspaceGeneration=0;
 function wfWorkspaceScope(){
  return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
 }
-async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Object.assign(Error(j?.message||j?.error_description||j?.error||'連線失敗 ('+res.status+')'),{httpStatus:res.status});return j;}
+async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='HEAD')headers.Prefer='count=exact';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Object.assign(Error(j?.message||j?.error_description||j?.error||'連線失敗 ('+res.status+')'),{httpStatus:res.status});
+ if(method==='HEAD'){
+  const count=/\/(\d+)$/.exec(res.headers.get('content-range')||'');
+  if(!count||!Number.isSafeInteger(Number(count[1])))throw Error('無法確認查詢筆數');
+  return Number(count[1]);
+ }
+ return j;}
 let wfRenewInFlight=null;
 // Parallel API reads can all expire together. Supabase rotates refresh tokens,
 // so deduplicate refreshes to prevent valid users being signed out.
@@ -208,11 +214,12 @@ async function action(name,data){
    else if(name==='availability')result=await call('/rest/v1/wm_availability','POST',{tenant_id,member_id:data.member_id,starts_at:data.starts_at,ends_at:data.ends_at,available:data.available,note:data.note||''},app.token);
    else throw Error('尚未支援此操作');
   }
+  if(name==='request'&&app.mode==='real'&&app.tab==='requests')wfResetRequestHistory(true);
   closeModal();app.busy=false;await reload(true);banner(name==='request'?'申請已送出，等待審核':name==='clock'?'打卡已完成':'操作已完成');
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -325,7 +332,8 @@ function punch(){
 function wfVisibleTimelineRequest(id){
  if(app.mode!=='real'||!app.token||!app.user?.id||!['requests','approvals'].includes(app.tab)||
   !/^[a-f0-9-]{36}$/i.test(id||''))return null;
- const req=app.data?.requests?.find(r=>r.id===id&&r.tenant_id===app.tenantId&&['leave','overtime','correction'].includes(r.kind));
+ const candidates=app.tab==='requests'?wfRequestHistoryPage()?.rows:app.data?.requests;
+ const req=candidates?.find(r=>r.id===id&&r.tenant_id===app.tenantId&&['leave','overtime','correction'].includes(r.kind));
  if(!req)return null;
  const mine=app.data?.members?.some(m=>m.tenant_id===app.tenantId&&m.status==='active'&&m.user_id===app.user.id&&m.id===req.member_id);
  return mine||wfCanReview(req.member_id)?req:null;
@@ -369,10 +377,13 @@ async function wfReadRequestTimeline(id,stillOpen=()=>true){
  };
  const confirmRequest=async()=>{
   check();
-  const params=new URLSearchParams({select:'id,tenant_id,member_id,kind,status',tenant_id:'eq.'+tenant,id:'eq.'+id,limit:'2'});
+  const selected=tab==='requests'?wfRequestHistoryPage():null;
+  const params=selected?wfRequestHistoryParams(selected.criteria,selected.member):new URLSearchParams({tenant_id:'eq.'+tenant});
+  params.set('select',selected?'id,tenant_id,member_id,kind,status,created_at':'id,tenant_id,member_id,kind,status');
+  params.set('id','eq.'+id);params.set('limit','2');
   const rows=await query('wm_requests',params.toString());check();
   const r=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-  if(!r||r.id!==id||r.tenant_id!==tenant||r.member_id!==request.member_id||r.kind!==request.kind||
+  if(!r||r.id!==id||r.tenant_id!==tenant||r.member_id!==request.member_id||r.kind!==request.kind||(selected&&r.created_at!==request.created_at)||
      !['pending','approved','rejected','withdrawn','cancelled'].includes(r.status))
    throw Error('無法由伺服器確認這筆申請或查閱權限');
   return r;
@@ -404,17 +415,156 @@ async function wfOpenRequestTimeline(id){
     '<p>查不到可核對的簽核紀錄，不代表沒有進行過審核。</p>');
  }catch(error){if(live())body.textContent=error.message;}
 }
+const wfHistoryKinds=[['all','全部'],['leave','請假'],['overtime','加班'],['correction','補卡']];
+const wfHistoryPageSize=25;
+let wfHistoryFilters=null,wfHistoryState=null,wfHistoryAuto=null,wfHistoryEdited=false;
+function wfResetRequestHistory(resetFilters=false){
+ wfHistoryState=null;wfHistoryAuto=null;wfHistoryEdited=false;
+ if(resetFilters)wfHistoryFilters=null;
+}
+function wfQueueRequestHistory(){
+ if(app.tab!=='requests'||app.mode!=='real'||!app.token||!app.user?.id||!app.data||app.busy||
+   wfHistoryEdited||wfCurrentRequestHistory())return;
+ const key=wfRequestHistoryKey(),data=app.data;
+ if(wfHistoryAuto?.key===key&&wfHistoryAuto.data===data)return;
+ const pending={key,data};wfHistoryAuto=pending;
+ return Promise.resolve().then(()=>{
+  if(wfHistoryAuto!==pending)return;
+  wfHistoryAuto=null;
+  if(app.tab==='requests'&&!app.busy&&app.data===data&&key===wfRequestHistoryKey()&&!wfHistoryEdited&&!wfCurrentRequestHistory())
+   return wfLoadRequestHistory();
+ }).catch(err=>{if(app.tab==='requests'&&key===wfRequestHistoryKey())banner(err.message,true);});
+}
+function wfHistoryCriteria(){
+ return wfHistoryFilters||{from:dayAdd(today(),-30),to:today(),type:'all'};
+}
+function wfRequestHistoryKey(){
+ const {from,to,type}=wfHistoryCriteria();
+ return [wfWorkspaceScope(),role(),from,to,type].join('|');
+}
+function wfCurrentRequestHistory(){
+ if(app.tab!=='requests'||wfHistoryState?.key!==wfRequestHistoryKey()||wfHistoryState.data!==app.data)wfHistoryState=null;
+ return wfHistoryState;
+}
+function wfRequestHistoryPage(){
+ const page=wfCurrentRequestHistory();
+ return page?.status==='ready'?page:null;
+}
+function wfRequestHistoryParams(criteria,member){
+ const params=new URLSearchParams({tenant_id:'eq.'+app.tenantId});
+ params.append('created_at','gte.'+new Date(criteria.from+'T00:00:00+08:00').toISOString());
+ params.append('created_at','lt.'+new Date(dayAdd(criteria.to,1)+'T00:00:00+08:00').toISOString());
+ if(criteria.type!=='all')params.set('kind','eq.'+criteria.type);
+ if(member)params.set('member_id','eq.'+member);
+ return params;
+}
+function wfRequestHistoryOrder(a,b){
+ const tail=t=>Number((/\.(\d+)(?:Z|[+-]\d\d(?::?\d\d)?)$/i.exec(t)?.[1]||'').padEnd(6,'0').slice(3,6));
+ return Date.parse(b.created_at)-Date.parse(a.created_at)||tail(b.created_at)-tail(a.created_at)||b.id.localeCompare(a.id);
+}
+async function wfLoadRequestHistory(direction='first'){
+ if(app.tab!=='requests'||app.mode!=='real'||!app.token||!app.user?.id)throw Error('請先確認企業登入');
+ const criteria={...wfHistoryCriteria()},valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&dayAdd(d,0)===d;
+ if(!valid(criteria.from)||!valid(criteria.to)||criteria.to<criteria.from||criteria.to>dayAdd(criteria.from,30)||
+   !wfHistoryKinds.some(x=>x[0]===criteria.type))throw Error('請選擇連續 31 日內的有效期間');
+ const old=wfCurrentRequestHistory();
+ if(old?.status==='loading')return;
+ if(direction!=='first'&&old?.status!=='ready')return;
+ let cursors=direction==='next'&&old.more?[...old.cursors,old.rows.at(-1)]:
+  direction==='prior'&&old.cursors.length?[...old.cursors.slice(0,-1)]:[];
+ const tenant=app.tenantId,user=app.user.id,expectedRole=role(),data=app.data;
+ const state={key:wfRequestHistoryKey(),criteria,cursors,data,status:'loading'};wfHistoryEdited=false;wfHistoryAuto=null;wfHistoryState=state;
+ const current=()=>wfCurrentRequestHistory()===state;
+ const check=()=>{if(!current())throw Error('日期、類型或企業已變更');};
+ render();
+ try{
+  const verify=()=>wfVerifyScopedScheduleRole(tenant,user,expectedRole,check,'申請紀錄');
+  const own=await verify();check();
+  const member=expectedRole==='employee'?own.id:'';
+  const list=wfRequestHistoryParams(criteria,member),cursor=cursors.at(-1);
+  list.set('select','id,tenant_id,member_id,kind,status,leave_kind,overtime_timing,correction_type,starts_at,ends_at,created_at');
+  list.set('order','created_at.desc,id.desc');list.set('limit',String(wfHistoryPageSize+1));
+  if(cursor)list.set('or','(created_at.lt.'+cursor.created_at+',and(created_at.eq.'+cursor.created_at+',id.lt.'+cursor.id+'))');
+  const count=async([type])=>{
+   const q=wfRequestHistoryParams({...criteria,type},member);
+   q.set('select','id');q.set('limit','1');
+   const n=await call('/rest/v1/wm_requests?'+q.toString(),'HEAD',null,app.token);check();
+   if(!Number.isSafeInteger(n)||n<0)throw Error('無法核對期間內的申請筆數');
+   return [type,n];
+  };
+  const [rows,countEntries]=await Promise.all([query('wm_requests',list.toString()),Promise.all(wfHistoryKinds.map(count))]);
+  check();
+  const bound=list.getAll('created_at').map(v=>Date.parse(v.slice(v.indexOf('.')+1))),known=['leave','overtime','correction','swap'];
+  if(!Array.isArray(rows)||rows.length>wfHistoryPageSize+1||rows.some((r,i)=>{
+   const at=Date.parse(r.created_at),prior=i?rows[i-1]:cursor;
+   return r.tenant_id!==tenant||!/^[-a-f0-9]{36}$/i.test(r.id||'')||!/^[-a-f0-9]{36}$/i.test(r.member_id||'')||
+    (member&&r.member_id!==member)||!known.includes(r.kind)||(criteria.type!=='all'&&r.kind!==criteria.type)||
+    !['pending','approved','rejected','withdrawn','cancelled'].includes(r.status)||
+    !Number.isFinite(at)||at<bound[0]||at>=bound[1]||!Number.isFinite(Date.parse(r.starts_at))||
+    !Number.isFinite(Date.parse(r.ends_at))||(prior&&wfRequestHistoryOrder(prior,r)>=0);
+  }))throw Error('申請回應超出範圍');
+  const counts=Object.fromEntries(countEntries),more=rows.length>wfHistoryPageSize,shown=Math.min(rows.length,wfHistoryPageSize);
+  const shownThrough=cursors.length*wfHistoryPageSize+shown;
+  if((more?counts[criteria.type]<=shownThrough:counts[criteria.type]!==shownThrough)||
+     counts.leave+counts.overtime+counts.correction>counts.all)
+   throw Error('申請可能剛有異動，請重查');
+  if((await verify()).id!==own.id)throw Error('企業成員已變更');
+  check();Object.assign(state,{status:'ready',rows:rows.slice(0,wfHistoryPageSize),counts,member,more});
+ }catch{
+  if(current())state.status='error';
+ }finally{if(current())render();}
+}
+function wfChangeHistoryCriteria(patch){
+ wfHistoryFilters={...wfHistoryCriteria(),...patch};wfHistoryEdited=true;wfHistoryAuto=null;wfHistoryState=null;
+}
+async function wfOpenHistoryReason(id){
+ const currentPage=wfRequestHistoryPage(),r=currentPage?.rows.find(row=>row.id===id);
+ if(!r)throw Error('請在已查詢的申請中選擇紀錄');
+ openModal('申請說明','<p id="wfHistoryReason" role="status">正在確認申請及權限…</p>');
+ const body=$('wfHistoryReason');
+ const live=()=>body?.isConnected&&$('wfHistoryReason')===body&&wfRequestHistoryPage()===currentPage;
+ try{
+  const filters=wfRequestHistoryParams(currentPage.criteria,currentPage.member);
+  filters.set('id','eq.'+id);filters.set('select','id,tenant_id,member_id,kind,created_at,reason');filters.set('limit','2');
+  const data=await query('wm_requests',filters.toString());
+  if(!live())return;
+  const row=Array.isArray(data)&&data.length===1?data[0]:null;
+  if(!row||row.id!==id||row.tenant_id!==r.tenant_id||row.member_id!==r.member_id||row.kind!==r.kind||row.created_at!==r.created_at)
+   throw Error('查不到已授權的這筆申請');
+  body.textContent=row.reason||'此筆申請沒有說明。';
+ }catch{if(live())body.textContent='無法確認查閱權限或連線失敗。';}
+}
+function wfHistoryFiltersMarkup(info){
+ const {from,to,type}=wfHistoryCriteria(),busy=info?.status==='loading';
+ return '<div class="toolbar"><div class="field"><label for="wfHistoryFrom">送出起日（台灣）</label><input type="date" id="wfHistoryFrom" value="'+esc(from)+'"></div>'+
+  '<div class="field"><label for="wfHistoryTo">送出迄日（台灣）</label><input type="date" id="wfHistoryTo" value="'+esc(to)+'"></div>'+
+  '<button type="button" class="btn" data-extra="queryRequestHistory" '+(busy?'disabled':'')+'>'+ (busy?'查詢中…':'查詢申請')+'</button></div>'+
+  '<div class="request-filters" role="group" aria-label="篩選申請項目">'+wfHistoryKinds.map(([k,label])=>
+   '<button type="button" data-action="filterRequests" data-kind="'+k+'" aria-pressed="'+(type===k)+'" class="request-filter '+(type===k?'active':'')+'">'+
+   label+(info?.status==='ready'?' <span>'+info.counts[k]+'</span>':'')+'</button>').join('')+'</div>'+
+  '<p class="muted">筆數只統計所選台灣起迄日及此身分可見的申請。說明須開啟指定紀錄才讀取。</p>';
+}
+function wfHistoryFooter(info){
+ if(info?.status!=='ready')return '<p class="muted" role="status">'+(info?.status==='error'?'無法確認完整或授權資料；請重查。':
+  info?.status==='loading'?'正在讀取所選申請…':'選擇起迄日及種類，查詢最多連續 31 日。')+'</p>';
+ const page=info.cursors.length+1;
+ return '<div class="toolbar"><span>第 '+page+' 頁 · 本頁 '+info.rows.length+' 筆，共 '+info.counts[info.criteria.type]+' 筆</span>'+
+  (page>1?'<button type="button" class="btn" data-extra="priorRequestHistory">上一頁</button>':'')+
+  (info.more?'<button type="button" class="btn" data-extra="nextRequestHistory">下一頁</button>':'')+'</div>';
+}
 function requests(){
- const sel=getSelected(),allReq=(app.data.requests||[]).slice(0,50);
- const filter=app.requestFilter||'all',req=filter==='all'?allReq:allReq.filter(x=>x.kind===filter);
+ const demoMode=app.mode==='demo',info=demoMode?null:wfCurrentRequestHistory();
+ const sel=getSelected(),allReq=demoMode?(app.data.requests||[]).slice(0,50):(info?.rows||[]);
+ const filter=app.requestFilter||'all',req=demoMode&&filter!=='all'?allReq.filter(x=>x.kind===filter):allReq;
  const counts={all:allReq.length,leave:0,overtime:0,correction:0};
  for(const item of allReq){if(Object.prototype.hasOwnProperty.call(counts,item.kind))counts[item.kind]++;}
- const filterBar='<div class="request-filters" role="group" aria-label="篩選申請項目">'+
+ const filterBar=demoMode?'<div class="request-filters" role="group" aria-label="篩選申請項目">'+
   [['all','全部'],['leave','請假'],['overtime','加班'],['correction','補卡']].map(([k,label])=>
-  '<button type="button" class="request-filter '+(filter===k?'active':'')+'" aria-pressed="'+(filter===k)+'" data-action="filterRequests" data-kind="'+k+'">'+label+' <span>'+counts[k]+'</span></button>').join('')+'</div>';
+  '<button type="button" class="request-filter '+(filter===k?'active':'')+'" aria-pressed="'+(filter===k)+'" data-action="filterRequests" data-kind="'+k+'">'+label+' <span>'+counts[k]+'</span></button>').join('')+'</div>':wfHistoryFiltersMarkup(info);
  heading(requestShortcutButtons());
  const rows=req.map(x=>tr([personLabel(x.member_id),esc(kind(x.kind))+(x.kind==='leave'?' · '+esc(kind(x.leave_kind)):'')+(x.kind==='overtime'?' · '+(x.overtime_timing==='advance'?'事前申請':x.overtime_timing==='retroactive'?'事後補提':'未分類'):'')+(x.kind==='correction'?' · '+esc(x.correction_type||(String(x.reason||'').match(/^【([^】]+)】/)||[])[1]||'未分類'):'') ,
- taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),esc(x.reason||'—'),wfRequestTimelineButton(x)]));
+ taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),demoMode?esc(x.reason||'—'):
+ '<button type="button" class="btn small" data-extra="requestHistoryReason" data-id="'+esc(x.id)+'">查看說明</button>',wfRequestTimelineButton(x)]));
  const verifiedBalances=(app.data.leaveBalances||{})[sel]||[];
  const balances=verifiedBalances.length?verifiedBalances.map(b=>
    '<div class="bar-row"><span>'+esc(b.label)+' · '+esc(b.year)+'</span>'+
@@ -425,7 +575,9 @@ function requests(){
    '、已核准 '+Number(b.approved_hours).toFixed(1)+
    '、待審占用 '+Number(b.pending_hours).toFixed(1)+' 小時</p>').join(''):
    '<p class="muted">尚未為這位員工設定生效中的假別政策。</p>';;
- $('appContent').innerHTML=panel('申請紀錄',filterBar+table(['員工','項目','開始','結束','結果','說明','歷程'],rows))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
+ const requestTable=demoMode||info?.status==='ready'?table(['員工','項目','開始','結束','結果','說明','歷程'],rows):'';
+ $('appContent').innerHTML=panel('申請紀錄',filterBar+requestTable+(demoMode?'':wfHistoryFooter(info)))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
+ if(!demoMode)void wfQueueRequestHistory();
 }
 function approvals(){
  heading();
@@ -754,6 +906,9 @@ $('appContent').addEventListener('change',e=>{
   else banner('請選擇有效的起始日期',true);
   render();
  }
+ if(e.target.id==='wfHistoryFrom'||e.target.id==='wfHistoryTo'){
+  wfChangeHistoryCriteria({[e.target.id==='wfHistoryFrom'?'from':'to']:e.target.value});render();
+ }
  if(e.target.id==='punchMember'){app.focusMember=e.target.value;render();}
  if(e.target.id==='balanceMember'){app.focusMember=e.target.value;if(app.mode==='demo')render();}
 });
@@ -763,7 +918,11 @@ document.addEventListener('click',async e=>{
  const a=b.dataset.action,id=b.dataset.id;
  try{
  if(a==='gotoSchedule')setTab('schedule');else if(a==='gotoApprovals')setTab('approvals');
-  else if(a==='filterRequests'){if(!['all','leave','overtime','correction'].includes(b.dataset.kind))return;app.requestFilter=b.dataset.kind;render();}
+  else if(a==='filterRequests'){
+   if(!wfHistoryKinds.some(x=>x[0]===b.dataset.kind))return;
+   if(app.mode==='demo'){app.requestFilter=b.dataset.kind;render();}
+   else{wfChangeHistoryCriteria({type:b.dataset.kind});await wfLoadRequestHistory();}
+  }
  else if(a==='newShift')showShift();else if(a==='newLeaveRequest')showRequest('leave');else if(a==='newOvertimeRequest')showRequest('overtime');else if(a==='newCorrectionRequest')showRequest('correction');else if(a==='newEmployee')showEmployee();else if(a==='newBranch')showBranch();
  else if(a==='prevWeek'){app.date=dayAdd(app.date,-7);app.autoSuggestions=null;render();}
  else if(a==='nextWeek'){app.date=dayAdd(app.date,7);app.autoSuggestions=null;render();}
@@ -2405,14 +2564,14 @@ let wfScheduleExportFlight=null;
 function wfScheduleExportKey(){
  return [wfWorkspaceScope(),app.tab,app.date,app.scheduleView,role()].join('|');
 }
-async function wfVerifyScopedScheduleRole(tenant,user,expectedRole,check){
+async function wfVerifyScopedScheduleRole(tenant,user,expectedRole,check,label='班表'){
   check();
   const filters=new URLSearchParams({select:'id,tenant_id,user_id,role,status',
    tenant_id:'eq.'+tenant,user_id:'eq.'+user,status:'eq.active',limit:'2'});
   const own=await query('wm_members',filters.toString());check();
   if(!Array.isArray(own)||own.length!==1||own[0].tenant_id!==tenant||own[0].user_id!==user||own[0].status!=='active'||
      own[0].role!==expectedRole||!['owner','hr','manager','employee'].includes(expectedRole)||
-     !/^[a-f0-9-]{36}$/i.test(own[0].id||''))throw Error('無法確認目前企業及班表查閱權限');
+     !/^[a-f0-9-]{36}$/i.test(own[0].id||''))throw Error('無法確認目前企業及'+label+'查閱權限');
   return own[0];
 }
 function wfSchedulePeriod(date,view){
@@ -2628,6 +2787,10 @@ document.addEventListener('click',e=>{
   }
   else if(b.dataset.extra==='printSchedule')window.print();
   else if(b.dataset.extra==='readCancelledShifts')void wfReadCancelledHistory().catch(err=>banner(err.message,true));
+  else if(b.dataset.extra==='queryRequestHistory'||b.dataset.extra==='priorRequestHistory'||b.dataset.extra==='nextRequestHistory'){
+   const dir=b.dataset.extra==='priorRequestHistory'?'prior':b.dataset.extra==='nextRequestHistory'?'next':'first';
+   void wfLoadRequestHistory(dir).catch(err=>banner(err.message,true));
+  }else if(b.dataset.extra==='requestHistoryReason')void wfOpenHistoryReason(b.dataset.id).catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='batchPublishDrafts')wfOpenBatchPublishDrafts();
   else if(b.dataset.extra==='shiftAudit')void wfOpenShiftAudit(b.dataset.id).catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='staffingCoverage'){
