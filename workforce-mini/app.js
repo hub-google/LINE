@@ -323,6 +323,88 @@ function punch(){
  $('appContent').innerHTML='<div class="split">'+panel('快速打卡',roleDemo+'<div class="field"><label>員工</label><select id="punchMember">'+options((app.mode==='real'&&!manager()?app.data.members.filter(x=>x.user_id===app.user?.id):app.data.members),x=>x.display_name,sel)+'</select></div><p class="muted">定位資訊由使用者授權後才會讀取。沒有 GPS 的測試門市仍可打卡。</p><div class="flex">'+buttons+'</div>'+wfLatestPunchPanel())+panel('最近打卡紀錄',history)+'</div>';
  void wfRefreshLatestPunch();
 }
+function wfVisibleTimelineRequest(id){
+ if(app.mode!=='real'||!app.token||!app.user?.id||!['requests','approvals'].includes(app.tab)||
+  !/^[a-f0-9-]{36}$/i.test(id||''))return null;
+ const req=app.data?.requests?.find(r=>r.id===id&&r.tenant_id===app.tenantId&&['leave','overtime','correction'].includes(r.kind));
+ if(!req)return null;
+ const mine=app.data?.members?.some(m=>m.tenant_id===app.tenantId&&m.status==='active'&&m.user_id===app.user.id&&m.id===req.member_id);
+ return mine||wfCanReview(req.member_id)?req:null;
+}
+function wfRequestTimelineButton(r){
+ return wfVisibleTimelineRequest(r.id)?'<button type="button" class="btn small" data-extra="requestTimeline" data-id="'+esc(r.id)+'">簽核歷程</button>':'—';
+}
+function wfRequestActionLabel(action){
+ const match=/^approval_stage_([1-9][0-9]?)$/.exec(action);
+ if(match)return '第 '+match[1]+' 關通過';
+ const amend=/^leave_amendment_stage_([1-9][0-9]?)$/.exec(action);
+ if(amend)return '改期申請第 '+amend[1]+' 關通過';
+ const labels={
+  submitted:'送出申請',approved:'申請最終核准',rejected:'申請遭駁回',withdrawn:'撤回申請',
+  correction_approved:'補卡最終核准',correction_rejected:'補卡遭駁回',
+  leave_cancel_requested:'送出取消申請',leave_cancel_approved:'同意取消請假',
+  leave_cancel_rejected:'取消申請遭駁回',leave_amendment_requested:'送出改期申請',
+  leave_amendment_approved:'同意請假改期',leave_amendment_rejected:'改期申請遭駁回'
+ };
+ return Object.hasOwn(labels,action)?labels[action]:'其他已記錄的處理';
+}
+function wfRequestTimelineOrder(a,b){
+ const lowerThanMillisecond=t=>Number((/\.(\d+)(?:Z|[+-]\d\d(?::?\d\d)?)$/i.exec(t)?.[1]||'').padEnd(6,'0').slice(3,6));
+ const time=Date.parse(a.at)-Date.parse(b.at)||lowerThanMillisecond(a.at)-lowerThanMillisecond(b.at);
+ if(time)return time;
+ // Stage audit and final decision can share the stored timestamp in a single transaction.
+ const rank=k=>{
+  if(k==='submitted'||k.endsWith('_requested'))return 0;
+  const stage=/^(?:approval_stage|leave_amendment_stage)_(\d+)$/.exec(k);
+  return stage?Number(stage[1]):100;
+ };
+ return rank(a.action)-rank(b.action)||a.id.localeCompare(b.id);
+}
+async function wfReadRequestTimeline(id,stillOpen=()=>true){
+ const request=wfVisibleTimelineRequest(id);
+ if(!request)throw Error('無法確認此申請的簽核歷程查閱權限');
+ const scope=wfWorkspaceScope(),tenant=app.tenantId,snapshot=app.data,tab=app.tab;
+ const check=()=>{
+  if(!stillOpen()||scope!==wfWorkspaceScope()||snapshot!==app.data||app.tab!==tab||
+     wfVisibleTimelineRequest(id)!==request)throw Error('申請或登入範圍已變更，請重新查詢');
+ };
+ const confirmRequest=async()=>{
+  check();
+  const params=new URLSearchParams({select:'id,tenant_id,member_id,kind,status',tenant_id:'eq.'+tenant,id:'eq.'+id,limit:'2'});
+  const rows=await query('wm_requests',params.toString());check();
+  const r=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+  if(!r||r.id!==id||r.tenant_id!==tenant||r.member_id!==request.member_id||r.kind!==request.kind||
+     !['pending','approved','rejected','withdrawn','cancelled'].includes(r.status))
+   throw Error('無法由伺服器確認這筆申請或查閱權限');
+  return r;
+ };
+ const before=await confirmRequest();
+ const events=await wfReadTenantKeyset('wm_request_actions',{
+  select:'id,tenant_id,request_id,action,at',request_id:'eq.'+id
+ },tenant,check);
+ const after=await confirmRequest();
+ if(before.status!==after.status)throw Error('申請狀態剛完成更新，請重新查詢');
+ if(events.some(r=>r.request_id!==id||typeof r.action!=='string'||!r.action||typeof r.at!=='string'||!Number.isFinite(Date.parse(r.at))))
+  throw Error('簽核事件不完整，未顯示部分歷程');
+ const rows=events.sort(wfRequestTimelineOrder)
+  .map(r=>({when:r.at,event:wfRequestActionLabel(r.action)}));
+ return {status:after.status,rows};
+}
+async function wfOpenRequestTimeline(id){
+ const selected=wfVisibleTimelineRequest(id);
+ if(!selected)throw Error('無法確認此申請的簽核歷程查閱權限');
+ openModal('申請簽核歷程','<div id="wfRequestTimelineBody" role="status">正在核對這筆申請的簽核事件…</div>');
+ const scope=wfWorkspaceScope(),body=$('wfRequestTimelineBody');
+ const live=()=>body?.isConnected&&$('wfRequestTimelineBody')===body&&scope===wfWorkspaceScope();
+ try{
+  const result=await wfReadRequestTimeline(id,live);
+  if(!live())return;
+  body.innerHTML='<p>目前申請狀態：'+status(result.status)+'</p>'+
+   '<p class="muted">關卡通過不等於最終核准。只顯示伺服器有保存、且目前身分可讀取的事件。</p>'+
+   (result.rows.length?table(['時間（台灣）','簽核動作'],result.rows.map(r=>tr([esc(taiStamp(r.when)),esc(r.event)]))):
+    '<p>查不到可核對的簽核紀錄，不代表沒有進行過審核。</p>');
+ }catch(error){if(live())body.textContent=error.message;}
+}
 function requests(){
  const sel=getSelected(),allReq=(app.data.requests||[]).slice(0,50);
  const filter=app.requestFilter||'all',req=filter==='all'?allReq:allReq.filter(x=>x.kind===filter);
@@ -333,7 +415,7 @@ function requests(){
   '<button type="button" class="request-filter '+(filter===k?'active':'')+'" aria-pressed="'+(filter===k)+'" data-action="filterRequests" data-kind="'+k+'">'+label+' <span>'+counts[k]+'</span></button>').join('')+'</div>';
  heading(requestShortcutButtons());
  const rows=req.map(x=>tr([personLabel(x.member_id),esc(kind(x.kind))+(x.kind==='leave'?' · '+esc(kind(x.leave_kind)):'')+(x.kind==='overtime'?' · '+(x.overtime_timing==='advance'?'事前申請':x.overtime_timing==='retroactive'?'事後補提':'未分類'):'')+(x.kind==='correction'?' · '+esc(x.correction_type||(String(x.reason||'').match(/^【([^】]+)】/)||[])[1]||'未分類'):'') ,
- taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),esc(x.reason||'—')]));
+ taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),esc(x.reason||'—'),wfRequestTimelineButton(x)]));
  const verifiedBalances=(app.data.leaveBalances||{})[sel]||[];
  const balances=verifiedBalances.length?verifiedBalances.map(b=>
    '<div class="bar-row"><span>'+esc(b.label)+' · '+esc(b.year)+'</span>'+
@@ -344,14 +426,14 @@ function requests(){
    '、已核准 '+Number(b.approved_hours).toFixed(1)+
    '、待審占用 '+Number(b.pending_hours).toFixed(1)+' 小時</p>').join(''):
    '<p class="muted">尚未為這位員工設定生效中的假別政策。</p>';;
- $('appContent').innerHTML=panel('申請紀錄',filterBar+table(['員工','項目','開始','結束','結果','說明'],rows))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
+ $('appContent').innerHTML=panel('申請紀錄',filterBar+table(['員工','項目','開始','結束','結果','說明','歷程'],rows))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
 }
 function approvals(){
  heading();
  const req=(app.data.requests||[]);const pending=req.filter(x=>x.status==='pending');
  const rows=req.map(x=>tr([personLabel(x.member_id),esc(kind(x.kind)),esc(kind(x.leave_kind||'')),taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),
- x.status==='pending'&&manager()?'<div class="flex"><button class="btn small primary" data-action="approve" data-id="'+x.id+'">核准</button><button class="btn small danger" data-action="reject" data-id="'+x.id+'">駁回</button></div>':'<span class="muted">'+esc(x.decision_note||'已處理')+'</span>']));
- $('appContent').innerHTML='<div class="cards">'+stat('待審件數',pending.length,'待處理的全部申請')+stat('已核准',req.filter(x=>x.status==='approved').length,'累計件數')+stat('已駁回',req.filter(x=>x.status==='rejected').length,'累計件數')+stat('申請總量',req.length,'全部申請')+'</div>'+panel('簽核工作清單',table(['員工','申請','假別','開始','結束','狀態','操作'],rows))+
+ x.status==='pending'&&manager()?'<div class="flex"><button class="btn small primary" data-action="approve" data-id="'+x.id+'">核准</button><button class="btn small danger" data-action="reject" data-id="'+x.id+'">駁回</button></div>':'<span class="muted">'+esc(x.decision_note||'已處理')+'</span>',wfRequestTimelineButton(x)]));
+ $('appContent').innerHTML='<div class="cards">'+stat('待審件數',pending.length,'待處理的全部申請')+stat('已核准',req.filter(x=>x.status==='approved').length,'累計件數')+stat('已駁回',req.filter(x=>x.status==='rejected').length,'累計件數')+stat('申請總量',req.length,'全部申請')+'</div>'+panel('簽核工作清單',table(['員工','申請','假別','開始','結束','狀態','操作','歷程'],rows))+
  (!manager()?'<div class="notice warning">只有主管或人資可以執行審核。</div>':'');
 }
 function employees(){
@@ -1145,6 +1227,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-extra]');if(!b)return;
  try{
   if(b.dataset.extra==='newSwap')showSwapDialog();
+  else if(b.dataset.extra==='requestTimeline')await wfOpenRequestTimeline(b.dataset.id);
   else if(b.dataset.extra==='swapConsent'||b.dataset.extra==='swapDecline'){
    const accepted=b.dataset.extra==='swapConsent';
    if(confirm(accepted?'同意交換這個班別？':'拒絕換班申請？'))
