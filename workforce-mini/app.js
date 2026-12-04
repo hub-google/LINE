@@ -920,7 +920,7 @@ action=async function(name,data){
   app.busy=false;closeModal();
   if(name!=='notify_read')app.autoSuggestions=null;
   if(name==='month_close')app.monthPreview=null;
-  await reload(true);banner('已儲存到資料庫');
+  await reload(true);if(name!=='employee_import')banner('已儲存到資料庫');
   return result;
  }catch(e){
   if(staleMonth())return resumeWorkspace();
@@ -1170,41 +1170,77 @@ employees=function(){
  }
 };
 function csvRows(text){
- const source=String(text||'').replace(/^\uFEFF/,'');const rows=[];
- let cell='',row=[],quoted=false;
+ const source=String(text||'').replace(/^\uFEFF/,'');
+ const limit=app.mode==='demo'?20:200,records=[];
+ let cell='',row=[],quoted=false,closed=false,problem='',line=1,rowStart=1;
+ const finishCell=()=>{row.push(cell);cell='';closed=false;};
+ const finishRecord=()=>{
+  finishCell();
+  if(problem||row.some(x=>x.trim())){
+   records.push({row,line:rowStart,problem});
+   if(records.length>limit+1)throw Error('本次最多檢查 '+limit+' 筆員工資料');
+  }
+  row=[];problem='';
+ };
  for(let i=0;i<source.length;i++){
-  const c=source[i];
-  if(c==='"'){if(quoted&&source[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}
-  else if(c===','&&!quoted){row.push(cell);cell='';}
-  else if((c==='\n'||c==='\r')&&!quoted){
-   if(c==='\r'&&source[i+1]==='\n')i++;
-   row.push(cell);cell='';if(row.some(x=>x.trim()))rows.push(row);row=[];
+  const c=source[i],eol=c==='\r'||c==='\n';
+  const crlf=c==='\r'&&source[i+1]==='\n';
+  if(quoted){
+   if(c==='"'){
+    if(source[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}
+   }else if(eol){cell+=crlf?'\r\n':c;line++;if(crlf)i++;}
+   else cell+=c;
+  }else if(eol){
+   finishRecord();line++;rowStart=line;if(crlf)i++;
+  }else if(c===',')finishCell();
+  else if(closed){
+   if(c!==' '&&c!=='\t')problem||='結束引號後只能是分隔符號';
+  }else if(c==='"'){
+   if(cell)problem||='欄位內的引號必須成對並包住整欄';
+   else quoted=true;
   }else cell+=c;
  }
- if(quoted)throw Error('CSV 引號沒有正確結束');
- row.push(cell);if(row.some(x=>x.trim()))rows.push(row);
- if(rows.length<2)throw Error('CSV 缺少標題或員工資料');
- const names=rows.shift().map(x=>x.trim());
- const col=(alts)=>alts.map(x=>names.indexOf(x)).find(x=>x>=0);
+ if(quoted)throw Error('第 '+rowStart+' 列起：CSV 引號沒有正確結束，無法讀取後續資料');
+ finishRecord();
+ if(records.length<2||records[0].problem)throw Error('CSV 缺少有效標題或員工資料');
+ const names=records.shift().row.map(x=>x.trim());
+ const col=alts=>{
+  const matches=names.flatMap((n,i)=>alts.includes(n)?[i]:[]);
+  if(matches.length>1)throw Error('CSV 標題重複（'+alts[0]+'）');
+  return matches[0];
+ };
  const code=col(['員工編號','employee_code','code']),name=col(['姓名','員工姓名','name','display_name']);
  const br=col(['分店','分店名稱','branch','branch_id']),rolecol=col(['角色','role']),typecol=col(['聘僱類型','employment_type']);
  if(code===undefined||name===undefined||br===undefined)throw Error('CSV 必須包含員工編號、姓名、分店欄位');
- const out=rows.map((r,i)=>{
-  const b=String(r[br]||'').trim(),branchRecord=(app.data?.branches||[]).find(x=>x.id===b||x.name===b);
-  if(!branchRecord)throw Error('第 '+(i+2)+' 列：分店不存在（'+b+'）');
+ const branches=(app.data?.branches||[]).filter(b=>app.mode==='demo'||b.tenant_id===app.tenantId);
+ const issues=[],rows=[],review=[],seen=new Set();
+ let duplicates=0;
+ for(const {row:r,line,problem} of records){
+  const b=String(r[br]||'').trim();
+  const explicit=branches.find(x=>x.id===b),matchingBranches=branches.filter(x=>x.name===b);
+  const branchRecord=explicit||(matchingBranches.length===1?matchingBranches[0]:null);
   let role=String(r[rolecol]||'employee').trim().toLowerCase();
   role=({'員工':'employee','主管':'manager','店長':'manager','人資':'hr'})[role]||role;
   let employment_type=String(r[typecol]||'full_time').trim().toLowerCase();
   employment_type=({'正職':'full_time','兼職':'part_time','計時':'hourly'})[employment_type]||employment_type;
-  const x={code:String(r[code]||'').trim(),name:String(r[name]||'').trim(),
-   branch_id:branchRecord.id,role,employment_type};
-  if(!x.code||!x.name||!['employee','manager','hr'].includes(role)
-   ||!['full_time','part_time','hourly'].includes(employment_type))
-   throw Error('第 '+(i+2)+' 列：員工編號、姓名、角色或聘僱類型不正確');
-  return x;
- });
- if(out.length>(app.mode==='demo'?20:200))throw Error('本次最多匯入 '+(app.mode==='demo'?20:200)+' 人');
- return out;
+  const x={code:String(r[code]||'').trim(),name:String(r[name]||'').trim(),branch_id:branchRecord?.id,role,employment_type};
+  const reasons=[];
+  if(problem)reasons.push(problem);
+  if(r.slice(names.length).some(c=>c.trim()))reasons.push('資料欄位超出標題');
+  if(!branchRecord)reasons.push(!b?'缺少分店':matchingBranches.length>1?'分店名稱不唯一，請使用分店 ID':'分店不存在（'+b.slice(0,120)+'）');
+  if(!x.code)reasons.push('缺少員工編號');
+  else if([...x.code].length>40)reasons.push('員工編號超過 40 字');
+  if(!x.name)reasons.push('缺少姓名');
+  else if([...x.name].length>100)reasons.push('姓名超過 100 字');
+  if(!['employee','manager','hr'].includes(role))reasons.push('角色格式不正確');
+  if(!['full_time','part_time','hourly'].includes(employment_type))reasons.push('聘僱類型格式不正確');
+  if(reasons.length){issues.push({line,reasons});continue;}
+  const duplicate=seen.has(x.code);
+  if(duplicate)duplicates++;
+  seen.add(x.code);rows.push(x);
+  review.push({line,code:x.code,name:x.name,branch:branchRecord.name,role:x.role,employmentType:x.employment_type,duplicate});
+ }
+ return {rows,review,issues,duplicates,total:records.length};
 }
 function downloadCsv(){
  const branchName=app.data?.branches?.[0]?.name||'台北總店';
@@ -1220,30 +1256,88 @@ function downloadCsv(){
  link.href=url;link.download='workforce-employee-template.csv';document.body.appendChild(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function wfCsvImportAllowed(){return app.mode==='demo'||(app.mode==='real'&&!!app.token&&role()==='owner');}
+let wfCsvPreview=null;
+let wfCsvReading=null;
+let wfCsvSubmitting=false;
+function wfCsvContext(){
+ const input=$('csvFile');
+ return {scope:wfWorkspaceScope(),snapshot:app.data,input,file:input?.files?.[0]};
+}
+function wfAssertCsvContext(c){
+ if(c.scope!==wfWorkspaceScope()||c.snapshot!==app.data||!wfCsvImportAllowed())
+  throw Error('企業或登入身分已變更，請重新檢查 CSV');
+ if($('csvFile')!==c.input||c.input?.files?.[0]!==c.file)throw Error('已取消原本的 CSV，請重新選擇');
+}
+function wfCsvPreviewMarkup(p){
+ const tally='<p>共 '+p.total+' 筆，格式正確 '+p.rows.length+' 筆，需修正 '+p.issues.length+
+  ' 筆，檔內重複 '+p.duplicates+' 筆。資料庫中既有編號會於匯入時略過，這次預覽不查詢也不寫入資料庫。</p>';
+ const show=(items,draw,label)=>draw(items.slice(0,20))+(items.length>20?
+  '<details><summary>展開其餘 '+(items.length-20)+' '+label+'</summary>'+draw(items.slice(20))+'</details>':'');
+ const errors=p.issues.length?
+  '<p><strong>整批尚不可匯入；請修正檔案後重新檢查。</strong></p>'+
+  show(p.issues,rows=>table(['檔案起始列','原因'],rows.map(r=>tr([r.line,esc(r.reasons.join('；'))]))),'筆錯誤'):'';
+ const valid=p.review.length?show(p.review,rows=>table(['檔案起始列','員工編號','姓名','分店','角色／聘僱','狀態'],
+  rows.map(r=>tr([r.line,esc(r.code),esc(r.name),esc(r.branch),esc(r.role+'／'+r.employmentType),
+   r.duplicate?'同檔重複，匯入時略過':'格式正確']))),'筆明細'):'';
+ return tally+errors+valid;
+}
 function openCsvImport(){
- openModal('員工 CSV 匯入','<p class="muted">匯入資料會立即新增到目前選擇的企業。相同員工編號直接略過，不會覆寫。</p>'+
- '<div class="field"><label for="csvFile">UTF-8 CSV 檔案</label>'+
- '<input id="csvFile" type="file" accept=".csv,text/csv" required></div>'+
- '<div class="modal-actions"><button class="btn primary" data-extra="runImport">確認匯入</button></div>');
+ if(!wfCsvImportAllowed())throw Error('只有企業擁有者可以匯入員工');
+ wfCsvPreview=null;wfCsvReading=null;
+ openModal('員工 CSV 匯入','<p class="muted">先在這個裝置檢查檔案。只有確認匯入才新增員工；相同編號不會覆寫。</p>'+
+  '<div class="field"><label for="csvFile">UTF-8 CSV 檔案</label>'+
+  '<input id="csvFile" type="file" accept=".csv,text/csv" required></div>'+
+  '<div id="wfCsvPreviewResult" role="status"><p class="muted">選擇檔案後先檢查。</p></div>'+
+  '<div class="modal-actions"><button class="btn" data-extra="previewImport">檢查檔案（不會匯入）</button>'+
+  '<button class="btn primary" data-extra="runImport" id="wfCsvConfirm" disabled>確認匯入</button></div>');
+}
+async function previewCsvImport(){
+ if(!wfCsvImportAllowed())throw Error('只有企業擁有者可以匯入員工');
+ const c=wfCsvContext();
+ if(!c.file)throw Error('請先選擇 CSV 檔案');
+ if(c.file.size>500000)throw Error('檔案超過 500 KB');
+ wfCsvReading=c;wfCsvPreview=null;
+ const submit=$('wfCsvConfirm'),out=$('wfCsvPreviewResult');
+ if(submit)submit.disabled=true;
+ if(out)out.textContent='檢查檔案中…';
+ try{
+  const bytes=await c.file.arrayBuffer();
+  wfAssertCsvContext(c);
+  if(bytes.byteLength>500000)throw Error('檔案超過 500 KB');
+  if(wfCsvReading!==c)throw Error('已取消原本的 CSV，請重新選擇');
+  let text;
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+  catch{throw Error('請使用有效 UTF-8 編碼的 CSV');}
+  const reviewed=csvRows(text);
+  wfCsvPreview={...c,reviewed};
+  if(out)out.innerHTML=wfCsvPreviewMarkup(reviewed);
+  if(submit)submit.disabled=!!reviewed.issues.length||!reviewed.rows.length;
+  return reviewed;
+ }catch(err){
+  if(wfCsvReading===c&&$('csvFile')===c.input&&c.scope===wfWorkspaceScope()&&out)out.textContent=err.message;
+  throw err;
+ }finally{if(wfCsvReading===c)wfCsvReading=null;}
 }
 async function runCsvImport(){
- const scope=wfWorkspaceScope(),input=$('csvFile'),file=input?.files?.[0];
- if(!file)throw Error('請先選擇 CSV 檔案');
- if(file.size>500000)throw Error('檔案超過 500 KB');
+ if(wfCsvSubmitting)throw Error('正在匯入，請稍候');
+ const p=wfCsvPreview;
+ if(!p)throw Error('請先檢查所選 CSV');
+ wfAssertCsvContext(p);
+ const items=p.reviewed;
+ if(items.issues.length||!items.rows.length)throw Error('請先修正檔案錯誤，這批資料尚未匯入');
  const tenantName=app.data?.tenant?.name||'目前企業';
- const assertImport=()=>{
-  if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，請重新選擇 CSV');
-  if($('csvFile')!==input||input.files?.[0]!==file)throw Error('已取消原本的 CSV 匯入，請重新確認');
- };
- let text;
- try{text=await file.text();}
- finally{assertImport();}
- // A branch name may exist in multiple companies. Map it only after the workspace check.
- const rows=csvRows(text);
- if(!confirm('確定將 '+rows.length+' 名員工匯入「'+tenantName+'」？已存在的編號將略過。'))return;
- assertImport();
- const result=await action('employee_import',{rows});
- if(scope===wfWorkspaceScope())banner('已新增 '+(result?.created||0)+' 人，略過重複 '+(result?.skipped_existing||0)+' 人');
+ if(!confirm('將已檢查的 '+items.rows.length+' 筆資料匯入「'+tenantName+'」？重複編號會略過，不會覆寫。'))return;
+ wfAssertCsvContext(p);
+ if(wfCsvPreview!==p)throw Error('檔案已更換，請重新檢查 CSV');
+ wfCsvPreview=null;wfCsvSubmitting=true;
+ try{
+  const {created,skipped_existing}=await action('employee_import',{rows:items.rows})||{};
+  if(p.scope!==wfWorkspaceScope())return;
+  if(!Number.isInteger(created)||!Number.isInteger(skipped_existing)||created<0||skipped_existing<0||
+     created+skipped_existing!==items.rows.length)throw Error('無法確認匯入筆數，請核對員工名單後再操作');
+  banner('已新增 '+created+' 人，略過重複 '+skipped_existing+' 人');
+ }finally{wfCsvSubmitting=false;}
 }
 app.autoSuggestions=null;
 function proposeWorkforceWeek(){
@@ -1339,11 +1433,26 @@ document.addEventListener('click',async e=>{
 });
 $('overlay').addEventListener('click',async e=>{
  const b=e.target.closest('[data-extra]');if(!b)return;
- if(b.dataset.extra==='runImport'&&!b.disabled){
-  b.disabled=true;
-  try{await runCsvImport();}catch(err){banner(err.message,true);}
-  finally{if(b.isConnected)b.disabled=false;}
+ if(!['previewImport','runImport'].includes(b.dataset.extra)||b.disabled)return;
+ const scope=wfWorkspaceScope();
+ b.disabled=true;
+ try{
+  if(b.dataset.extra==='previewImport')await previewCsvImport();
+  else await runCsvImport();
+ }catch(err){if(b.isConnected&&scope===wfWorkspaceScope())banner(err.message,true);}
+ finally{
+  if(b.isConnected){
+   const check=b.dataset.extra==='previewImport',p=wfCsvPreview;
+   b.disabled=!check&&(!p||p.reviewed.issues.length>0);
+  }
  }
+});
+$('overlay').addEventListener('change',e=>{
+ if(e.target?.id!=='csvFile')return;
+ wfCsvPreview=null;wfCsvReading=null;
+ const button=$('wfCsvConfirm'),out=$('wfCsvPreviewResult');
+ if(button)button.disabled=true;
+ if(out)out.textContent='檔案已變更，請重新檢查。';
 });
 
 
