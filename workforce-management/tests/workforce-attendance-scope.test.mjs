@@ -415,3 +415,160 @@ test('weekly successfully follows authorized keyset through exact continuation a
  await assert.rejects(tooMany.ctx.wfQueryWeeklyReport(),/資料超過 5000 筆.*未產生七日工時/);
  assert.throws(()=>tooMany.ctx.csvSave(),/請先查詢/);
 });
+
+function rawPunchReport({roleValue='employee',eventRows=[],extraMembers=0,adjustCount=(n)=>n,transform=(rows)=>rows,waitFor=null}={}){
+ const id=n=>'23380000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const tenant=id(1),user=id(2),self=id(3),peer=id(4);
+ const actor={id:self,tenant_id:tenant,user_id:user,role:roleValue,status:'active',employee_code:'QA-EXACT',
+  display_name:'本人測試',branch_id:id(5),department_id:id(6),job_title:'計時夥伴'};
+ const subordinate={...actor,id:peer,user_id:id(7),role:'employee',display_name:'同事測試'};
+ const punches=(rows)=>rows.map((r,i)=>({id:id(10+i),tenant_id:tenant,member_id:self,
+  kind:'OUT',punched_at:'2026-12-02T16:00:00.123456+00:00',source:'qr',...r}));
+ const roster=[actor,subordinate,...Array.from({length:extraMembers},(_,i)=>({...subordinate,id:id(1000+i),user_id:id(2000+i)}))],
+  rows=punches(eventRows);
+ const app={mode:'real',tab:'reports',tenantId:tenant,token:'synthetic',user:{id:user},data:{members:[actor]}};
+ const dom={detailFrom:{value:'2026-12-03'},detailTo:{value:'2026-12-03'},detailMode:{value:'events'},
+  detailBranch:{value:''},detailDepartment:{value:''},detailMember:{value:''},detailJobTitle:{value:''},detailLeaveKind:{value:''},
+  appContent:{querySelectorAll(){return [];}}};
+ const traffic=[],csv=[],workbooks=[],downloads=[];
+ function project(table,q,read){
+  const sourceRows=table==='wm_members'?roster:rows;
+  const fields=['user_id','branch_id','department_id','job_title','status'];
+  const matches=(row)=>sourceRows===roster?
+   fields.every(k=>!q.has(k)||q.get(k)==='eq.'+row[k]):
+   q.get('member_id')?.slice(4,-1).split(',').includes(row.member_id)&&q.getAll('punched_at').every(term=>
+    term.startsWith('gte.')?Date.parse(row.punched_at)>=Date.parse(term.slice(4)):Date.parse(row.punched_at)<Date.parse(term.slice(3)));
+  const conditions=q.getAll('id');
+  const found=sourceRows.filter(r=>matches(r)&&conditions.every(v=>v.startsWith('gt.')?r.id>v.slice(3):r.id===v.slice(3)))
+   .sort((a,b)=>a.id.localeCompare(b.id));
+  if(!read)return found.length;
+  const cols=q.get('select').split(',');
+  return found.slice(0,Number(q.get('limit'))).map(x=>Object.fromEntries(cols.map(c=>[c,x[c]])));
+ }
+ const ctx=vm.createContext({
+  app,URLSearchParams,TextEncoder,$:id=>dom[id],wfAuthGeneration:0,manager:()=>['owner','hr','manager'].includes(actor.role),role:()=>actor.role,
+  dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
+  taiStamp:t=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(t)),
+  kind:k=>({IN:'上班',OUT:'下班',BREAK_START:'休息開始',BREAK_END:'休息結束'})[k],render:()=>{},
+  call:async(endpoint,method,data,token)=>{
+   assert.equal(method,'HEAD');assert.equal(data,null);assert.equal(token,'synthetic');
+   const [table,raw]=endpoint.slice('/rest/v1/'.length).split('?'),q=new URLSearchParams(raw);
+   traffic.push([method,table,q]);
+   assert.equal(q.get('tenant_id'),'eq.'+tenant);assert.equal(q.get('select'),'id');
+   return adjustCount(project(table,q,false),table,traffic,q);
+  },
+  query:async(table,params)=>{
+   const q=new URLSearchParams(params);traffic.push(['GET',table,q]);
+   assert.equal(q.get('tenant_id'),'eq.'+tenant);
+   await waitFor?.(table,q);
+   return transform(project(table,q,true),table,q,{self,peer});
+  },
+  Blob:class{constructor(parts,info){if(info.type.includes('spreadsheetml'))workbooks.push(parts);else csv.push(parts[0]);}},
+  URL:{createObjectURL:()=>'',revokeObjectURL:()=>{}},setTimeout:()=>{},
+  document:{createElement:()=>({click(){downloads.push(this.download);},remove(){}}),body:{appendChild(){}}}
+ });
+ vm.runInContext(between('let wfWorkspaceGeneration=0;','async function call(')+
+  between('async function wfReadTenantKeyset(','async function wfVerifyScopedScheduleRole(').split('function wfScheduleContext(')[0]+
+  between('async function wfVerifyScopedScheduleRole(','function wfSchedulePeriod(')+
+  between('app.attendanceDetail=null;\n','const beforeAttendanceReport=reports;'),ctx);
+ return {ctx,dom,app,traffic,csv,workbooks,downloads,actor,self,peer,tenant,rows};
+}
+test('raw history displays unpaired events with full original precision and excludes adjacent Taiwan dates in CSV and XLSX',async()=>{
+ const f=rawPunchReport({eventRows:[
+  {punched_at:'2026-12-02T15:59:59.999+00:00',kind:'OUT'},
+  {punched_at:'2026-12-02T16:00:00.123456+00:00',kind:'OUT',source:'qr',latitude:23.123,idempotency_key:'never-export'},
+  {punched_at:'2026-12-02T17:01:03.000+00:00',kind:'BREAK_START',source:'web'},
+  {punched_at:'2026-12-03T01:22:15.000+00:00',kind:'BREAK_END',source:'liff'},
+  {punched_at:'2026-12-03T16:00:00.000+00:00',kind:'IN'}]});
+ await f.ctx.runAttendanceDetail();
+ const result=f.ctx.wfCurrentAttendanceDetail();
+ assert.equal(result.eventCount,3);
+ assert.deepEqual([...result.rows].map(r=>[r.rawAt,r.event,r.source]),[
+  ['2026-12-02T16:00:00.123456+00:00','下班','門市 QR'],
+  ['2026-12-02T17:01:03.000+00:00','休息開始','網頁'],
+  ['2026-12-03T01:22:15.000+00:00','休息結束','LINE']]);
+ const eventCalls=f.traffic.filter(r=>r[1]==='wm_punches');
+ assert.ok(eventCalls.every(([, ,q])=>q.get('member_id')==='in.('+f.self+')'));
+ assert.ok(eventCalls.every(([, ,q])=>q.getAll('punched_at').join()===
+   'gte.2026-12-02T16:00:00.000Z,lt.2026-12-03T16:00:00.000Z'));
+ assert.ok(eventCalls.every(([, ,q])=>!/(latitude|longitude|actor_id|idempotency_key)/.test(q.get('select'))));
+ f.ctx.reportDownload();f.ctx.wfReportDetailExport('xlsx');
+ assert.deepEqual(f.downloads,['workforce-punch-events-2026-12-03-2026-12-03.csv','workforce-punch-events-2026-12-03-2026-12-03.xlsx']);
+ assert.equal(f.csv[0].split('\r\n').length,4);
+ assert.match(f.csv[0],/2026-12-02T16:00:00\.123456\+00:00/);
+ assert.doesNotMatch(f.csv[0],/23\.123|never-export|同事測試/);
+ const decoded=f.workbooks[0].map(bytes=>Buffer.from(bytes).toString()).join('');
+ assert.match(decoded,/原始打卡事件/);
+ for(const row of result.rows)assert.ok(decoded.includes(row.rawAt));
+});
+test('raw history follows keyset for 503 events and rejects a changing exact total',async()=>{
+ const eventRows=Array.from({length:503},()=>({}));
+ const full=rawPunchReport({eventRows});
+ await full.ctx.runAttendanceDetail();
+ assert.equal(full.ctx.wfCurrentAttendanceDetail().rows.length,503);
+ const reads=full.traffic.filter(r=>r[0]==='GET'&&r[1]==='wm_punches');
+ assert.deepEqual(reads.map(r=>r[2].get('id')?.slice(-3)),[undefined,'259','509','512']);
+ let countCalls=0;
+ const changed=rawPunchReport({eventRows,adjustCount:(n,t)=>t==='wm_punches'&&++countCalls===2?n+1:n});
+ await assert.rejects(changed.ctx.runAttendanceDetail(),/來源不完整或已變更/);
+ assert.throws(()=>changed.ctx.reportDownload(),/請先查詢/);
+});
+test('raw history fails closed for outside role, day, bad source, and incomplete prior matches',async()=>{
+ const foreign=rawPunchReport({eventRows:[{}],transform:(rows,table,q,{peer})=>
+  table==='wm_punches'?rows.map(r=>({...r,member_id:peer})):rows});
+ await assert.rejects(foreign.ctx.runAttendanceDetail(),/超出員工範圍/);
+ const outsideDay=rawPunchReport({eventRows:[{}],transform:(rows,table)=>
+  table==='wm_punches'?rows.map(r=>({...r,punched_at:'2026-12-03T16:00:00Z'})):rows});
+ await assert.rejects(outsideDay.ctx.runAttendanceDetail(),/超出所選期間/);
+ const badSource=rawPunchReport({eventRows:[{source:'private-metadata'}]});
+ await assert.rejects(badSource.ctx.runAttendanceDetail(),/格式無法確認/);
+ const cap=rawPunchReport({eventRows:[{}],adjustCount:(n,t)=>t==='wm_punches'?5001:n});
+ await assert.rejects(cap.ctx.runAttendanceDetail(),/超過 5,000 筆/);
+ assert.equal(cap.traffic.some(r=>r[0]==='GET'&&r[1]==='wm_punches'),false);
+});
+test('raw history a failed refresh cancels the previous export and a response from a former view cannot return',async()=>{
+ let fail=false;
+ const f=rawPunchReport({eventRows:[{}],adjustCount:(n,t)=>fail&&t==='wm_punches'?5001:n});
+ await f.ctx.runAttendanceDetail();
+ assert.ok(f.ctx.wfCurrentAttendanceDetail());
+ fail=true;
+ await assert.rejects(f.ctx.runAttendanceDetail(),/超過 5,000 筆/);
+ assert.throws(()=>f.ctx.reportDownload(),/請先查詢/);
+ let release,ready;const blocked=new Promise(r=>{release=r;}),started=new Promise(r=>{ready=r;});
+ const stale=rawPunchReport({eventRows:[{}],waitFor:async table=>{if(table==='wm_punches'){ready();await blocked;}}});
+ const previous=stale.ctx.runAttendanceDetail();await started;
+ stale.app.tab='schedule';vm.runInContext('wfRawReportGeneration++',stale.ctx);stale.app.tab='reports';release();
+ await assert.rejects(previous,/登入身分已變更/);assert.equal(stale.ctx.wfCurrentAttendanceDetail(),null);
+});
+test('raw history discards cached export on role changes, data reloads and modified criteria',async()=>{
+ const f=rawPunchReport({roleValue:'manager',eventRows:[{}]});
+ await f.ctx.runAttendanceDetail();
+ f.dom.detailTo.value='2026-12-04';
+ assert.throws(()=>f.ctx.reportDownload(),/篩選條件已變更/);
+ f.ctx.wfInvalidateRawAttendanceDetail('條件已變更');
+ f.dom.detailTo.value='2026-12-03';
+ f.ctx.wfInvalidateRawAttendanceDetail('條件已變更');
+ assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
+ assert.equal(f.app.attendanceDetail.rows.length,0);
+ assert.throws(()=>f.ctx.reportDownload(),/請先查詢/);
+ await f.ctx.runAttendanceDetail();
+ assert.equal(f.ctx.wfCurrentAttendanceDetail().rows.length,1);
+ f.ctx.wfInvalidateRawAttendanceDetail(); // The actual reports tab departure path.
+ assert.throws(()=>f.ctx.reportDownload(),/請先查詢/);
+ await f.ctx.runAttendanceDetail();
+ f.actor.role='employee';
+ assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
+ f.actor.role='manager';f.app.data={...f.app.data};
+ assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
+});
+
+
+test('raw history counts across 50-member groups and refuses to retrieve the batch that exceeds the global report bound',async()=>{
+ const last='23380000-0000-4000-8000-000000001048';
+ const f=rawPunchReport({roleValue:'owner',eventRows:[{},{}],extraMembers:49,
+  adjustCount:(n,table,_traffic,q)=>table==='wm_punches'&&q.get('member_id')==='in.('+last+')'?4999:n});
+ await assert.rejects(f.ctx.runAttendanceDetail(),/合計超過 5,000 筆/);
+ assert.ok(f.traffic.some(([method,table,q])=>method==='HEAD'&&table==='wm_punches'&&q.get('member_id')==='in.('+last+')'));
+ assert.equal(f.traffic.some(([method,table,q])=>method==='GET'&&table==='wm_punches'&&q.get('member_id')==='in.('+last+')'),false);
+ assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
+});
