@@ -35,8 +35,15 @@ test('Employee import CSV neutralizes spreadsheet formula prefixes',()=>{
  assert.equal(quote('  @SUM(1,2)'),'"\'  @SUM(1,2)"');
 });
 
-test('Published schedule cards correctly count overflow beyond fifty items',()=>{
- assert.ok(app.includes('(shifts.length-(compact?3:50))'));
+test('day and month cards show overflow from the scoped visible shift set',()=>{
+ const f=activeCalendarFixture();
+ const many=Array.from({length:51},(_,i)=>({...f.rows[0],id:String(i)}));
+ const one=f.env.dateCard('2027-01-20','day',many,0);
+ const month=f.env.dateCard('2027-01-20','month',many,0);
+ assert.equal((one.match(/data-shift-id=/g)||[]).length,50);
+ assert.match(one,/另 1 筆/);
+ assert.equal((month.match(/data-shift-id=/g)||[]).length,3);
+ assert.match(month,/另 48 筆/);
 });
 
 test('Failed shift-refresh keeps the old swap form disabled',async()=>{
@@ -526,4 +533,85 @@ test('late cancelled rows after A to B to A calendar navigation are discarded',a
  f.state.date='2027-01-21';assert.match(f.env.wfCancelledPanel(),/尚未查詢/);
  f.state.date='2027-01-20';release();await active;
  assert.match(f.env.wfCancelledPanel(),/尚未查詢/);assert.doesNotMatch(f.env.wfCancelledPanel(),/另一位/);
+});
+
+
+function activeCalendarFixture({canManage=true,confirmChange,patchResult}={}){
+ const tenant='51200000-0000-4000-8000-000000000001';
+ const a='51200000-0000-4000-8000-000000000002',b='51200000-0000-4000-8000-000000000003';
+ const mk=(id,state,day)=>({id,tenant_id:tenant,member_id:'only fixture',branch_id:'branch',status:state,
+  starts_at:day+'T14:00:00Z',ends_at:day+'T20:00:00Z',updated_at:'2027-01-01T00:00:00.0100+00:00'});
+ const rows=[mk(a,'draft','2027-01-20'),mk(b,'published','2027-01-20'),mk('nearby','published','2027-01-21'),
+  mk('late-month','published','2027-01-31'),mk('outside-month','published','2027-02-01'),mk('removed','cancelled','2027-01-20')];
+ const ui={},calls=[],writes=[],confirmations=[];
+ const state={mode:'real',token:'synthetic',tenantId:tenant,tab:'schedule',date:'2027-01-20',scheduleView:'day',data:{shifts:rows}};
+ let scope='fixture';
+ const part=(start,end)=>{const a=app.indexOf(start),b=app.indexOf(end,a+start.length);assert.ok(a>0&&b>a);return app.slice(a,b);};
+ const env=new Function('app','URLSearchParams','manager','today','taiDay','taiTime','taiStamp','dayAdd','personLabel','branch','status','rowButtons',
+  'heading','panel','table','tr','esc','$','wfWorkspaceScope','confirm','call','action',
+  part('function schedule(){','// The status is inferred')+part('function calendarRows(){','// Explicit review before publishing')+
+  part('function dateCard(', "$('appContent').addEventListener('change'")+
+  ';return {schedule,calendarRows,dateCard,wfChangeVisibleShiftStatus,wfPatchSingleShiftStatus};')(
+   state,URLSearchParams,()=>canManage,()=> '2027-01-20',
+   x=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(x)),
+   String,String,(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),id=>id,()=>({name:'Fixture branch'}),
+   v=>'<i>'+v+'</i>',id=>canManage?'act:'+id:'',
+   ()=>{},(title,body)=>'<section>'+title+body+'</section>',(head,records)=>records.join(''),r=>r.join('|'),String,()=>ui,()=>scope,
+   msg=>{confirmations.push(msg);return confirmChange?.(state,rows,()=>{scope='new-auth';})??true;},
+   async(path,method,body,token,retry)=>{
+    calls.push([path,method,body,token,retry]);return patchResult??[{id:a,tenant_id:tenant,status:'published'}];
+   },async(name,params)=>{writes.push([name,params]);});
+ return {env,state,rows,ui,calls,writes,confirmations};
+}
+test('day/week/month active details use the same start-date projection as cards, with labels and no cancelled action',()=>{
+ const f=activeCalendarFixture();
+ for(const [view,title,wanted] of [
+  ['day','當日班表明細',['draft','published']],
+  ['week','本週班表明細',['draft','published','nearby']],
+  ['month','本月班表明細',['draft','published','nearby','late-month']]
+ ]){
+  f.state.scheduleView=view;f.env.schedule();const html=f.ui.innerHTML;
+  const ids=[...html.matchAll(/data-shift-id="([^"]+)"/g)].map(x=>x[1]);
+  assert.equal(ids.length,wanted.length);
+  assert.match(html,new RegExp(title));assert.match(html,/草稿/);assert.match(html,/已發布/);
+  assert.doesNotMatch(html,/act:removed|data-shift-id="removed"|act:outside-month|data-shift-id="outside-month"/);
+  assert.equal(html.includes('act:nearby'),view!=='day');
+  assert.equal(html.includes('act:late-month'),view==='month');
+ }
+ const staff=activeCalendarFixture({canManage:false});staff.env.schedule();
+ assert.match(staff.ui.innerHTML,/草稿/);assert.doesNotMatch(staff.ui.innerHTML,/act:|draggable=/);
+});
+test('single shift confirmation accepts only the current active row and fences date, identity and version changes',async()=>{
+ const f=activeCalendarFixture();
+ await assert.rejects(f.env.wfChangeVisibleShiftStatus('removed','cancelled'),/找不到/);
+ await assert.rejects(f.env.wfChangeVisibleShiftStatus('nearby','cancelled'),/找不到/);
+ await assert.rejects(f.env.wfChangeVisibleShiftStatus(f.rows[0].id,'cancelled'),/找不到/);
+ const denied=activeCalendarFixture({canManage:false});
+ await assert.rejects(denied.env.wfChangeVisibleShiftStatus(denied.rows[0].id,'published'),/找不到/);
+ for(const confirmChange of [
+  state=>{state.date='2027-01-21';return true;},
+  (state,rows)=>{rows[0].updated_at='2027-02-02T00:00:00Z';return true;},
+  (state,rows,advanceScope)=>{advanceScope();return true;}
+ ]){
+  const stale=activeCalendarFixture({confirmChange});
+  await assert.rejects(stale.env.wfChangeVisibleShiftStatus(stale.rows[0].id,'published'),/已變更/);
+  assert.equal(stale.writes.length,0);
+ }
+ await f.env.wfChangeVisibleShiftStatus(f.rows[0].id,'published');
+ assert.equal(f.writes.length,1);assert.equal(f.writes[0][1].expected_status,'draft');
+ assert.equal(f.writes[0][1].expected_updated_at,f.rows[0].updated_at);
+});
+test('single-shift status update keeps exact tenant, prior status and version and fails without one matching returned row',async()=>{
+ const data=f=>({id:f.rows[0].id,status:'published',expected_status:'draft',expected_updated_at:f.rows[0].updated_at});
+ const f=activeCalendarFixture();await f.env.wfPatchSingleShiftStatus(data(f),f.state.tenantId);
+ const [url,method,body,,retry]=f.calls[0],q=new URLSearchParams(url.split('?')[1]);
+ assert.equal(method,'PATCH');assert.equal(body.status,'published');assert.equal(retry,false);
+ assert.equal(q.get('tenant_id'),'eq.'+f.state.tenantId);assert.equal(q.get('id'),'eq.'+f.rows[0].id);
+ assert.equal(q.get('status'),'eq.draft');assert.equal(q.get('updated_at'),'eq.'+f.rows[0].updated_at);
+ for(const result of [[],[{id:f.rows[0].id,tenant_id:'foreign',status:'published'}]]){
+  const rejected=activeCalendarFixture({patchResult:result});
+  await assert.rejects(rejected.env.wfPatchSingleShiftStatus(data(rejected),rejected.state.tenantId),/未更新/);
+ }
+ await assert.rejects(f.env.wfPatchSingleShiftStatus({...data(f),expected_status:'cancelled'},f.state.tenantId),/版本/);
+ assert.equal(f.calls.length,1);
 });
