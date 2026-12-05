@@ -33,8 +33,8 @@ test('extended HR PRD UI is wired to real server actions',()=>{
   'csvRows','proposeWorkforceWeek','newAdjustment'])assert.ok(src.includes(marker),marker);
 });
 test('auto schedule makes fair, nonoverlapping Monday suggestions',()=>{
- const start=src.indexOf('function proposeWorkforceWeek(){');
- const end=src.indexOf('const previousScheduleAuto=schedule;',start);
+ const start=src.indexOf('function wfAutoWeekWindows(');
+ const end=src.indexOf('const wfAutoMaxRows=',start);
  assert.ok(start>0&&end>start);
  const body=src.slice(start,end);
  const dayAdd=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};

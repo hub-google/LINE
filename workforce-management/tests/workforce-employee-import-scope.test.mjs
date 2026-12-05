@@ -34,7 +34,7 @@ function fixture({csv=good,invalidBytes=false,size,confirmHook,receipt={created:
  assert.ok(workspace>=0);
  vm.runInContext(source.slice(workspace,source.indexOf('\n}',workspace)+2)+
   between('function csvRows(','function downloadCsv(')+
-  between('function wfCsvImportAllowed(','app.autoSuggestions=null;\nfunction proposeWorkforceWeek('),env);
+  between('function wfCsvImportAllowed(','app.autoSuggestions=null;\nfunction wfAutoWeekWindows('),env);
  return {env,app,confirms,writes,toasts,input,started,nodes,roleState,finish:()=>resolve(bytes),close:()=>{activeInput=null;},
   newInput:()=>{activeInput={files:[{...input.files[0]}]};},
   switchTo:id=>{
