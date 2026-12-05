@@ -207,7 +207,6 @@ async function action(name,data){
    else if(name==='branch')result=await call('/rest/v1/wm_branches','POST',{tenant_id,name:data.name},app.token);
    else if(name==='shift')result=await call('/rest/v1/wm_shifts','POST',{tenant_id,member_id:data.member_id,branch_id:data.branch_id,starts_at:data.starts_at,ends_at:data.ends_at,status:data.status||'published',notes:data.notes||'',created_by:app.user.id},app.token);
    else if(name==='shift_status')result=await wfPatchSingleShiftStatus(data,tenant_id);
-   else if(name==='clock')result=await call('/rest/v1/rpc/wm_clock','POST',{p_member:data.member_id,p_kind:data.kind,p_key:data.key,p_lat:data.latitude||null,p_lng:data.longitude||null,p_accuracy:data.accuracy||null},app.token);
    else if(name==='request'&&data.kind==='overtime')result=await call('/rest/v1/rpc/wm_submit_overtime_request','POST',
     {p_member:data.member_id,p_start:data.starts_at,p_end:data.ends_at,p_reason:data.reason||'',p_timing:data.overtime_timing},app.token);
    else if(name==='request')result=await call('/rest/v1/rpc/wm_submit_request','POST',{p_member:data.member_id,p_kind:data.kind,p_start:data.starts_at,p_end:data.ends_at,p_reason:data.reason||'',p_leave_kind:data.leave_kind||null,p_target_member:null},app.token);
@@ -340,12 +339,18 @@ async function wfRefreshLatestPunch(){
  }
 }
 function punch(){
- const sel=getSelected();const punches=(app.data.punches||[]).filter(x=>x.member_id===sel).slice(0,40);
+ const own=wfOwnPunchContext(),sel=app.mode==='demo'?getSelected():own?.member;
+ const punches=(app.data.punches||[]).filter(x=>x.member_id===sel).slice(0,40);
  heading();
  const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(x.source||'web')])));
- const buttons=['IN','OUT','BREAK_START','BREAK_END'].map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'">'+esc(kind(k))+'打卡</button>').join('');
- const roleDemo=app.mode==='demo'?'<div class="notice warning">DEMO 可切換虛構員工模擬操作；正式模式會由資料庫確認打卡者身分，不允許替其他員工打卡。</div>':'';
- $('appContent').innerHTML='<div class="split">'+panel('快速打卡',roleDemo+'<div class="field"><label>員工</label><select id="punchMember">'+options((app.mode==='real'&&!manager()?app.data.members.filter(x=>x.user_id===app.user?.id):app.data.members),x=>x.display_name,sel)+'</select></div><p class="muted">定位資訊由使用者授權後才會讀取。沒有 GPS 的測試門市仍可打卡。</p><div class="flex">'+buttons+'</div>'+wfLatestPunchPanel())+panel('最近打卡紀錄',history)+'</div>';
+ const disabled=app.mode==='real'&&(!own||navigator.onLine===false);
+ const buttons=['IN','OUT','BREAK_START','BREAK_END'].map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(kind(k))+'打卡</button>').join('');
+ const identity=app.mode==='demo'?'<div class="notice warning">DEMO 可切換虛構員工模擬操作；正式模式不允許替其他員工打卡。</div><div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
+  '<p>打卡員工：'+(own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
+  (navigator.onLine===false?'<p class="notice warning">目前離線，不能打卡。請連線後核對最近的伺服器紀錄。</p>':'');
+ $('appContent').innerHTML='<div class="split">'+panel('快速打卡',identity+
+  '<p class="muted">定位資訊由使用者授權後才會讀取。沒有 GPS 的測試門市仍可打卡。</p><div class="flex">'+buttons+
+  '</div><div id="wfPunchRecovery" role="status">'+wfPunchRecoveryHtml(own)+'</div>'+wfLatestPunchPanel())+panel('最近打卡紀錄',history)+'</div>';
  void wfRefreshLatestPunch();
 }
 function wfVisibleTimelineRequest(id){
@@ -933,36 +938,175 @@ function csvSave(){
  setTimeout(()=>URL.revokeObjectURL(url),1000);banner('CSV 已產生');
 }
 let wfPendingPunch=null;
-async function clockPunch(kindValue){
- const scope=wfWorkspaceScope();
- if(wfPendingPunch?.scope===scope)throw Error('上一次打卡仍在處理，請稍候');
- const member=$('punchMember')?.value||getSelected();if(!member)return banner('請先選擇員工',true);
- const pending={scope};
- const assertScope=()=>{
-  if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，請重新打卡');
- };
- wfPendingPunch=pending;
+const WF_PUNCH_RECOVERY_PREFIX='wm_punch_recovery_v1:';
+const WF_PUNCH_RETRY_MS=2*60*1000;
+const wfPunchRecoveryMemory=new Map();
+const wfPunchKinds=new Set(['IN','OUT','BREAK_START','BREAK_END']);
+const wfPunchUuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
+function wfClearPunchRecovery(){
+ wfPunchRecoveryMemory.clear();
  try{
-  const key='wm-'+crypto.randomUUID();const payload={member_id:member,kind:kindValue,key};
-  // GPS-required locations fail clearly when device position is unavailable or too inaccurate.
-  // Database wm_clock enforces at most 100m reported accuracy and 30m drift allowance.
-  const gpsRequired=!!branch(person(member)?.branch_id)?.gps_required;
-  if(gpsRequired&&!navigator.geolocation)throw Error('裝置無法取得定位，請改用補卡申請');
-  if(navigator.geolocation&&(app.mode==='real'||gpsRequired)){
-   try{
-    const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:8000,maximumAge:0}));
-    payload.latitude=pos.coords.latitude;payload.longitude=pos.coords.longitude;payload.accuracy=pos.coords.accuracy;
-   }catch(error){
+  for(let i=sessionStorage.length-1;i>=0;i--){
+   const key=sessionStorage.key(i);
+   if(key?.startsWith(WF_PUNCH_RECOVERY_PREFIX))sessionStorage.removeItem(key);
+  }
+ }catch{}
+}
+function wfPunchRecoveryKey(own){return WF_PUNCH_RECOVERY_PREFIX+app.user?.id+':'+own.tenant;}
+function wfSaveWebPunch(storageKey,pending){
+ if(pending)wfPunchRecoveryMemory.set(storageKey,pending);
+ else wfPunchRecoveryMemory.delete(storageKey);
+ try{
+  if(pending)sessionStorage.setItem(storageKey,JSON.stringify(pending));
+  else sessionStorage.removeItem(storageKey);
+ }catch{}
+}
+function wfPendingWebPunch(storageKey){
+ let p=wfPunchRecoveryMemory.get(storageKey);
+ if(!p){try{p=JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{}}
+ if(p&&(!wfPunchKinds.has(p.kind)||!wfPunchUuid(p.member)||!/^wm-[a-f0-9-]{36}$/i.test(p.key)||
+    !Number.isFinite(p.created))){
+  wfSaveWebPunch(storageKey,null);return null;
+ }
+ return p||null;
+}
+function wfPunchRecoveryHtml(own){
+ if(!own)return '';
+ const pending=wfPendingWebPunch(wfPunchRecoveryKey(own));
+ if(!pending)return '';
+ return '<p class="notice warning">上次打卡尚未確認；請先核對伺服器紀錄，不要當作成功。</p>'+
+  '<button type="button" class="btn" data-action="checkPunch" '+(navigator.onLine===false?'disabled':'')+'>核對上次打卡</button>'+
+  (Date.now()-pending.created>WF_PUNCH_RETRY_MS?
+   ' <button type="button" class="btn" data-action="closePunchRetry" '+(navigator.onLine===false?'disabled':'')+'>結束舊打卡核對（不補打）</button>':'');
+}
+function wfRenderPunchRecovery(){
+ const node=$('wfPunchRecovery');if(node)node.innerHTML=wfPunchRecoveryHtml(wfOwnPunchContext());
+}
+function wfWebPunchReceipt(row,context,pending){
+ return !!row&&wfPunchUuid(row.id)&&row.tenant_id===context.tenant&&row.member_id===context.member&&
+  row.actor_id===context.actor&&row.kind===pending.kind&&row.idempotency_key===pending.key&&row.source==='web'&&
+  typeof row.punched_at==='string'&&Number.isFinite(Date.parse(row.punched_at));
+}
+async function wfPunchBounded(work){
+ let timer;
+ try{return await Promise.race([work(),new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(Error('打卡連線逾時')),12000);
+ })]);}finally{clearTimeout(timer);}
+}
+async function wfOwnPunchReceipt(context,pending){
+ const p=new URLSearchParams({select:'id,tenant_id,member_id,actor_id,kind,punched_at,source,idempotency_key',
+  tenant_id:'eq.'+context.tenant,member_id:'eq.'+context.member,actor_id:'eq.'+context.actor,
+  idempotency_key:'eq.'+pending.key,limit:'2'});
+ const rows=await wfPunchBounded(()=>query('wm_punches',p.toString()));
+ if(!Array.isArray(rows)||rows.length>1||(rows.length&&!wfWebPunchReceipt(rows[0],context,pending)))
+  throw Error('無法核對上次打卡的伺服器紀錄');
+ return rows[0]||null;
+}
+async function wfPunchCoordinates(member,assertScope,signed){
+ const payload={};
+ const gpsRequired=!!branch(person(member)?.branch_id)?.gps_required;
+ if(gpsRequired&&!navigator.geolocation)throw Error('裝置無法取得定位，請改用補卡申請');
+ if(navigator.geolocation&&(signed||gpsRequired)){
+  try{
+   const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:8000,maximumAge:0}));
+   payload.latitude=pos.coords.latitude;payload.longitude=pos.coords.longitude;payload.accuracy=pos.coords.accuracy;
+  }catch(error){
+   assertScope();
+   if(gpsRequired)throw Error('無法取得定位，請允許位置存取，或改用補卡申請');
+  }
+ }
+ assertScope();
+ if(gpsRequired&&(!Number.isFinite(payload.accuracy)||payload.accuracy>100))
+  throw Error('定位誤差過大（必須在 100 公尺內），請移到訊號較佳處重試');
+ return payload;
+}
+async function clockPunch(kindValue,{verifyOnly=false,closeExpired=false}={}){
+ const scope=wfWorkspaceScope(),signed=app.mode==='real';
+ if(wfPendingPunch?.scope===scope)throw Error('上一次打卡仍在處理，請稍候');
+ if(app.busy&&!verifyOnly)throw Error('上一個操作仍在處理中，請勿重複送出');
+ if(!verifyOnly&&!wfPunchKinds.has(kindValue))throw Error('未選擇有效的打卡類型');
+ let context=null;
+ if(signed){
+  const own=wfOwnPunchContext();
+  if(!own||app.tab!=='punch'||!wfPunchUuid(app.user?.id)||!wfPunchUuid(own.tenant)||!wfPunchUuid(own.member))
+   throw Error('無法確認目前企業的本人在職身分');
+  if(navigator.onLine===false)throw Error('目前離線，未送出打卡。請連線後查詢。');
+  context={...own,actor:app.user.id};
+ }else if(verifyOnly)return;
+ const pendingWork={scope,identity:context?wfPunchRecoveryKey(context):null};
+ if(pendingWork.identity&&wfPendingPunch?.identity===pendingWork.identity)throw Error('上一次打卡仍在處理，請稍候');
+ const assertScope=()=>{
+  const own=signed?wfOwnPunchContext():null;
+  if(scope!==wfWorkspaceScope()||(signed&&(app.tab!=='punch'||own?.member!==context.member||own?.branch!==context.branch||
+      app.user?.id!==context.actor)))
+   throw Error('企業、身分或打卡頁已變更，請重新確認');
+ };
+ wfPendingPunch=pendingWork;
+ try{
+  if(!signed){
+   const member=$('punchMember')?.value||getSelected();
+   if(!member)return banner('請先選擇員工',true);
+   const coords=await wfPunchCoordinates(member,assertScope,false);
+   await action('clock',{member_id:member,kind:kindValue,key:'wm-'+crypto.randomUUID(),...coords});
+   return;
+  }
+  const storageKey=pendingWork.identity;
+  const previous=wfPendingWebPunch(storageKey);
+  const complete=async(row)=>{
+   assertScope();
+   wfSaveWebPunch(storageKey,null);
+   wfLatestPunchState=null;wfRenderPunchRecovery();
+   await reload(true);
+   if(scope===wfWorkspaceScope()&&app.tab==='punch')
+    banner('已確認'+kind(row.kind)+'打卡：'+taiStamp(row.punched_at));
+  };
+  if(previous){
+   if(previous.member!==context.member)throw Error('上次打卡身分與目前不同，請先核對出勤紀錄');
+   let receipt;
+   try{receipt=await wfOwnPunchReceipt(context,previous);}
+   catch{assertScope();throw Error('仍無法確認上次打卡，沒有重送。請連線後再核對。');}
+   assertScope();
+   if(receipt){await complete(receipt);return;}
+   if(Date.now()-previous.created>WF_PUNCH_RETRY_MS){
+    wfRenderPunchRecovery();
+    if(!closeExpired)
+     throw Error('暫時查不到上次打卡且已超過重送期限，沒有重送。若要開始新打卡，先明確結束舊打卡核對。');
+    if(!confirm('目前查不到上次打卡，但不保證舊請求沒有延後入庫。結束核對不會補打；較早時段請查出勤明細或用補卡申請。確定結束舊打卡核對？'))return;
     assertScope();
-    if(gpsRequired)throw Error('無法取得定位，請允許位置存取，或改用補卡申請');
+    wfSaveWebPunch(storageKey,null);wfRenderPunchRecovery();
+    banner('已結束舊打卡核對，沒有新增打卡。');
+    return;
    }
+   if(verifyOnly||kindValue!==previous.kind)
+    throw Error('還沒有查到上次打卡。若要重試，請按原本的「'+kind(previous.kind)+'打卡」，不會送出新的打卡類型。');
+  }else if(verifyOnly)return;
+  const coords=await wfPunchCoordinates(context.member,assertScope,true);
+  assertScope();
+  if(navigator.onLine===false)throw Error('目前離線，未送出打卡。請連線後核對。');
+  if(previous&&Date.now()-previous.created>WF_PUNCH_RETRY_MS)
+   throw Error('上次打卡已超過重送期限，沒有補打；請先核對或使用補卡。');
+  const attempt=previous||{member:context.member,kind:kindValue,key:'wm-'+crypto.randomUUID(),created:Date.now()};
+  wfSaveWebPunch(storageKey,attempt);wfRenderPunchRecovery();
+  let row;
+  try{
+   row=await wfPunchBounded(()=>call('/rest/v1/rpc/wm_clock','POST',
+    {p_member:attempt.member,p_kind:attempt.kind,p_key:attempt.key,p_lat:coords.latitude??null,
+     p_lng:coords.longitude??null,p_accuracy:coords.accuracy??null},app.token));
+  }catch(error){
+   assertScope();
+   // A definitive first rejection has no unresolved earlier request. Any
+   // transport/unknown response, including an uncertain retry, keeps the key.
+   if(!previous&&[400,401,403,409,422].includes(error.httpStatus)){
+    wfSaveWebPunch(storageKey,null);wfRenderPunchRecovery();
+    throw Error('伺服器未接受打卡：'+error.message);
+   }
+   throw Error('未取得打卡確認，不代表成功。請先核對上次打卡。');
   }
   assertScope();
-  if(gpsRequired&&(!Number.isFinite(payload.accuracy)||payload.accuracy>100))
-   throw Error('定位誤差過大（必須在 100 公尺內），請移到訊號較佳處重試');
-  await action('clock',payload);
+  if(!wfWebPunchReceipt(row,context,attempt))throw Error('打卡回傳無法核對，不代表成功。請先核對上次打卡。');
+  await complete(row);
  }finally{
-  if(wfPendingPunch===pending)wfPendingPunch=null;
+  if(wfPendingPunch===pendingWork)wfPendingPunch=null;
  }
 }
 function wfPendingRequestReview(id){
@@ -1070,10 +1214,12 @@ document.addEventListener('click',async e=>{
  else if(a==='todayWeek'){app.date=today();app.autoSuggestions=null;wfAutoWork=null;render();}
  else if(a==='refreshReport')await wfQueryWeeklyReport();else if(a==='exportCsv')csvSave();
  else if(a==='clock')await clockPunch(b.dataset.kind);
+ else if(a==='checkPunch')await clockPunch(null,{verifyOnly:true});
+ else if(a==='closePunchRetry')await clockPunch(null,{verifyOnly:true,closeExpired:true});
  else if(a==='approve')await approve(id,true);else if(a==='reject')await approve(id,false);
  else if(a==='cancelShift'||a==='publishShift')await wfChangeVisibleShiftStatus(id,a==='cancelShift'?'cancelled':'published');
  else if(a==='createTenant')showTenant();else if(a==='login')showAuth();
- else if(a==='demoMode'){wfAuthGeneration++;wfClearAuth();app.mode='demo';app.token=null;app.user=null;app.data=null;app.tenantId=DEMO_ID;app.tenants=[];await reload(true);}
+ else if(a==='demoMode'){wfAuthGeneration++;wfClearPunchRecovery();wfClearAuth();app.mode='demo';app.token=null;app.user=null;app.data=null;app.tenantId=DEMO_ID;app.tenants=[];await reload(true);}
  else if(a==='retryLoad')await reload();
  }catch(e){banner(e.message||'操作失敗，請重試',true);}
 });
@@ -1139,7 +1285,7 @@ $('overlay').addEventListener('submit',async e=>{
   }
  }catch(err){banner(err.message,true);submit.disabled=false;}
 });
-function logout(){wfAuthGeneration++;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});reload(true);banner('已登出企業模式');}
+function logout(){wfAuthGeneration++;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});reload(true);banner('已登出企業模式');}
 try{const saved=wfReadAuth();if(saved?.token&&saved?.user){app.token=saved.token;app.user=saved.user;app.mode='real';app.tenantId='';}}catch{}
 if(wfMiniMode&&!app.token){app.mode='real';app.tenantId='';}
 reload(true);
@@ -4651,7 +4797,7 @@ $('overlay').addEventListener('submit',async e=>{
    const result=await response.json().catch(()=>({}));
    if(!response.ok)throw Error(result.msg||result.message||result.error_description||'密碼更新失敗');
    wfRecoveryAccessToken=null;
-   wfAuthGeneration++;wfClearAuth();
+   wfAuthGeneration++;wfClearPunchRecovery();wfClearAuth();
    app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;
    closeModal();await reload(true);
    banner('密碼已更新，請使用新密碼重新登入');
