@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){wfMyCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -253,7 +253,9 @@ function overview(){
  $('appContent').innerHTML=cards+'<div class="panels">'+panel('今日排班',table(['員工','分店','時間','狀態'],shiftRows),'<button class="btn small" data-action="gotoSchedule">完整班表</button>')+panel('最近打卡','<ul class="activity">'+act+'</ul>')+'</div>'+panel('待審核申請',table(['員工','項目','開始日期','狀態'],reqRows),'<button class="btn small" data-action="gotoApprovals">進入審核</button>');
 }
 function schedule(){
- const date=app.date,view=app.scheduleView||'week',visible=calendarRows();
+ const date=app.date,view=app.scheduleView||'week',ownScope=wfMyCalendarContext();
+ const current=ownScope?wfMyCalendarCurrent():null,calendarReady=!ownScope||current?.status==='ready';
+ const visible=calendarRows();
  const d=new Date(date+'T12:00:00Z'),mon=dayAdd(date,-((d.getUTCDay()+6)%7));
  const byDay=new Map();
  for(const shift of visible){
@@ -280,7 +282,9 @@ function schedule(){
   (view==='week'?'查看週次':'查看日期')+'</label><input id="weekPicker" class="filter" type="date" value="'+esc(date)+'"></div>'+
   '<button class="btn" data-action="prevWeek">上'+stepLabel+'</button>'+
   '<button class="btn" data-action="nextWeek">下'+stepLabel+'</button><button class="btn" data-action="todayWeek">今天</button></div>'+
-  grid+'</div>'+panel(details,table(['員工','分店','開始','結束','狀態','操作'],rows));
+  (calendarReady?grid:wfMyCalendarNotice(current))+'</div>'+
+  (calendarReady?panel(details,table(['員工','分店','開始','結束','狀態','操作'],rows)):'');
+ if(ownScope&&!current)void wfLoadMyCalendar();
 }
 // The status is inferred only from the latest confirmed *raw* server event, not the device clock.
 let wfLatestPunchState=null;
@@ -1214,6 +1218,7 @@ document.addEventListener('click',async e=>{
  else if(a==='todayWeek'){app.date=today();app.autoSuggestions=null;wfAutoWork=null;render();}
  else if(a==='refreshReport')await wfQueryWeeklyReport();else if(a==='exportCsv')csvSave();
  else if(a==='clock')await clockPunch(b.dataset.kind);
+ else if(a==='readMyCalendar')await wfLoadMyCalendar(true);
  else if(a==='checkPunch')await clockPunch(null,{verifyOnly:true});
  else if(a==='closePunchRetry')await clockPunch(null,{verifyOnly:true,closeExpired:true});
  else if(a==='approve')await approve(id,true);else if(a==='reject')await approve(id,false);
@@ -3011,6 +3016,7 @@ async function wfOpenShiftAudit(id){
 }
 
 function calendarRows(){
+ if(wfMyCalendarContext())return wfMyCalendarCurrent()?.rows||[];
  const all=(app.data?.shifts||[]).filter(x=>['draft','published'].includes(x.status));
  const date=app.date,d=new Date(date+'T12:00:00Z'),monday=dayAdd(date,-((d.getUTCDay()+6)%7));
  return all.filter(s=>{
@@ -3019,6 +3025,66 @@ function calendarRows(){
     app.scheduleView==='month'?day.slice(0,7)===date.slice(0,7):
     day>=monday&&day<=dayAdd(monday,6);
  }).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
+}
+
+// Employee calendar is a selected-period read, never the newest-600 home snapshot.
+let wfMyCalendarState=null;
+function wfMyCalendarContext(){
+ if(app.mode!=='real'||app.tab!=='schedule'||!app.token||!app.user?.id||!app.data||manager())return null;
+ return {key:[wfWorkspaceScope(),app.date,app.scheduleView||'week','employee'].join('|'),
+  tenant:app.tenantId,user:app.user.id,day:app.date,view:app.scheduleView||'week',snapshot:app.data};
+}
+function wfMyCalendarCurrent(){
+ const scope=wfMyCalendarContext();
+ return scope&&wfMyCalendarState?.key===scope.key&&wfMyCalendarState.snapshot===scope.snapshot?wfMyCalendarState:null;
+}
+function wfMyCalendarNotice(current){
+ if(current?.status==='error')return '<p class="notice warning" role="status">無法核對此期間的已發布班次，未顯示假空班表。</p>'+
+  '<button type="button" class="btn" data-action="readMyCalendar">重新查詢我的班表</button>';
+ return '<p class="muted" role="status">正在核對你所選期間的已發布班次…</p>';
+}
+async function wfReadMyCalendarRows(scope,check){
+ const {tenant,user,day,view}=scope;
+ const verify=()=>wfVerifyScopedScheduleRole(tenant,user,'employee',check,'本人班表');
+ const self=await verify();check();
+ const {from,to}=wfSchedulePeriod(day,view);
+ const q=new URLSearchParams({tenant_id:'eq.'+tenant,member_id:'eq.'+self.id,status:'eq.published',
+  select:'id,tenant_id,member_id,branch_id,starts_at,ends_at,status'});
+ q.append('starts_at','gte.'+from);q.append('starts_at','lt.'+to);
+ const countParams=new URLSearchParams(q);countParams.set('select','id');countParams.set('limit','1');
+ const count=async()=>{
+  check();
+  const n=await call('/rest/v1/wm_shifts?'+countParams,'HEAD',null,app.token);
+  check();
+  if(!Number.isSafeInteger(n)||n<0||n>5000)throw Error('無法確認所選期間班表筆數');
+  return n;
+ };
+ const before=await count();
+ const rows=before?await wfReadTenantKeyset('wm_shifts',q,tenant,check,'本人班表'):[];
+ const after=await count();
+ const valid=r=>r.tenant_id===tenant&&r.member_id===self.id&&r.status==='published'&&
+  typeof r.id==='string'&&/^[0-9a-f-]{36}$/i.test(r.id)&&typeof r.branch_id==='string'&&
+  Number.isFinite(Date.parse(r.starts_at))&&Number.isFinite(Date.parse(r.ends_at))&&
+  Date.parse(r.starts_at)>=Date.parse(from)&&Date.parse(r.starts_at)<Date.parse(to)&&Date.parse(r.ends_at)>Date.parse(r.starts_at);
+ if(before!==after||rows.length!==before||new Set(rows.map(r=>r.id)).size!==rows.length||!rows.every(valid))
+  throw Error('所選期間的班表不完整或已變更');
+ const confirmed=await verify();check();
+ if(confirmed.id!==self.id)throw Error('員工身分已變更，請重新查詢班表');
+ return rows.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||a.id.localeCompare(b.id));
+}
+async function wfLoadMyCalendar(retry=false){
+ const scope=wfMyCalendarContext(),current=wfMyCalendarCurrent();
+ if(!scope||current?.status==='loading'||(current&&!retry))return;
+ const work={...scope,status:'loading',rows:null};wfMyCalendarState=work;
+ if(retry)render();
+ const check=()=>{if(wfMyCalendarCurrent()!==work)throw Error('日期、檢視或登入範圍已變更');};
+ try{
+  const rows=await wfReadMyCalendarRows(scope,check);check();work.rows=rows;work.status='ready';
+ }catch{
+  if(wfMyCalendarCurrent()!==work)return;
+  work.status='error';
+ }
+ if(wfMyCalendarCurrent()===work)render();
 }
 function wfStepScheduleDate(date,view,direction){
  if(view!=='month')return dayAdd(date,direction*(view==='day'?1:7));
