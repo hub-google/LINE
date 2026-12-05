@@ -768,20 +768,64 @@ const REQUEST_KINDS={
  overtime:{title:'加班申請',action:'送出加班申請',start:'加班開始時間',end:'加班結束時間',reason:'加班事由'},
  correction:{title:'補卡申請',action:'送出補卡申請',start:'出勤區間開始時間',end:'出勤區間結束時間',reason:'補卡原因'}
 };
+const wfBuiltinLeaveChoices=[['annual','特休'],['sick','病假'],['personal','事假'],['other','其他假']];
+const wfLeaveFormScopes=new WeakMap();
+function wfLeaveStartDay(local){
+ if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local||''))return '';
+ try{
+  const day=taiDay(tzIso(local));
+  return day===local.slice(0,10)?day:'';
+ }catch{return '';}
+}
+function wfLeavePolicyOptions(day){
+ const rows=app.data?.leavePolicies;
+ if(!day||!Array.isArray(rows)||(app.mode==='real'&&
+   (!app.token||!app.tenantId||rows.some(p=>p.tenant_id!==app.tenantId))))return [];
+ const current=new Map();
+ for(const p of rows){
+  if(p.effective_from>day||!p.leave_kind)continue;
+  const prior=current.get(p.leave_kind);
+  if(!prior||p.effective_from>prior.effective_from)current.set(p.leave_kind,p);
+ }
+ const active=[...current.values()].filter(p=>p.is_active===true).map(p=>[p.leave_kind,p.label]);
+ // Preserve the legacy defaults only in the original fallback condition; an
+ // explicitly disabled version is never reintroduced as an unconfigured default.
+ return active.length?active:wfBuiltinLeaveChoices.filter(([kind])=>!current.has(kind));
+}
+function wfLeavePolicyOptionsHtml(options){
+ return options.map(([kind,label])=>'<option value="'+esc(kind)+'">'+esc(label)+'</option>').join('');
+}
+function wfRefreshLeavePolicyChoices(form){
+ const date=form.elements.starts_at?.value,select=form.elements.leave_kind;
+ if(!select)return;
+ const day=wfLeaveStartDay(date),before=select.value,scope=wfLeaveFormScopes.get(form);
+ const live=scope===wfWorkspaceScope();
+ const options=live?wfLeavePolicyOptions(day):[];
+ const keep=options.some(([kind])=>kind===before);
+ select.innerHTML=(keep?'':'<option value="">'+(options.length?'請選擇有效假別':'目前沒有可選假別')+'</option>')+wfLeavePolicyOptionsHtml(options);
+ select.value=keep?before:'';
+ const info=form.querySelector('#wfLeavePolicyInfo');
+ if(info)info.textContent=!live?'企業或登入已變更，請重新開啟申請。':
+  !day?'請先選擇有效的請假開始日期。':
+  !options.length?'這個日期沒有可確認的假別，請更新資料或詢問人資。':
+  '依台灣請假起日 '+day+' 列出假別；實際額度仍由送出時確認。';
+}
+function wfCheckLeavePolicyChoice(form,local,selected){
+ if(wfLeaveFormScopes.get(form)!==wfWorkspaceScope())throw Error('企業或登入已變更，請重新開啟申請');
+ if(!wfLeavePolicyOptions(wfLeaveStartDay(local)).some(([kind])=>kind===selected)){
+  wfRefreshLeavePolicyChoices(form);
+  throw Error('請先依這個開始日期選擇有效假別');
+ }
+}
 function showRequest(requestKind='leave',missing=null){
  if(!REQUEST_KINDS[requestKind])throw Error('不支援的申請項目');
  const context=requestKind==='correction'?missing:null;
  const config=REQUEST_KINDS[requestKind],day=today();
- const policies=[...(app.data?.leavePolicies||[])].filter(x=>x.effective_from<=day)
-  .sort((a,b)=>b.effective_from.localeCompare(a.effective_from));
- const seen=new Set(),latest=[];
- for(const p of policies){if(!seen.has(p.leave_kind)){seen.add(p.leave_kind);if(p.is_active)latest.push(p);}}
- const leaveOptions=latest.length?latest.map(x=>'<option value="'+esc(x.leave_kind)+'">'+esc(x.label)+'</option>').join(''):
-  '<option value="annual">特休</option><option value="sick">病假</option><option value="personal">事假</option><option value="other">其他假</option>';
+ const leaveOptions=requestKind==='leave'?wfLeavePolicyOptions(day):[];
  const fields=[{name:'member_id',label:'申請員工',html:context?
   '<input id="member_id" name="member_id" type="hidden" value="'+esc(context.member)+'"><span>本人</span>':
   memberFilter(getSelected())}];
- if(requestKind==='leave')fields.push({name:'leave_kind',label:'請假假別',html:selectField('leave_kind',leaveOptions)});
+ if(requestKind==='leave')fields.push({name:'leave_kind',label:'請假假別',html:selectField('leave_kind',wfLeavePolicyOptionsHtml(leaveOptions)||'<option value="">目前沒有可選假別</option>')});
  if(requestKind==='overtime')fields.push({name:'overtime_timing',label:'加班申請時點',html:selectField('overtime_timing',
   '<option value="advance">事前申請（尚未開始的時段）</option><option value="retroactive">事後補提（已經結束的時段）</option>')});
  if(requestKind==='correction')fields.push({name:'correction_type',label:'補卡類型',html:selectField('correction_type',
@@ -794,13 +838,18 @@ function showRequest(requestKind='leave',missing=null){
  );
  const tip=requestKind==='overtime'?'<p class="request-hint">事前申請須未開始；事後補提須已完成，已月結期間需走歷史更正。核准加班申請不等於完成出勤打卡、核認加班或薪資結算。</p><p id="requestDuration" class="request-duration" aria-live="polite"></p>':
   requestKind==='correction'?'<p class="request-hint">填寫要補正的班次時間與原因。核准後仍保留原始打卡紀錄。</p>':
-  '<p class="request-hint">請依實際請假時段填寫，額度以公司規則和審核結果為準。</p>';
+  '<p class="request-hint">請依實際請假時段填寫，額度以公司規則和審核結果為準。</p>'+
+  '<p id="wfLeavePolicyInfo" class="muted" aria-live="polite"></p>';
  const body='<form data-form="request" data-request-kind="'+esc(requestKind)+'"><input type="hidden" name="kind" value="'+esc(requestKind)+'">'+
   (context?'<p class="request-hint">異常日期（台灣）：<time datetime="'+esc(context.day)+'">'+esc(context.day)+
    '</time>。這不是實際打卡時間；請自行填寫真實出勤區間與原因。</p>':'')+
   '<div class="form-grid">'+formFields(fields)+'</div>'+tip+
   '<div class="modal-actions"><button type="button" class="btn" data-action="closeModal">取消</button><button type="submit" class="btn primary">'+esc(config.action)+'</button></div></form>';
  openModal(config.title,body);updateRequestDuration();
+ if(requestKind==='leave'){
+  const form=$('overlay')?.querySelector('form[data-request-kind="leave"]');
+  if(form?.elements){wfLeaveFormScopes.set(form,wfWorkspaceScope());wfRefreshLeavePolicyChoices(form);}
+ }
 }
 // Use the same +08:00 instants as the existing overtime payload, never device DST.
 function wfOvertimeWindow(startLocal,endLocal){
@@ -827,9 +876,13 @@ function updateRequestDuration(){
 }
 $('overlay').addEventListener('input',e=>{
  if(e.target?.matches('form[data-request-kind="overtime"] [name="starts_at"],form[data-request-kind="overtime"] [name="ends_at"]'))updateRequestDuration();
+ if(e.target?.matches('form[data-request-kind="leave"] [name="starts_at"]')&&e.target.form)
+  wfRefreshLeavePolicyChoices(e.target.form);
 });
 $('overlay').addEventListener('change',e=>{
  if(e.target?.matches('form[data-request-kind="overtime"] [name="starts_at"],form[data-request-kind="overtime"] [name="ends_at"]'))updateRequestDuration();
+ if(e.target?.matches('form[data-request-kind="leave"] [name="starts_at"]')&&e.target.form)
+  wfRefreshLeavePolicyChoices(e.target.form);
 });
 function showEmployee(){openModal('新增員工',modalForm('employee',[
 {name:'name',label:'員工姓名',html:input('name','text','','maxlength="40"')},
@@ -1041,6 +1094,7 @@ $('overlay').addEventListener('submit',async e=>{
   }else if(form.dataset.form==='request_rejection'){
    await wfReviewRequest(f.request_id,false,f.note,form);
   }else{
+   if(form.dataset.form==='request'&&form.dataset.requestKind==='leave')wfCheckLeavePolicyChoice(form,f.starts_at,f.leave_kind);
    const overtime=form.dataset.form==='request'&&form.dataset.requestKind==='overtime'?wfOvertimeWindow(f.starts_at,f.ends_at):null;
    if(overtime){
     f.starts_at=overtime.startIso;f.ends_at=overtime.endIso;
