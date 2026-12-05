@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab){wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab){wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -3744,27 +3744,53 @@ document.addEventListener('click',async e=>{
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
-function wfCurrentAttendanceDetail(){
+let wfRawReportGeneration=0;
+const wfRawReportMaxRows=5000;
+function wfAttendanceDetailInScope(){
  const detail=app.attendanceDetail;
- return detail?.scope===wfWorkspaceScope()?detail:null;
+ if(detail?.scope!==wfWorkspaceScope())return null;
+ if(detail.mode==='events'&&(detail.rawSnapshot!==app.data||detail.rawRole!==role()))return null;
+ return detail;
+}
+function wfCurrentAttendanceDetail(){
+ const detail=wfAttendanceDetailInScope();
+ return detail?.mode==='events'&&detail.rawGeneration!==wfRawReportGeneration?null:detail;
+}
+function wfInvalidateRawAttendanceDetail(message){
+ const generation=++wfRawReportGeneration,detail=app.attendanceDetail;
+ if(detail?.mode!=='events')return generation;
+ // Keep the last form choices, but remove data and revoke access to its exports.
+ app.attendanceDetail={...detail,rows:[],eventCount:0};
+ if(message){
+  $('appContent')?.querySelectorAll('[data-extra="exportAttendanceDetail"],[data-extra="exportAttendanceXlsx"]')
+   .forEach(button=>{button.disabled=true;});
+  const rows=$('detailResultRows'),label=$('detailResultStatus');
+  if(rows)rows.innerHTML=table(wfDetailEventHeaders,[]);
+  if(label)label.textContent=message;
+ }
+ return generation;
 }
 function reportCell(v){
  const x=String(v??'');return '"'+(/^\s*[=+\-@]/.test(x)?"'"+x:x).replaceAll('"','""')+'"';
 }
 const wfDetailPunchHeaders=['員工編號','員工姓名','職稱','班次開始日','上班時間','下班時間','實際工作分鐘','資料狀態'];
+const wfDetailEventHeaders=['員工編號','員工姓名','職稱','打卡時間（台灣）','資料庫時間（含時區）','事件','來源'];
+const wfDetailEventKinds=new Set(['IN','OUT','BREAK_START','BREAK_END']);
+const wfDetailEventSources=new Map([['web','網頁'],['liff','LINE'],['qr','門市 QR'],['admin_demo','示範']]);
 const wfDetailLeaveHeaders=['員工編號','員工姓名','職稱','假別','核准開始','核准結束','查詢區間重疊分鐘'];
 const wfDetailCompareHeaders=['員工編號','員工姓名','職稱','台灣起始日','已發布班表區間分鐘','原始打卡觀察分鐘','差異分鐘（觀察－排班）','對照結果'];
 function wfDetailHeaders(mode){
- return mode==='leave'?wfDetailLeaveHeaders:mode==='compare'?wfDetailCompareHeaders:wfDetailPunchHeaders;
+ return mode==='events'?wfDetailEventHeaders:mode==='leave'?wfDetailLeaveHeaders:mode==='compare'?wfDetailCompareHeaders:wfDetailPunchHeaders;
 }
 function wfReportDetailCriteria(){
- const selected=$('detailMode')?.value,mode=['leave','compare'].includes(selected)?selected:'punch';
+ const selected=$('detailMode')?.value,mode=['events','leave','compare'].includes(selected)?selected:'punch';
  return {from:$('detailFrom')?.value,to:$('detailTo')?.value,branchId:$('detailBranch')?.value||'',
   departmentId:$('detailDepartment')?.value||'',memberId:$('detailMember')?.value||'',
   jobTitle:$('detailJobTitle')?.value.trim()||'',mode,
   leaveKind:mode==='leave'?$('detailLeaveKind')?.value.trim()||'':''};
 }
 function wfDetailValues(row,mode){
+ if(mode==='events')return [row.code,row.name,row.jobTitle,row.displayAt,row.rawAt,row.event,row.source];
  if(mode==='leave')return [row.code,row.name,row.jobTitle,row.leaveLabel,row.inAt,row.outAt,row.overlapMinutes];
  if(mode==='compare')return [row.code,row.name,row.jobTitle,row.day,row.plannedMinutes,row.observedMinutes,row.deltaMinutes,row.comparisonStatus];
  return [row.code,row.name,row.jobTitle,row.day,row.inAt,row.outAt||'',row.workMinutes,row.incomplete?'未完成':'已配對'];
@@ -3783,7 +3809,7 @@ function wfDetailXlsxParts(rows,mode){
  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const packageRel='http://schemas.openxmlformats.org/package/2006/relationships';
  const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
- const sht=mode==='schedule'?'排班表':mode==='leave'?'已核准請假':mode==='compare'?'排班出勤對照':'出勤明細';
+ const sht=mode==='schedule'?'排班表':mode==='events'?'原始打卡事件':mode==='leave'?'已核准請假':mode==='compare'?'排班出勤對照':'出勤明細';
  let sheetUnits=0;
  const worksheet=rows.map((row,i)=>{
   const at=i+1;
@@ -3848,7 +3874,7 @@ function wfReportDetailExport(format){
   new Blob(['\uFEFF'+rows.map(r=>r.map(v=>typeof v==='number'&&Number.isFinite(v)?'"'+v+'"':reportCell(v)).join(',')).join('\r\n')],
    {type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='workforce-'+(data.mode==='leave'?'approved-leave':data.mode==='compare'?'schedule-attendance-comparison':'attendance')+'-'+data.from+'-'+data.to+(isExcel?'.xlsx':'.csv');
+ a.href=url;a.download='workforce-'+(data.mode==='events'?'punch-events':data.mode==='leave'?'approved-leave':data.mode==='compare'?'schedule-attendance-comparison':'attendance')+'-'+data.from+'-'+data.to+(isExcel?'.xlsx':'.csv');
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 function attendanceRows(events,from,to,findMember=person){
@@ -3978,13 +4004,45 @@ function wfCompareReportRows(events,shifts,from,to,permitted){
    comparisonStatus:d.unpaired?'原始打卡不完整':comparable?'已配對可比較':plannedMinutes===null?'無已發布排班':'無原始打卡'};
  }).sort((a,b)=>a.day.localeCompare(b.day)||a.code.localeCompare(b.code));
 }
+async function wfReadCompletePunchReport(table,filters,tenant,check,maximum){
+ const countParams=new URLSearchParams(filters);
+ countParams.set('tenant_id','eq.'+tenant);
+ countParams.set('select','id');countParams.set('limit','1');
+ countParams.delete('order');
+ const count=async()=>{
+  check();
+  const n=await call('/rest/v1/'+table+'?'+countParams,'HEAD',null,app.token);
+  check();
+  if(!Number.isSafeInteger(n)||n<0||n>maximum)throw Error('原始打卡的查詢範圍無法確認或合計超過 5,000 筆，請縮小查詢範圍');
+  return n;
+ };
+ const before=await count();
+ const rows=before?await wfReadTenantKeyset(table,filters,tenant,check,'原始打卡明細',maximum):[];
+ if(rows.length!==before||await count()!==before)throw Error('原始打卡來源不完整或已變更，請重新查詢');
+ return rows;
+}
+function wfRawPunchRows(events,permitted){
+ return events.map(r=>{
+  const time=Date.parse(r.punched_at),m=permitted.get(r.member_id);
+  if(!m||!Number.isFinite(time)||!wfDetailEventKinds.has(r.kind)||!wfDetailEventSources.has(r.source))
+   throw Error('原始打卡格式無法確認，未產生明細');
+  // Preserve the returned database timestamp, including its offset and sub-millisecond precision.
+  return {id:r.id,time,code:m.employee_code,name:m.display_name,jobTitle:m.job_title||'',
+   displayAt:taiStamp(r.punched_at),rawAt:r.punched_at,event:kind(r.kind),source:wfDetailEventSources.get(r.source)};
+ }).sort((a,b)=>a.time-b.time||a.rawAt.localeCompare(b.rawAt)||String(a.id).localeCompare(String(b.id)));
+}
 async function runAttendanceDetail(){return wfRunAttendanceQuery();}
 async function wfRunAttendanceQuery(weekly=null){
  const scope=wfWorkspaceScope(),tenant=app.tenantId,userId=app.user?.id,mode=app.mode;
  const criteria=weekly?{from:weekly.from,to:weekly.to,branchId:'',departmentId:'',memberId:'',jobTitle:'',mode:'weekly',leaveKind:''}:wfReportDetailCriteria(),
   criteriaKey=JSON.stringify(criteria);
  const {from,to,branchId,departmentId,memberId,jobTitle,mode:reportMode,leaveKind}=criteria;
- const assertScope=()=>{if(scope!==wfWorkspaceScope())throw Error('企業或登入身分已變更，取消明細查詢');};
+ const isRaw=reportMode==='events',previewData=app.data;
+ const rawGeneration=isRaw?wfInvalidateRawAttendanceDetail('正在重新核對原始打卡；查詢完成前不能下載。'):null,rawRole=isRaw?role():null;
+ const assertScope=()=>{
+  if(scope!==wfWorkspaceScope()||(isRaw&&(app.tab!=='reports'||previewData!==app.data||
+     rawGeneration!==wfRawReportGeneration||rawRole!==role())))throw Error('企業、報表頁或登入身分已變更，取消明細查詢');
+ };
  const assertCriteria=()=>{if(weekly)return weekly.check();if(JSON.stringify(wfReportDetailCriteria())!==criteriaKey)
   throw Error('篩選條件已變更，請重新查詢');};
  if(!from||!to||to<from||dayAdd(from,30)<to)throw Error('查詢日期必須在連續 31 日內');
@@ -3993,8 +4051,9 @@ async function wfRunAttendanceQuery(weekly=null){
  const startMs=Date.parse(from+'T00:00:00+08:00'),endMs=Date.parse(dayAdd(to,1)+'T00:00:00+08:00');
  const branchDeptMember=(m)=>(!branchId||m.branch_id===branchId)&&(!departmentId||m.department_id===departmentId)&&
   (!memberId||m.id===memberId)&&(!jobTitle||m.job_title===jobTitle)&&(!ownOnly||m.user_id===userId);
- const previewData=app.data;
- const readPages=async(table,filters,label)=>{
+ const checkRaw=()=>{assertScope();assertCriteria();};
+ const readPages=async(table,filters,label,maximum=wfRawReportMaxRows)=>{
+  if(isRaw)return wfReadCompletePunchReport(table,filters,tenant,checkRaw,maximum);
   if(weekly)return wfReadTenantKeyset(table,filters,tenant,()=>{assertScope();assertCriteria();},'七日工時');
   const count=500,seen=new Set(),rows=[];
   for(let offset=0;offset<=5000;offset+=count){
@@ -4016,36 +4075,48 @@ async function wfRunAttendanceQuery(weekly=null){
  };
  const datePredicate=(r)=>r.kind==='leave'&&r.status==='approved'&&(!leaveKind||r.leave_kind===leaveKind)&&
    Date.parse(r.starts_at)<endMs&&Date.parse(r.ends_at)>startMs;
- let entries=[],people=[],published=[];
+ const inRawRange=r=>Number.isFinite(Date.parse(r.punched_at))&&Date.parse(r.punched_at)>=startMs&&Date.parse(r.punched_at)<endMs;
+ let entries=[],people=[],published=[],rawOwn=null;
  if(mode==='demo'){
   entries=isLeave?(previewData?.requests||[]).filter(datePredicate):[...(previewData?.punches||[])];
+  if(isRaw)entries=entries.filter(inRawRange);
   people=(previewData?.members||[]).filter(branchDeptMember);
   if(compare)published=(previewData?.shifts||[]).filter(s=>s.status==='published'&&people.some(m=>m.id===s.member_id));
  }else{
   if(ownOnly&&!userId)throw Error('無法確認員工身分');
+  if(isRaw){
+   if(!app.token||!userId)throw Error('請先登入有效的企業帳號');
+   rawOwn=await wfVerifyScopedScheduleRole(tenant,userId,rawRole,checkRaw,'原始打卡');
+  }
   const memberFilter={select:'id,tenant_id,user_id,employee_code,display_name,branch_id,department_id,job_title',order:'id.asc'};
   if(memberId)memberFilter.id='eq.'+memberId;
   if(branchId)memberFilter.branch_id='eq.'+branchId;
   if(departmentId)memberFilter.department_id='eq.'+departmentId;
   if(jobTitle)memberFilter.job_title='eq.'+jobTitle;
   if(ownOnly)memberFilter.user_id='eq.'+userId;
-  people=(await readPages('wm_members',memberFilter,'員工')).filter(branchDeptMember);
+  people=await readPages('wm_members',memberFilter,'員工');
+  if(isRaw&&people.some(m=>!branchDeptMember(m)||(ownOnly&&m.id!==rawOwn.id)))
+   throw Error('原始打卡的人員回應超出查詢範圍，請重新查詢');
+  people=people.filter(branchDeptMember);
   if(people.some(m=>!/^[a-z0-9-]+$/i.test(m.id)))throw Error('無法確認員工範圍，請重新查詢');
   const eventsFilter=isLeave?{select:'id,tenant_id,member_id,kind,status,leave_kind,leave_policy_id,starts_at,ends_at',
    kind:'eq.leave',status:'eq.approved',starts_at:'lt.'+new Date(endMs).toISOString(),
    ends_at:'gt.'+new Date(startMs).toISOString(),order:'starts_at.asc,id.asc'}:
-   {select:'tenant_id,member_id,kind,punched_at,id',punched_at:'gte.'+new Date(dayAdd(from,extended?-2:-1)+'T00:00:00+08:00').toISOString(),
+   {select:'tenant_id,member_id,kind,punched_at,id'+(isRaw?',source':''),
+    punched_at:'gte.'+new Date(isRaw?startMs:Date.parse(dayAdd(from,extended?-2:-1)+'T00:00:00+08:00')).toISOString(),
     order:'punched_at.asc,id.asc'};
   if(isLeave&&leaveKind)eventsFilter.leave_kind='eq.'+leaveKind;
   const params=new URLSearchParams(eventsFilter);
-  if(!isLeave)params.append('punched_at','lt.'+new Date(dayAdd(to,extended?3:2)+'T00:00:00+08:00').toISOString());
+  if(!isLeave)params.append('punched_at','lt.'+new Date(isRaw?endMs:Date.parse(dayAdd(to,extended?3:2)+'T00:00:00+08:00')).toISOString());
   // Only fetch events for the already filtered, RLS-visible employee IDs. Bound the
   // IN URL size and require the entire scoped result or fail without a partial export.
   for(let offset=0;offset<people.length;offset+=50){
    const ids=people.slice(offset,offset+50).map(row=>row.id),allowed=new Set(ids);
    params.set('member_id','in.('+ids.join(',')+')');
-   const batch=await readPages(isLeave?'wm_requests':'wm_punches',params,isLeave?'核准請假':'打卡事件');
+   const batch=await readPages(isLeave?'wm_requests':'wm_punches',params,isLeave?'核准請假':'打卡事件',
+    isRaw?wfRawReportMaxRows-entries.length:undefined);
    if(batch.some(r=>!allowed.has(r.member_id)))throw Error('明細回應超出員工範圍，請重新查詢');
+   if(isRaw&&batch.some(r=>!inRawRange(r)))throw Error('打卡事件超出所選期間，未產生原始明細');
    if(weekly&&batch.some(r=>!Number.isFinite(Date.parse(r.punched_at))||
     Date.parse(r.punched_at)<Date.parse(params.get('punched_at').slice(4))||
     Date.parse(r.punched_at)>=Date.parse(params.getAll('punched_at')[1].slice(3))))
@@ -4067,6 +4138,8 @@ async function wfRunAttendanceQuery(weekly=null){
    }
   }
   if(isLeave)entries=entries.filter(datePredicate);
+  if(isRaw&&(await wfVerifyScopedScheduleRole(tenant,userId,rawRole,checkRaw,'原始打卡')).id!==rawOwn.id)
+   throw Error('原始打卡的查閱身分已變更，請重新查詢');
  }
  const permitted=new Map(people.map(m=>[m.id,m]));
  entries=entries.filter(r=>permitted.has(r.member_id));
@@ -4076,10 +4149,11 @@ async function wfRunAttendanceQuery(weekly=null){
   const overlapMinutes=Math.round((Math.min(Date.parse(r.ends_at),endMs)-Math.max(Date.parse(r.starts_at),startMs))/60000);
   return {code:m.employee_code,name:m.display_name,jobTitle:m.job_title||'',leaveLabel:leaveLabels.get(r.leave_policy_id)||kind(r.leave_kind),
    inAt:taiStamp(r.starts_at),outAt:taiStamp(r.ends_at),overlapMinutes};
- }):extended?wfCompareReportRows(entries,published,from,to,permitted):attendanceRows(entries,from,to,id=>permitted.get(id));
+ }):isRaw?wfRawPunchRows(entries,permitted):extended?wfCompareReportRows(entries,published,from,to,permitted):attendanceRows(entries,from,to,id=>permitted.get(id));
  assertScope();assertCriteria();
  if(weekly)return {people,entries,rows};
- app.attendanceDetail={...criteria,scope,criteriaKey,rows,eventCount:entries.length};
+ app.attendanceDetail={...criteria,scope,criteriaKey,rows,eventCount:entries.length,
+  ...(isRaw?{rawRole,rawGeneration,rawSnapshot:previewData}:{})};
  render();
 }
 const beforeAttendanceReport=reports;
@@ -4087,48 +4161,54 @@ reports=function(){
  beforeAttendanceReport();
  const me=app.mode==='demo'||manager()?app.data.members||[]:
   (app.data.members||[]).filter(m=>m.user_id===app.user?.id);
- const d=wfCurrentAttendanceDetail(),rows=d?.rows||[],isLeave=d?.mode==='leave',compare=d?.mode==='compare';
+ const d=wfCurrentAttendanceDetail(),saved=wfAttendanceDetailInScope(),rows=d?.rows||[],
+  isLeave=saved?.mode==='leave',compare=saved?.mode==='compare',isRaw=saved?.mode==='events';
  const jobs=[...new Set(me.map(m=>m.job_title).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-TW'));
  const leaveKinds=[...new Set(['annual','personal','sick','other',...(app.data.leavePolicies||[]).map(p=>p.leave_kind)].filter(Boolean))];
  const dates='<div class="toolbar">'+
-  '<div class="field"><label for="detailFrom">起日</label><input type="date" id="detailFrom" value="'+esc(d?.from||dayAdd(today(),-7))+'"></div>'+
-  '<div class="field"><label for="detailTo">迄日</label><input type="date" id="detailTo" value="'+esc(d?.to||today())+'"></div>'+
+  '<div class="field"><label for="detailFrom">起日</label><input type="date" id="detailFrom" value="'+esc(saved?.from||dayAdd(today(),-7))+'"></div>'+
+  '<div class="field"><label for="detailTo">迄日</label><input type="date" id="detailTo" value="'+esc(saved?.to||today())+'"></div>'+
   '<div class="field"><label for="detailBranch">分店</label><select id="detailBranch"><option value="">全部</option>'+
-  options(app.data.branches||[],x=>x.name,d?.branchId)+'</select></div>'+
+  options(app.data.branches||[],x=>x.name,saved?.branchId)+'</select></div>'+
   '<div class="field"><label for="detailDepartment">部門</label><select id="detailDepartment"><option value="">全部</option>'+
-  options(app.data.departments||[],x=>x.name,d?.departmentId)+'</select></div>'+
+  options(app.data.departments||[],x=>x.name,saved?.departmentId)+'</select></div>'+
   '<div class="field"><label for="detailMember">員工</label><select id="detailMember"><option value="">全部</option>'+
-  options(me,x=>x.display_name,d?.memberId)+'</select></div>'+
-  '<div class="field"><label for="detailJobTitle">職稱</label><input id="detailJobTitle" maxlength="80" list="detailJobTitles" placeholder="全部職稱" value="'+esc(d?.jobTitle||'')+'">'+
+  options(me,x=>x.display_name,saved?.memberId)+'</select></div>'+
+  '<div class="field"><label for="detailJobTitle">職稱</label><input id="detailJobTitle" maxlength="80" list="detailJobTitles" placeholder="全部職稱" value="'+esc(saved?.jobTitle||'')+'">'+
   '<datalist id="detailJobTitles">'+jobs.map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist></div>'+
-  '<div class="field"><label for="detailMode">明細種類</label><select id="detailMode"><option value="punch">原始打卡</option>'+
+  '<div class="field"><label for="detailMode">明細種類</label><select id="detailMode"><option value="punch">打卡配對工時</option>'+
+  '<option value="events" '+(isRaw?'selected':'')+'>逐筆原始打卡</option>'+
   '<option value="leave" '+(isLeave?'selected':'')+'>已核准請假</option>'+
   '<option value="compare" '+(compare?'selected':'')+'>排班與原始出勤對照</option></select></div>'+
   '<div class="field" id="detailLeaveField" '+(isLeave?'':'hidden')+'><label for="detailLeaveKind">假別代碼（可留空）</label>'+
-  '<input id="detailLeaveKind" maxlength="48" list="detailLeaveKinds" placeholder="全部已核准假別" value="'+esc(d?.leaveKind||'')+'">'+
+  '<input id="detailLeaveKind" maxlength="48" list="detailLeaveKinds" placeholder="全部已核准假別" value="'+esc(saved?.leaveKind||'')+'">'+
   '<datalist id="detailLeaveKinds">'+leaveKinds.map(k=>'<option value="'+esc(k)+'" label="'+esc(kind(k))+'"></option>').join('')+'</datalist></div></div>'+
   '<div class="flex"><button class="btn primary" data-extra="runAttendanceDetail">查詢出勤明細</button>'+
   '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button>'+
   '<button class="btn" data-extra="exportAttendanceXlsx" '+(!d?'disabled':'')+'>下載明細 Excel (.xlsx)</button></div>';
  const tableRows=rows.map(r=>tr(wfDetailValues(r,d.mode).map(x=>x==null?'—':esc(x))));
- const countLabel=isLeave?'已核准請假 '+rows.length+' 筆。顯示與查詢期間重疊的時間，不等於扣除假額。':
+ const countLabel=isRaw?'原始打卡 '+rows.length+' 筆。包含未配對事件；按事件的台灣日期查詢，不套用補卡或推算工時。'+
+  (app.mode==='demo'?' DEMO 只顯示現有示範快照。':''):isLeave?'已核准請假 '+rows.length+' 筆。顯示與查詢期間重疊的時間，不等於扣除假額。':
   compare?'已產生 '+rows.length+' 筆排班出勤對照。按台灣起始日歸類（跨夜不切割）；排班區間未扣預排休息，觀察分鐘已扣配對休息。不含請假或補卡更正。缺資料顯示 —（匯出留空），不是 0；不代表法定薪資工時。':
   '範圍內打卡事件 '+(d?.eventCount||0)+' 筆，配對 '+rows.length+' 筆。休息時段從工作分鐘扣除；不代表正式法定薪資工時。';
  $('appContent').insertAdjacentHTML('beforeend',
   panel('可篩選的出勤原始明細',dates+
-  (d?'<p class="muted" id="detailResultStatus">'+esc(countLabel)+'</p>':'')+
-  table(wfDetailHeaders(d?.mode),tableRows)+
-  '<p class="muted">跨日班依實際上班打卡日期歸類；跨店打卡的分店須另與班表核對。正式員工僅可下載 RLS 授權的本人資料。</p>'));
+  (d||isRaw?'<p class="muted" id="detailResultStatus">'+esc(d?countLabel:'請重新查詢原始打卡，再查看或下載。')+'</p>':'')+
+  '<div id="detailResultRows">'+table(wfDetailHeaders(saved?.mode),tableRows)+'</div>'+
+  '<p class="muted">'+(isRaw?'分店／部門依員工歸屬篩選，不表示打卡地點。正式員工僅可查詢與下載本人資料。':
+   '跨日班依實際上班打卡日期歸類；跨店打卡的分店須另與班表核對。正式員工僅可下載 RLS 授權的本人資料。')+'</p>'));
 };
 for(const event of ['input','change'])$('appContent').addEventListener(event,e=>{
  if(!['detailFrom','detailTo','detailBranch','detailDepartment','detailMember','detailJobTitle','detailMode','detailLeaveKind'].includes(e.target.id))return;
+ const invalidRaw=app.attendanceDetail?.mode==='events';
+ wfInvalidateRawAttendanceDetail('條件已變更，請重新查詢原始打卡，再查看或下載。');
  const c=wfReportDetailCriteria(),d=wfCurrentAttendanceDetail(),leave=$('detailLeaveField');
  if(leave)leave.hidden=c.mode!=='leave';
  const disabled=!d||JSON.stringify(c)!==d.criteriaKey;
  $('appContent').querySelectorAll('[data-extra="exportAttendanceDetail"],[data-extra="exportAttendanceXlsx"]')
   .forEach(button=>{button.disabled=disabled;});
  const label=$('detailResultStatus');
- if(label&&disabled)label.textContent='下方為上次查詢結果；條件已變更，請先重新查詢再下載。';
+ if(label&&disabled&&!invalidRaw)label.textContent='下方為上次查詢結果；條件已變更，請先重新查詢再下載。';
 });
 document.addEventListener('click',async e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;
