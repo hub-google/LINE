@@ -108,12 +108,62 @@ test('HR-ORG sensitive wage columns are isolated from ordinary employee REST rea
  assert.match(src,/wm_staff_wages/);
  assert.match(src,/x\.tenant_id===app\.tenantId&&x\.user_id===app\.user\?\.id/);
 });
-test('leave UI selects latest effective policy and rejects stale version shadowing',()=>{
- assert.match(src,/const seen=new Set\(\)/);
- assert.match(src,/if\(!seen\.has\(p\.leave_kind\)\)/);
- assert.match(src,/p_on:today\(\)/);
- assert.match(src,/const leaveOptions=latest\.length/);
- assert.match(src,/if\(requestKind==='leave'\)fields\.push/);
+function leavePolicyFormFixture(){
+ const app={mode:'real',token:'synthetic',tenantId:'test-tenant',data:{leavePolicies:[]}};
+ let scope='test-tenant|user-a|0';
+ const fields={starts_at:{value:'2026-12-05T23:59'},ends_at:{value:'2026-12-06T03:00'},
+  leave_kind:{value:'annual',innerHTML:''},reason:{value:'synthetic note'}};
+ const status={textContent:''},form={elements:fields,querySelector:()=>status};
+ const env=vm.createContext({app,esc:String,wfWorkspaceScope:()=>scope});
+ const part=(start,end)=>{
+  const a=src.indexOf(start),b=src.indexOf(end,a+start.length);assert.ok(a>0&&b>a);return src.slice(a,b);
+ };
+ vm.runInContext(part('function taiDay(','function status(')+
+  part('const wfBuiltinLeaveChoices=',"function showRequest("),env);
+ env.fixtureForm=form;
+ vm.runInContext('wfLeaveFormScopes.set(fixtureForm,wfWorkspaceScope());',env);
+ const policy=(kind,day,label,is_active,tenant=app.tenantId)=>({tenant_id:tenant,leave_kind:kind,effective_from:day,label,is_active});
+ return {env,app,fields,form,status,policy,changeScope:()=>{scope='test-tenant|user-b|1';}};
+}
+test('leave form uses the latest effective version at the selected Taipei start day, preserving still-valid content',()=>{
+ const f=leavePolicyFormFixture();
+ f.app.data.leavePolicies=[
+  f.policy('annual','2026-12-01','舊特休',true),f.policy('annual','2026-12-06','新特休',true),
+  f.policy('retired','2026-12-06','已停用假別',false),f.policy('retired','2026-12-01','舊排休',true),
+  f.policy('new_kind','2026-12-06','新假別',true)
+ ];
+ f.env.wfRefreshLeavePolicyChoices(f.form);assert.match(f.fields.leave_kind.innerHTML,/舊特休.*舊排休/);
+ f.fields.starts_at.value='2026-12-06T00:00';f.env.wfRefreshLeavePolicyChoices(f.form);
+ const html=f.fields.leave_kind.innerHTML;
+ assert.match(html,/新特休.*新假別/);assert.doesNotMatch(html,/舊特休|舊排休/);
+ assert.equal(f.fields.leave_kind.value,'annual');
+ assert.equal(f.fields.ends_at.value,'2026-12-06T03:00');assert.equal(f.fields.reason.value,'synthetic note');
+ assert.match(f.status.textContent,/2026-12-06/);
+ f.env.wfCheckLeavePolicyChoice(f.form,f.fields.starts_at.value,'new_kind');
+ assert.throws(()=>f.env.wfCheckLeavePolicyChoice(f.form,f.fields.starts_at.value,'retired'),/選擇有效假別/);
+ assert.match(src,/p_on:today()/); // The separate current balance card remains tied to today.
+});
+test('a disappearing selection is cleared rather than silently replaced, and missing history has precise legacy defaults',()=>{
+ const f=leavePolicyFormFixture();
+ assert.deepEqual(Array.from(f.env.wfLeavePolicyOptions('2026-12-06'),x=>x[0]),['annual','sick','personal','other']);
+ f.app.data.leavePolicies=[f.policy('annual','2026-12-06','停用特休',false),f.policy('custom','2026-12-07','明日新別',true)];
+ f.fields.starts_at.value='2026-12-06T09:00';
+ f.env.wfRefreshLeavePolicyChoices(f.form);assert.equal(f.fields.leave_kind.value,'');
+ assert.doesNotMatch(f.fields.leave_kind.innerHTML,/value="annual"|明日新別/);
+ assert.match(f.fields.leave_kind.innerHTML,/value="sick"/);
+ f.app.data.leavePolicies=['annual','sick','personal','other'].map(k=>f.policy(k,'2026-12-06','停用',false));
+ f.env.wfRefreshLeavePolicyChoices(f.form);assert.match(f.fields.leave_kind.innerHTML,/沒有可選假別/);
+});
+test('malformed dates, wrong-tenant data and stale signed form scope fail closed',()=>{
+ const f=leavePolicyFormFixture();
+ for(const v of ['', '2026-02-30T09:00','2026-12-01T24:00','2026-12-01 09:00'])
+  assert.equal(f.env.wfLeaveStartDay(v),'');
+ f.app.data.leavePolicies=[f.policy('annual','2026-12-01','foreign',true,'other-tenant')];
+ assert.equal(f.env.wfLeavePolicyOptions('2026-12-06').length,0);
+ f.app.data.leavePolicies=[];
+ f.changeScope();f.env.wfRefreshLeavePolicyChoices(f.form);
+ assert.equal(f.fields.leave_kind.value,'');assert.match(f.status.textContent,/登入已變更/);
+ assert.throws(()=>f.env.wfCheckLeavePolicyChoice(f.form,'2026-12-06T09:00','annual'),/登入已變更/);
 });
 
 
