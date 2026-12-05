@@ -199,14 +199,14 @@ async function action(name,data){
  app.busy=true;
  try{
   let result;
-  if(app.mode==='demo'){result=await demo(name,data);}
+  if(app.mode==='demo'){result=await demo(name,name==='shift_status'?{id:data.id,status:data.status}:data);}
   else{
    if(!app.token||!app.tenantId)throw Error('請先登入企業');
    const tenant_id=app.tenantId;
    if(name==='employee')result=await call('/rest/v1/wm_members','POST',{tenant_id,branch_id:data.branch_id,display_name:data.name,employee_code:data.code,role:data.role||'employee',employment_type:data.employment_type||'full_time'},app.token);
    else if(name==='branch')result=await call('/rest/v1/wm_branches','POST',{tenant_id,name:data.name},app.token);
    else if(name==='shift')result=await call('/rest/v1/wm_shifts','POST',{tenant_id,member_id:data.member_id,branch_id:data.branch_id,starts_at:data.starts_at,ends_at:data.ends_at,status:data.status||'published',notes:data.notes||'',created_by:app.user.id},app.token);
-   else if(name==='shift_status')result=await call('/rest/v1/wm_shifts?id=eq.'+encodeURIComponent(data.id)+'&tenant_id=eq.'+encodeURIComponent(tenant_id),'PATCH',{status:data.status,updated_at:new Date().toISOString()},app.token);
+   else if(name==='shift_status')result=await wfPatchSingleShiftStatus(data,tenant_id);
    else if(name==='clock')result=await call('/rest/v1/rpc/wm_clock','POST',{p_member:data.member_id,p_kind:data.kind,p_key:data.key,p_lat:data.latitude||null,p_lng:data.longitude||null,p_accuracy:data.accuracy||null},app.token);
    else if(name==='request'&&data.kind==='overtime')result=await call('/rest/v1/rpc/wm_submit_overtime_request','POST',
     {p_member:data.member_id,p_start:data.starts_at,p_end:data.ends_at,p_reason:data.reason||'',p_timing:data.overtime_timing},app.token);
@@ -254,15 +254,34 @@ function overview(){
  $('appContent').innerHTML=cards+'<div class="panels">'+panel('今日排班',table(['員工','分店','時間','狀態'],shiftRows),'<button class="btn small" data-action="gotoSchedule">完整班表</button>')+panel('最近打卡','<ul class="activity">'+act+'</ul>')+'</div>'+panel('待審核申請',table(['員工','項目','開始日期','狀態'],reqRows),'<button class="btn small" data-action="gotoApprovals">進入審核</button>');
 }
 function schedule(){
- const date=app.date;const d=new Date(date+'T12:00:00Z');const mon=dayAdd(date,-((d.getUTCDay()+6)%7));
- const week=Array.from({length:7},(_,i)=>dayAdd(mon,i));const shifts=app.data.shifts||[];
+ const date=app.date,view=app.scheduleView||'week',visible=calendarRows();
+ const d=new Date(date+'T12:00:00Z'),mon=dayAdd(date,-((d.getUTCDay()+6)%7));
+ const byDay=new Map();
+ for(const shift of visible){
+  const day=taiDay(shift.starts_at);
+  if(!byDay.has(day))byDay.set(day,[]);
+  byDay.get(day).push(shift);
+ }
+ let days;
+ if(view==='day')days=[date];
+ else if(view==='month'){
+  const first=date.slice(0,7)+'-01',dow=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
+  days=Array.from({length:42},(_,i)=>dayAdd(first,i-dow));
+ }else days=Array.from({length:7},(_,i)=>dayAdd(mon,i));
  heading(manager()?'<button class="btn primary" data-action="newShift">＋ 新增班次</button>':'');
- const cards=week.map(day=>{
-  const entries=shifts.filter(x=>taiDay(x.starts_at)===day&&x.status!=='cancelled').sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
-  return '<div class="day '+(day===today()?'today':'')+'" data-schedule-day="'+esc(day)+'"><strong>'+esc(day.slice(5))+'　'+esc('一二三四五六日'[week.indexOf(day)])+'</strong>'+entries.map(x=>'<div class="shift-card '+esc(x.status)+'" data-shift-id="'+esc(x.id)+'" '+(manager()?'draggable="true"':'')+'><b>'+personLabel(x.member_id)+'</b><span>'+taiTime(x.starts_at)+'－'+taiTime(x.ends_at)+'</span><div class="muted">'+esc(branch(x.branch_id)?.name||'')+' · '+esc(x.status==='draft'?'草稿':'已發布')+'</div></div>').join('')+(entries.length?'':'<span class="muted">無排班</span>')+'</div>';
- }).join('');
- const rows=shifts.filter(x=>taiDay(x.starts_at)>=mon&&taiDay(x.starts_at)<=week[6]).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).map(x=>tr([personLabel(x.member_id),esc(branch(x.branch_id)?.name||''),taiStamp(x.starts_at),taiStamp(x.ends_at),status(x.status),rowButtons(x.id,x.status==='draft'?'draft':'shift')]));
- $('appContent').innerHTML='<div class="panel"><div class="toolbar"><div class="field"><label>查看週次</label><input id="weekPicker" class="filter" type="date" value="'+esc(date)+'"></div><button class="btn" data-action="prevWeek">上一週</button><button class="btn" data-action="nextWeek">下一週</button><button class="btn" data-action="todayWeek">今天</button></div><div class="schedule-week">'+cards+'</div></div>'+panel('本週班表明細',table(['員工','分店','開始','結束','狀態','操作'],rows));
+ const cards=days.map((day,index)=>dateCard(day,view,byDay.get(day)||[],index)).join('');
+ const grid=view==='week'?'<div class="schedule-week">'+cards+'</div>':
+  '<div style="overflow-x:auto"><div class="schedule-week" style="min-width:'+
+  (view==='day'?'250px':'760px')+';grid-template-columns:repeat('+(view==='day'?1:7)+',minmax(0,1fr)">'+cards+'</div></div>';
+ const rows=visible.map(x=>tr([personLabel(x.member_id),esc(branch(x.branch_id)?.name||''),taiStamp(x.starts_at),
+  taiStamp(x.ends_at),status(x.status),rowButtons(x.id,x.status==='draft'?'draft':'shift')]));
+ const details=(view==='day'?'當日':view==='month'?'本月':'本週')+'班表明細';
+ const stepLabel=view==='day'?'一天':view==='month'?'個月':'一週';
+ $('appContent').innerHTML='<div class="panel"><div class="toolbar"><div class="field"><label>'+
+  (view==='week'?'查看週次':'查看日期')+'</label><input id="weekPicker" class="filter" type="date" value="'+esc(date)+'"></div>'+
+  '<button class="btn" data-action="prevWeek">上'+stepLabel+'</button>'+
+  '<button class="btn" data-action="nextWeek">下'+stepLabel+'</button><button class="btn" data-action="todayWeek">今天</button></div>'+
+  grid+'</div>'+panel(details,table(['員工','分店','開始','結束','狀態','操作'],rows));
 }
 // The status is inferred only from the latest confirmed *raw* server event, not the device clock.
 let wfLatestPunchState=null;
@@ -1047,13 +1066,12 @@ document.addEventListener('click',async e=>{
    else{wfChangeHistoryCriteria({type:b.dataset.kind});await wfLoadRequestHistory();}
   }
  else if(a==='newShift')showShift();else if(a==='newLeaveRequest')showRequest('leave');else if(a==='newOvertimeRequest')showRequest('overtime');else if(a==='newCorrectionRequest')showRequest('correction');else if(a==='newEmployee')showEmployee();else if(a==='newBranch')showBranch();
- else if(a==='prevWeek'){app.date=dayAdd(app.date,-7);app.autoSuggestions=null;render();}
- else if(a==='nextWeek'){app.date=dayAdd(app.date,7);app.autoSuggestions=null;render();}
+ else if(a==='prevWeek'||a==='nextWeek'){app.date=wfStepScheduleDate(app.date,app.scheduleView,a==='prevWeek'?-1:1);app.autoSuggestions=null;render();}
  else if(a==='todayWeek'){app.date=today();app.autoSuggestions=null;render();}
  else if(a==='refreshReport')await wfQueryWeeklyReport();else if(a==='exportCsv')csvSave();
  else if(a==='clock')await clockPunch(b.dataset.kind);
  else if(a==='approve')await approve(id,true);else if(a==='reject')await approve(id,false);
- else if(a==='cancelShift'||a==='publishShift'){if(confirm('確認更新班別狀態？'))await action('shift_status',{id,status:a==='cancelShift'?'cancelled':'published'});}
+ else if(a==='cancelShift'||a==='publishShift')await wfChangeVisibleShiftStatus(id,a==='cancelShift'?'cancelled':'published');
  else if(a==='createTenant')showTenant();else if(a==='login')showAuth();
  else if(a==='demoMode'){wfAuthGeneration++;wfClearAuth();app.mode='demo';app.token=null;app.user=null;app.data=null;app.tenantId=DEMO_ID;app.tenants=[];await reload(true);}
  else if(a==='retryLoad')await reload();
@@ -2457,7 +2475,7 @@ async function wfOpenShiftAudit(id){
 }
 
 function calendarRows(){
- const all=(app.data?.shifts||[]).filter(x=>x.status!=='cancelled');
+ const all=(app.data?.shifts||[]).filter(x=>['draft','published'].includes(x.status));
  const date=app.date,d=new Date(date+'T12:00:00Z'),monday=dayAdd(date,-((d.getUTCDay()+6)%7));
  return all.filter(s=>{
   const day=taiDay(s.starts_at);
@@ -2465,6 +2483,40 @@ function calendarRows(){
     app.scheduleView==='month'?day.slice(0,7)===date.slice(0,7):
     day>=monday&&day<=dayAdd(monday,6);
  }).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
+}
+function wfStepScheduleDate(date,view,direction){
+ if(view!=='month')return dayAdd(date,direction*(view==='day'?1:7));
+ const target=new Date(date.slice(0,7)+'-01T12:00:00Z');
+ target.setUTCMonth(target.getUTCMonth()+direction);
+ const last=new Date(target);
+ last.setUTCMonth(last.getUTCMonth()+1,0);
+ target.setUTCDate(Math.min(Number(date.slice(8,10)),last.getUTCDate()));
+ return target.toISOString().slice(0,10);
+}
+async function wfChangeVisibleShiftStatus(id,next){
+ const prior=next==='published'?'draft':next==='cancelled'?'published':null;
+ const selected=()=>prior&&app.tab==='schedule'&&manager()&&
+  calendarRows().find(s=>s.id===id&&s.status===prior&&(app.mode==='demo'||s.tenant_id===app.tenantId));
+ const row=selected(),scope=wfWorkspaceScope(),snapshot=app.data,view=app.scheduleView,date=app.date;
+ if(!row)throw Error('找不到目前檢視中可操作的班次');
+ const version=row.updated_at;
+ if(!confirm('確認更新班別狀態？'))return;
+ if(scope!==wfWorkspaceScope()||snapshot!==app.data||view!==app.scheduleView||date!==app.date||selected()!==row||row.updated_at!==version)
+  throw Error('班表或登入已變更，請重新檢視這筆班次');
+ await action('shift_status',{id,status:next,expected_status:prior,expected_updated_at:version});
+}
+async function wfPatchSingleShiftStatus(data,tenant){
+ const prior=data.status==='published'?'draft':data.status==='cancelled'?'published':null;
+ if(!prior||data.expected_status!==prior||!/^[a-f0-9-]{36}$/i.test(data.id||'')||
+   !/^[0-9TZtz:.+\-]+$/.test(data.expected_updated_at||'')||!Number.isFinite(Date.parse(data.expected_updated_at)))
+  throw Error('無法確認目前班次版本，請重新整理班表');
+ const where=new URLSearchParams({id:'eq.'+data.id,tenant_id:'eq.'+tenant,status:'eq.'+prior,
+  updated_at:'eq.'+data.expected_updated_at,select:'id,tenant_id,status'});
+ const rows=await call('/rest/v1/wm_shifts?'+where.toString(),'PATCH',
+  {status:data.status,updated_at:new Date().toISOString()},app.token,false);
+ if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==data.id||rows[0].tenant_id!==tenant||rows[0].status!==data.status)
+  throw Error('班次已變更或未更新，請重新整理後確認');
+ return rows;
 }
 // Explicit review before publishing selected drafts through the existing shift UPDATE policy.
 const WF_BATCH_DRAFT_LIMIT=20;
@@ -2873,15 +2925,17 @@ function wfCancelledPanel(){
  return '<div class="wf-cancelled-history">'+panel('已取消班次',body,'<button type="button" class="btn small" data-extra="readCancelledShifts" '+
   (result?.status==='loading'?'disabled':'')+'>查詢已取消班次</button>')+'</div>';
 }
-function dateCard(day,compact=false){
- const shifts=(app.data?.shifts||[]).filter(x=>x.status!=='cancelled'&&taiDay(x.starts_at)===day)
-  .sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
- return '<div class="day" data-schedule-day="'+esc(day)+'"><strong>'+esc(day.slice(5))+'</strong>'+
- shifts.slice(0,compact?3:50).map(x=>'<div class="shift-card" '+(manager()?'draggable="true"':'')+
-  ' data-shift-id="'+esc(x.id)+'"><b>'+personLabel(x.member_id)+'</b>'+
-  '<span>'+taiTime(x.starts_at)+'–'+taiTime(x.ends_at)+'</span></div>').join('')+
- (shifts.length>(compact?3:50)?'<small>另 '+(shifts.length-(compact?3:50))+' 筆</small>':'')+
- (!shifts.length?'<small class="muted">無班次</small>':'')+'</div>';
+function dateCard(day,view,shifts,weekday){
+ const compact=view==='month',limit=compact?3:view==='day'?50:shifts.length;
+ const padding=compact&&day.slice(0,7)!==app.date.slice(0,7);
+ return '<div class="day '+(day===today()?'today':'')+'" data-schedule-day="'+esc(day)+'"><strong>'+
+  esc(day.slice(5))+(view==='week'?'　'+esc('一二三四五六日'[weekday]):'')+'</strong>'+
+  shifts.slice(0,limit).map(x=>'<div class="shift-card '+esc(x.status)+'" '+(manager()?'draggable="true"':'')+
+   ' data-shift-id="'+esc(x.id)+'"><b>'+personLabel(x.member_id)+'</b><span>'+taiTime(x.starts_at)+'–'+taiTime(x.ends_at)+'</span>'+
+   '<div class="muted">'+(view==='week'?esc(branch(x.branch_id)?.name||'')+' · ':'')+
+   esc(x.status==='draft'?'草稿':'已發布')+'</div></div>').join('')+
+  (shifts.length>limit?'<small>另 '+(shifts.length-limit)+' 筆</small>':'')+
+  (!shifts.length&&!padding?'<small class="muted">無班次</small>':'')+'</div>';
 }
 $('appContent').addEventListener('change',e=>{
  if(e.target.id==='wfStaffingBranch'){app.coverageBranch=e.target.value;render();}
@@ -2901,19 +2955,6 @@ schedule=function(){
    '按班次開始的台灣日期匯出當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  main.insertAdjacentHTML('beforeend',wfCancelledPanel());
- if(view==='week')return;
- const old=main.querySelector('.schedule-week');if(old)old.hidden=true;
- let dates=[];
- if(view==='day')dates=[app.date];
- else{
-  const first=app.date.slice(0,7)+'-01',dow=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
-  const monday=dayAdd(first,-dow);
-  dates=Array.from({length:42},(_,i)=>dayAdd(monday,i));
- }
- const grid='<div style="overflow-x:auto"><div class="schedule-week" style="min-width:'+
-   (view==='day'?'250px':'760px')+';grid-template-columns:repeat('+(view==='day'?1:7)+',minmax(0,1fr))">'+
-   dates.map(d=>dateCard(d,view==='month')).join('')+'</div></div>';
- main.insertAdjacentHTML('afterbegin',panel(view==='day'?'當日排班':'月份排班',grid));
 };
 function changeShiftDate(id){
  if(!manager())throw Error('只有主管可以修改班表');
