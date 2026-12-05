@@ -631,3 +631,111 @@ test('calendar navigation labels and date steps match current day, week and clam
   ['2028-03-31','month',-1,'2028-02-29']
  ])assert.equal(f.env.wfStepScheduleDate(from,view,step),to);
 });
+
+function employeeCalendarFixture({onGet,adjustCount,roleValue='employee',mode='real',activeId,wire}={}){
+ const ids=(n)=>'71900000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const tenant=ids(1),user=ids(2),own=ids(3),branchId=ids(4),peer=ids(5);
+ const mk=(n,starts,extra={})=>({id:ids(n),tenant_id:tenant,member_id:own,branch_id:branchId,status:'published',
+  starts_at:starts,ends_at:new Date(Date.parse(starts)+7*3600000).toISOString(),...extra});
+ const rows=wire||[
+  mk(10,'2027-01-31T13:00:00Z'),mk(11,'2027-01-31T15:00:00Z'),
+  mk(12,'2027-01-31T16:00:00Z'),mk(13,'2027-01-31T14:00:00Z',{member_id:peer}),
+  mk(14,'2027-01-31T14:30:00Z',{status:'draft'}),mk(15,'2027-01-31T15:30:00Z',{status:'cancelled'})];
+ const snapshot=Array.from({length:600},(_,i)=>mk(100+i,'2027-02-16T12:00:00Z'));
+ const state={mode,token:'synthetic',tenantId:tenant,tab:'schedule',date:'2027-01-31',scheduleView:'day',
+  user:{id:user},data:{shifts:snapshot}};
+ const ui={},traffic=[];
+ const part=(start,end)=>{const a=app.indexOf(start),b=app.indexOf(end,a+start.length);assert.ok(a>0&&b>a,start);return app.slice(a,b);};
+ const ownRows=(criteria)=>rows.filter(r=>
+  criteria.get('tenant_id')==='eq.'+r.tenant_id&&criteria.get('member_id')==='eq.'+r.member_id&&
+  criteria.get('status')==='eq.'+r.status&&criteria.getAll('starts_at').every(v=>
+    v.startsWith('gte.')?Date.parse(r.starts_at)>=Date.parse(v.slice(4)):Date.parse(r.starts_at)<Date.parse(v.slice(3))));
+ const dayAdd=(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10);
+ const taiDay=x=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(x));
+ let draws=0,generation=0;
+ const calendar=part('function calendarRows(){','function wfStepScheduleDate(');
+ const scheduleSrc=part('function schedule(){','// The status is inferred');
+ const dates=part('function wfStaffingDays(','function wfStaffingWindows(');
+ const roleCode=part('async function wfVerifyScopedScheduleRole(','async function wfScheduleExportRows(');
+ const nodeSrc=calendar+dates+roleCode+scheduleSrc+part('function dateCard(', "$('appContent').addEventListener('change'");
+ const f=new Function('app','URLSearchParams','manager','today','taiDay','taiTime','taiStamp','dayAdd','personLabel','branch','status','rowButtons',
+  'heading','panel','table','tr','esc','$','wfWorkspaceScope','query','call','wfReadTenantKeyset','onDraw',
+  nodeSrc+' function render(){onDraw();schedule();} return {render,schedule,calendarRows,wfLoadMyCalendar,wfMyCalendarContext,wfMyCalendarCurrent,wfReadMyCalendarRows,drop:()=>{wfMyCalendarState=null;}};')(
+   state,URLSearchParams,()=>roleValue!=='employee'||mode==='demo',()=> '2027-01-31',taiDay,String,String,dayAdd,
+   id=>id===own?'本人虛構':'同事虛構',()=>({name:'虛構分店'}),
+   s=>'<i>'+s+'</i>',()=>'',()=>{},(title,body)=>'<section>'+title+body+'</section>',(head,records)=>records.join(''),r=>r.join('|'),String,()=>ui,
+   ()=>tenant+'|'+(generation),async(table,query)=>{
+    const q=new URLSearchParams(query);traffic.push(['GET',table,q]);
+    assert.equal(table,'wm_members');assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('user_id'),'eq.'+user);assert.equal(q.get('status'),'eq.active');
+    return [{id:activeId?.()??own,tenant_id:tenant,user_id:user,role:roleValue,status:'active'}];
+   },
+   async(path,m,body,token)=>{
+    const [route,query]=path.split('?'),q=new URLSearchParams(query);traffic.push([m,route,q]);
+    assert.equal(m,'HEAD');assert.equal(token,'synthetic');assert.equal(body,null);assert.equal(q.get('select'),'id');
+    const total=ownRows(q).length;return adjustCount?.(total,traffic)??total;
+   },async(table,q,tenantArg,check)=>{
+    traffic.push(['GET',table,q]);assert.equal(table,'wm_shifts');assert.equal(tenantArg,tenant);
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);assert.equal(q.get('member_id'),'eq.'+own);assert.equal(q.get('status'),'eq.published');
+    check();return onGet?onGet(ownRows(q),check,traffic):ownRows(q);
+   },()=>draws++);
+ return {f,state,rows,ui,traffic,own,peer,tenant,draws:()=>draws,advance:()=>{generation++;}};
+}
+test('employee date calendar loads authenticated own published rows outside the 600 recent snapshot; cross-night stays on Taiwan start day',async()=>{
+ const n=employeeCalendarFixture();
+ n.f.schedule();
+ assert.match(n.ui.innerHTML,/正在核對你所選期間/);
+ assert.doesNotMatch(n.ui.innerHTML,/無班次|班表明細|data-shift-id/);
+ for(let i=0;i<10&&n.f.wfMyCalendarCurrent()?.status!=='ready';i++)await new Promise(r=>setImmediate(r));
+ const shown=n.f.calendarRows();
+ assert.equal(shown.length,2);assert.deepEqual(shown.map(r=>r.id),n.rows.slice(0,2).map(r=>r.id));
+ assert.equal(shown[1].ends_at,'2027-01-31T22:00:00.000Z');
+ assert.match(n.ui.innerHTML,/當日班表明細|已發布|本人虛構/);
+ assert.doesNotMatch(n.ui.innerHTML,/同事虛構|草稿|draggable=/);
+ const [[, ,q]]=n.traffic.filter(x=>x[0]==='HEAD');
+ assert.deepEqual(q.getAll('starts_at'),['gte.2027-01-30T16:00:00.000Z','lt.2027-01-31T16:00:00.000Z']);
+ assert.equal(n.traffic.filter(x=>x[0]==='HEAD').length,2);
+ assert.equal(n.traffic.filter(x=>x[1]==='wm_members').length,2);
+ n.state.date='2027-02-01';await n.f.wfLoadMyCalendar();
+ assert.deepEqual(n.f.calendarRows().map(r=>r.id),[n.rows[2].id]);
+});
+test('employee calendar rejects rows outside the role/date and count mismatches before rendering, and can retry',async()=>{
+ let bad=true;
+ const n=employeeCalendarFixture({onGet(rows){return bad?[rows[0],{...rows[1],member_id:'foreign'}]:rows;}});
+ await n.f.wfLoadMyCalendar();
+ assert.match(n.ui.innerHTML,/無法核對.*重新查詢我的班表/);
+ assert.doesNotMatch(n.ui.innerHTML,/無班次|班表明細|data-shift-id/);
+ bad=false;await n.f.wfLoadMyCalendar(true);
+ assert.equal(n.f.calendarRows().length,2);
+ const excessive=employeeCalendarFixture({adjustCount:()=>5001});
+ await excessive.f.wfLoadMyCalendar();
+ assert.equal(excessive.f.wfMyCalendarCurrent().status,'error');
+ assert.equal(excessive.traffic.filter(x=>x[1]==='wm_shifts').length,0);
+ const drift=employeeCalendarFixture({adjustCount:(n,t)=>t.filter(x=>x[0]==='HEAD').length===1?n:n+1});
+ await drift.f.wfLoadMyCalendar();
+ assert.equal(drift.f.wfMyCalendarCurrent().status,'error');
+});
+test('old employee calendar response cannot overwrite A→B→A, logout, or a newer calendar repeat',async()=>{
+ let release;
+ const n=employeeCalendarFixture({onGet(rows,check,trace){
+  return trace.filter(t=>t[1]==='wm_shifts').length===1?new Promise(r=>{release=()=>r(rows.slice(0,1));}):rows;
+ }});
+ const old=n.f.wfLoadMyCalendar();
+ for(let i=0;i<10&&!release;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(typeof release,'function');
+ n.state.date='2027-02-01';await n.f.wfLoadMyCalendar();
+ n.state.date='2027-01-31';await n.f.wfLoadMyCalendar();
+ release();await old;assert.equal(n.f.calendarRows().length,2);
+ n.advance();n.state.tab='requests';assert.equal(n.f.wfMyCalendarCurrent(),null);
+});
+test('confirmed empty employee period is allowed to say no shifts, manager and Demo continue their existing paths',async()=>{
+ const n=employeeCalendarFixture({wire:[]});await n.f.wfLoadMyCalendar();
+ assert.match(n.ui.innerHTML,/無班次/);
+ assert.equal(n.traffic.filter(x=>x[0]==='HEAD').length,2);
+ assert.equal(n.traffic.some(x=>x[1]==='wm_shifts'),false);
+ for(const info of [{mode:'demo'},{roleValue:'manager'},{roleValue:'hr'},{roleValue:'owner'}]){
+  const p=employeeCalendarFixture(info);p.f.schedule();
+  assert.equal(p.traffic.length,0);assert.equal(p.f.wfMyCalendarCurrent(),null);
+  assert.match(p.ui.innerHTML,/當日班表明細/);
+ }
+});
