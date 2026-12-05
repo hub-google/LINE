@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab){wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -1166,8 +1166,7 @@ schedule=function(){
   personLabel(a.member_id),taiStamp(a.starts_at),taiStamp(a.ends_at),
   a.available?'可上班':'不可上班',esc(a.note||'—'),
   status(app.mode==='demo'?'approved':(a.status||'pending')),
-  app.mode==='real'&&a.status==='pending'&&person(a.member_id)?.user_id===app.user?.id?
-   '<button class="btn small danger" data-wf-availability="withdraw" data-id="'+esc(a.id)+'">撤回</button>':'—'
+  app.mode==='real'&&a.status==='pending'&&person(a.member_id)?.user_id===app.user?.id?'在待審時段處理':'—'
  ]));
  const templates=(d.templates||[]).map(t=>tr([
   esc(t.name),esc(String(t.starts_local).slice(0,5))+'—'+esc(String(t.ends_local).slice(0,5)),
@@ -4495,6 +4494,102 @@ $('overlay').addEventListener('submit',async event=>{
 /* HR-SCH-03: existing availability table now has real supervisor decisions.
    Approved preferences influence automatic drafts; pending blackout windows
    block risky automatic scheduling until the employee request is reviewed. */
+let wfPendingAvailability=null,wfPendingForm=null,wfPendingWrite=null,wfPendingDates=null;
+function wfPendingScope(){
+ return [wfWorkspaceScope(),app.tab,app.date,role()].join('|');
+}
+function wfPendingRange(){
+ if(wfPendingDates?.key===wfPendingScope())return wfPendingDates;
+ const days=wfStaffingDays(app.date,'week');
+ return {key:wfPendingScope(),from:days[0],through:days.at(-1)};
+}
+function wfPendingQueue(){
+ const q=wfPendingAvailability;
+ return q?.key===wfPendingScope()&&q.data===app.data?q:null;
+}
+function wfPendingAllowed(row,own){
+ const member=person(row.member_id);
+ if(row.tenant_id!==app.tenantId||!member||member.tenant_id!==app.tenantId||member.status!=='active')return false;
+ return own.id===row.member_id&&member.user_id===app.user?.id||
+  role()!=='employee'&&wfCanReview(row.member_id);
+}
+function wfPendingAvailabilityParams(tenant,own,acting){
+ const q=new URLSearchParams({tenant_id:'eq.'+tenant,status:'eq.pending'});
+ if(acting==='employee')q.set('member_id','eq.'+own);
+ return q;
+}
+async function wfLoadPendingAvailability(){
+ if(app.tab!=='schedule'||app.mode!=='real'||!app.user?.id||!app.token||!app.tenantId||!app.data)throw Error('請登入後開啟班表');
+ const tenant=app.tenantId,user=app.user.id,acting=role(),range=wfPendingRange();
+ const state={key:wfPendingScope(),data:app.data,range,rows:null,error:null};
+ wfPendingAvailability=state;wfPendingForm=null;
+ const current=()=>wfPendingQueue()===state;
+ const check=()=>{if(!current())throw Error('待審區間或工作區已變更');};
+ const verify=()=>wfVerifyScopedScheduleRole(tenant,user,acting,check,'可排班時段');
+ render();
+ try{
+  const {begin,end}=wfAttendanceCaseDates(range.from,range.through);
+  const own=await verify(),q=wfPendingAvailabilityParams(tenant,own.id,acting);
+  q.set('starts_at','lt.'+end);q.set('ends_at','gt.'+begin);
+  q.set('member.status','eq.active');q.set('member.tenant_id','eq.'+tenant);
+  const columns='id,tenant_id,member_id,starts_at,ends_at,available,note,status,member:wm_members!inner(id,tenant_id,status)';
+  const countUrl='/rest/v1/wm_availability?select=id,member:wm_members!inner(id)&'+q;
+  const count=await call(countUrl,'HEAD',null,app.token);check();
+  if(!Number.isSafeInteger(count)||count<0||count>2000)throw Error('無法確認完整待審時段，請縮小日期區間');
+  const rows=await wfHistoryPages('wm_availability',columns,q.toString(),count,
+   async(table,params)=>{check();const result=await query(table,params);check();return result;});
+  const finalCount=await call(countUrl,'HEAD',null,app.token);check();
+  if(finalCount!==count||rows.some(r=>{
+   const start=Date.parse(r.starts_at),endAt=Date.parse(r.ends_at);
+   return !/^[a-f0-9-]{36}$/i.test(r.id||'')||r.status!=='pending'||!wfPendingAllowed(r,own)||
+    !r.member||r.member.id!==r.member_id||r.member.tenant_id!==tenant||r.member.status!=='active'||
+    !Number.isFinite(start)||!Number.isFinite(endAt)||endAt<=start||start>=Date.parse(end)||endAt<=Date.parse(begin);
+  }))throw Error('待審時段資料或查閱範圍已變更，請重新查詢');
+  if((await verify()).id!==own.id)throw Error('查閱身分已變更，請重新查詢');
+  state.rows=rows.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||a.id.localeCompare(b.id));
+ }catch(error){if(current())state.error=error.message;}
+ if(current())render();
+}
+function wfPendingItem(id){
+ return wfPendingQueue()?.rows?.find(x=>x.id===id)||null;
+}
+async function wfSavePendingAvailability(item,decision,note,queue){
+ const key=wfPendingScope(),tenant=app.tenantId,user=app.user?.id,acting=role();
+ if(wfPendingWrite?.key===key)return;
+ const job={key};wfPendingWrite=job;
+ const current=()=>wfPendingWrite===job&&key===wfPendingScope();
+ const check=()=>{
+  if(!current()||wfPendingQueue()!==queue||wfPendingItem(item.id)!==item)
+   throw Error('待審時段或登入範圍已變更，請重新查詢');
+ };
+ try{
+  check();
+  const own=await wfVerifyScopedScheduleRole(tenant,user,acting,check,'待審時段');
+  const want=decision==='withdrawn'?'withdrawn':decision==='approved'?'approved':'rejected';
+  if(want!==decision||!wfPendingAllowed(item,own)||
+    (want==='withdrawn'?item.member_id!==own.id:!wfCanReview(item.member_id)))
+   throw Error('沒有執行此待審操作的權限');
+  const q=wfPendingAvailabilityParams(tenant,own.id,acting);
+  q.set('select','id,tenant_id,member_id,starts_at,ends_at,available,status');
+  q.set('id','eq.'+item.id);q.set('member_id','eq.'+item.member_id);q.set('limit','2');
+  const rows=await query('wm_availability',q.toString());check();
+  const r=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+  if(!r||r.tenant_id!==tenant||r.member_id!==item.member_id||r.id!==item.id||r.status!=='pending'||
+    Date.parse(r.starts_at)!==Date.parse(item.starts_at)||Date.parse(r.ends_at)!==Date.parse(item.ends_at)||
+    r.available!==item.available)throw Error('此時段已處理或有變動，請重新查詢');
+  const isWithdraw=want==='withdrawn';
+  const result=await call('/rest/v1/rpc/'+(isWithdraw?'wm_withdraw_availability':'wm_review_availability'),'POST',
+   isWithdraw?{p_availability:item.id}:{p_availability:item.id,p_approved:want==='approved',p_note:note},app.token);
+  check();
+  if(result?.id!==item.id||result?.status!==want)throw Error('無法確認待審時段處理結果，請重新查詢');
+  if(!isWithdraw)closeModal();
+  await reload(true);
+  if(!current())return;
+  await wfLoadPendingAvailability();
+  if(current())banner(isWithdraw?'已撤回時段申請':want==='approved'?'已核准可排班時段':'已駁回可排班時段');
+ }catch(error){if(current())throw error;}
+ finally{if(wfPendingWrite===job)wfPendingWrite=null;}
+}
 const wfPriorAvailabilitySchedule=schedule;
 schedule=function(){
  wfPriorAvailabilitySchedule();
@@ -4505,19 +4600,29 @@ schedule=function(){
   '<p>員工需在可排班時段開始前至少 <strong>'+cutoff+' 小時</strong>送出（0 代表可在開始前提交）。</p>'+
   '<p class="muted">主管必須核准後才視為正式偏好；尚未審核的不可上班區間也會暫時阻止自動排班。</p>',
   isAdmin?'<button type="button" class="btn small" data-wf-availability="cutoff">設定截止時間</button>':'');
- const pending=(app.data?.availability||[]).filter(x=>x.status==='pending'&&wfCanReview(x.member_id));
- const rows=pending.map(a=>tr([
-  personLabel(a.member_id),taiStamp(a.starts_at),taiStamp(a.ends_at),
-  a.available?'可上班':'不可上班',esc(a.note||'—'),
-  '<button type="button" class="btn small primary" data-wf-availability="review" data-id="'+esc(a.id)+'" data-ok="true">核准</button> '+
-  '<button type="button" class="btn small danger" data-wf-availability="review" data-id="'+esc(a.id)+'" data-ok="false">駁回</button>'
- ]));
- $('appContent').insertAdjacentHTML('beforeend',
-  policy+(manager()?panel('待審核的可排班時段',table(['員工','開始','結束','偏好','原因','審核'],rows)):''));
+ const range=wfPendingRange(),queue=wfPendingQueue(),pending=queue?.rows||[];
+ const rows=pending.map(a=>{
+  const self=person(a.member_id)?.user_id===app.user?.id;
+  return tr([personLabel(a.member_id),taiStamp(a.starts_at),taiStamp(a.ends_at),
+   a.available?'可上班':'不可上班',esc(a.note||'—'),
+   self?'<button type="button" class="btn small danger" data-wf-availability="withdraw" data-id="'+esc(a.id)+'">撤回</button>':
+   '<button type="button" class="btn small primary" data-wf-availability="review" data-id="'+esc(a.id)+'" data-ok="true">核准</button> '+
+   '<button type="button" class="btn small danger" data-wf-availability="review" data-id="'+esc(a.id)+'" data-ok="false">駁回</button>']);
+ });
+ const controls='<div class="toolbar"><div class="field"><label for="pendingAvailabilityFrom">起日（台灣）</label>'+
+  '<input type="date" id="pendingAvailabilityFrom" value="'+esc(range.from)+'"></div>'+
+  '<div class="field"><label for="pendingAvailabilityThrough">迄日（台灣）</label>'+
+  '<input type="date" id="pendingAvailabilityThrough" value="'+esc(range.through)+'"></div>'+
+  '<button type="button" class="btn" data-wf-availability="lookup">查詢待審時段</button></div>'+
+  '<p class="muted">僅列可存取且尚未處理的時段，跨夜與指定日期重疊也會列入。查詢不會送出審核或撤回。</p>';
+ const content=queue?.rows?table(['員工','開始','結束','偏好','原因','操作'],rows):
+  '<p role="status" class="notice">'+esc(queue?.error||(!queue?'請選日期後查詢待審時段':'查詢待審時段中…'))+'</p>';
+ $('appContent').insertAdjacentHTML('beforeend',policy+panel('待審核的可排班時段',controls+content));
 };
 function wfAvailabilityReviewModal(id,approved){
- const item=(app.data?.availability||[]).find(x=>x.id===id&&x.status==='pending');
+ const item=wfPendingItem(id);
  if(!item||!wfCanReview(item.member_id))throw Error('沒有審核此員工的權限');
+ const decision=approved?'approved':'rejected';
  openModal(approved?'核准可排班時段':'駁回可排班時段',
   modalForm('wf_availability_review',[
    {name:'p_availability',label:'申請內容',wide:true,html:'<input name="p_availability" type="hidden" value="'+esc(id)+'"><p>'+
@@ -4525,6 +4630,7 @@ function wfAvailabilityReviewModal(id,approved){
    {name:'p_approved',label:'決定',html:'<input name="p_approved" type="hidden" value="'+String(approved)+'"><p>'+(approved?'核准':'駁回')+'</p>'},
    {name:'p_note',label:'審核備註',wide:true,html:'<textarea name="p_note" maxlength="500" rows="3"></textarea>'}
   ],approved?'確認核准':'確認駁回'));
+ wfPendingForm={node:$('overlay').querySelector('[data-form="wf_availability_review"]'),queue:wfPendingQueue(),item,decision};
 }
 function wfAvailabilityCutoffModal(){
  if(!['owner','hr'].includes(role())||app.mode!=='real')throw Error('只有企業負責人或人資可設定');
@@ -4535,18 +4641,26 @@ function wfAvailabilityCutoffModal(){
   ],'儲存企業規則')+
   '<p class="muted">只影響之後提交的時段；已送出的申請仍保留原審核紀錄。</p>');
 }
+$('appContent').addEventListener('change',event=>{
+ const field={pendingAvailabilityFrom:'from',pendingAvailabilityThrough:'through'}[event.target.id];
+ if(!field)return;
+ wfPendingDates={...wfPendingRange(),[field]:event.target.value};wfPendingAvailability=null;wfPendingForm=null;
+ render();
+});
 document.addEventListener('click',async event=>{
  const btn=event.target.closest('[data-wf-availability]');
  if(!btn||!btn.closest('#appContent')||btn.disabled)return;
  event.preventDefault();
  try{
-  if(btn.dataset.wfAvailability==='review')wfAvailabilityReviewModal(btn.dataset.id,btn.dataset.ok==='true');
+  if(btn.dataset.wfAvailability==='lookup')await wfLoadPendingAvailability();
+  else if(btn.dataset.wfAvailability==='review')wfAvailabilityReviewModal(btn.dataset.id,btn.dataset.ok==='true');
   else if(btn.dataset.wfAvailability==='cutoff')wfAvailabilityCutoffModal();
   else if(btn.dataset.wfAvailability==='withdraw'){
+   const item=wfPendingItem(btn.dataset.id),queue=wfPendingQueue();
+   if(!item||person(item.member_id)?.user_id!==app.user?.id)throw Error('只能撤回本人待審的時段');
    if(!confirm('確定撤回這筆尚未審核的可排班時段？'))return;
    btn.disabled=true;
-   await call('/rest/v1/rpc/wm_withdraw_availability','POST',{p_availability:btn.dataset.id},app.token);
-   await reload(true);banner('已撤回時段申請');
+   await wfSavePendingAvailability(item,'withdrawn','',queue);
   }
  }catch(err){banner(err.message,true);btn.disabled=false;}
 });
@@ -4559,8 +4673,12 @@ $('overlay').addEventListener('submit',async event=>{
   if(app.mode!=='real'||!app.token)throw Error('請登入正式企業帳號');
   const f=Object.fromEntries(new FormData(form).entries());
   if(form.dataset.form==='wf_availability_review'){
-   await call('/rest/v1/rpc/wm_review_availability','POST',
-    {p_availability:f.p_availability,p_approved:f.p_approved==='true',p_note:f.p_note},app.token);
+   const pending=wfPendingForm;
+   if(pending?.node!==form||pending.item.id!==f.p_availability||
+     (f.p_approved!=='true'&&f.p_approved!=='false')||pending.decision!==(f.p_approved==='true'?'approved':'rejected'))
+    throw Error('待審時段表單已變更，請重新開啟');
+   await wfSavePendingAvailability(pending.item,pending.decision,f.p_note,pending.queue);
+   return;
   }else{
    await call('/rest/v1/rpc/wm_set_availability_policy','POST',
     {p_tenant:app.tenantId,p_cutoff_hours:Number(f.p_cutoff_hours)},app.token);
