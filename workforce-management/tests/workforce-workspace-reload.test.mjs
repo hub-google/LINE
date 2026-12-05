@@ -313,3 +313,98 @@ test('pending review never sends after A/B/A and employee cannot review',async()
  await assert.rejects(own.env.wfSavePendingAvailability(queue.rows[0],'approved','fixture',queue),/沒有執行/);
  assert.equal(own.requests.some(r=>r[0]==='POST'),false);
 });
+
+function leaveBalanceFixture({role='employee',reply}={}){
+ const id=n=>'07ee0000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const tenant=id(1),self=id(2),user=id(3),peer=id(4),otherTenant=id(5);
+ const me={id:self,tenant_id:tenant,user_id:user,display_name:'虛構自己',role,status:'active'};
+ const coworker={...me,id:peer,user_id:id(6),display_name:'虛構同事',role:'employee'};
+ const other={...me,id:id(7),tenant_id:otherTenant,display_name:'其他企業'};
+ const policy={id:id(8),leave_kind:'annual',effective_from:'2024-02-21'};
+ const old={policy_id:policy.id,kind:'annual',label:'舊版週年制',year:2024,starts_on:'2024-02-29',ends_before:'2025-02-28',yearly_basis:'anniversary',
+  granted_hours:40.25,carryover_hours:2.25,approved_hours:29,pending_hours:1.5,remaining_hours:12};
+ const latest={...old,policy_id:id(9),label:'新版曆年制',year:2026,starts_on:'2026-01-01',ends_before:'2027-01-01',yearly_basis:'calendar',remaining_hours:55};
+ const app={mode:'real',tab:'requests',token:'synthetic',tenantId:tenant,user:{id:user},generation:0,
+  data:{members:[me,coworker,other],leavePolicies:[policy],leaveBalanceOn:'2026-12-05',leaveBalances:{[self]:[latest]}}};
+ const dom={balanceMember:{value:self},wfBalanceDate:{value:'2026-12-05'},wfBalanceOutput:{innerHTML:''},appContent:{addEventListener(){}}};
+ const reads=[];
+ const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+ const ctx=vm.createContext({app,role:()=>me.role,today:()=>'2026-12-05',$:id=>dom[id],esc,
+  options:(rows,label,value)=>rows.map(r=>'<option '+(r.id===value?'selected ':'')+'value="'+r.id+'">'+label(r)+'</option>').join(''),
+  dayAdd:(day,n)=>{const x=new Date(day+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);},
+  wfWorkspaceScope:()=>[app.mode,app.tenantId,app.user.id,app.generation].join('|'),
+  call:async(path,method,args,token)=>{
+   assert.equal(path,'/rest/v1/rpc/wm_leave_balances');assert.equal(method,'POST');assert.equal(token,'synthetic');
+   reads.push(args);return reply?reply(args,reads.length):args.p_on==='2026-12-05'?[latest]:[old];
+  }
+ });
+ vm.runInContext(between('function wfValidWeeklyDate(','function wfWeeklyKey(')+
+  between('let wfLeaveBalanceView=null;','const previousStageApprovals=approvals;'),ctx);
+ const edit=(on,member=self)=>{dom.wfBalanceDate.value=on;dom.balanceMember.value=member;ctx.wfEditLeaveBalance();};
+ const lookup=()=>ctx.refreshLeaveMemberBalance(dom.balanceMember.value,dom.wfBalanceDate.value);
+ return {id,self,peer,otherTenant,tenant,latest,old,app,ctx,dom,reads,edit,lookup};
+}
+test('leave balance selects the effective server period without mixing anniversary, current, or accrued totals',async()=>{
+ const f=leaveBalanceFixture();
+ const initial=f.ctx.wfLeaveBalancePanel(f.self);
+ assert.match(initial,/新版曆年制/);
+ assert.match(initial,/2026-01-01 ～ 2026-12-31/);
+ assert.doesNotMatch(initial,/虛構同事|其他企業/);
+ f.edit('2025-02-27');
+ assert.doesNotMatch(f.dom.wfBalanceOutput.innerHTML,/新版曆年制|55 小時/);
+ await f.lookup();
+ assert.deepEqual(f.reads.map(r=>[r.p_tenant,r.p_member,r.p_on]),[[f.tenant,f.self,'2025-02-27']]);
+ const out=f.dom.wfBalanceOutput.innerHTML;
+ assert.match(out,/舊版週年制/);assert.match(out,/適用假別版本自 2024-02-21 生效/);
+ assert.match(out,/2024-02-29 ～ 2025-02-27/);
+ assert.match(out,/可用 12 小時/);assert.match(out,/核定 40\.25 小時、結轉 2\.25 小時、已核准 29 小時、待審保留 1\.5 小時/);
+ assert.match(out,/不是當時保存的快照/);
+ assert.equal(f.app.data.leaveBalances[f.self][0],f.latest,"read cannot mutate today's app ledger snapshot");
+});
+test('leave balance rejects invalid dates and out-of-scope employees before any RPC',async()=>{
+ const f=leaveBalanceFixture();
+ f.edit('2026-02-30');await assert.rejects(f.lookup(),/有效的額度查詢日期/);
+ f.edit('2026-12-05',f.peer);await assert.rejects(f.lookup(),/查詢範圍/);
+ assert.deepEqual(f.reads,[]);
+ const manager=leaveBalanceFixture({role:'manager'});
+ assert.match(manager.ctx.wfLeaveBalancePanel(manager.self),/虛構同事/);
+ assert.doesNotMatch(manager.ctx.wfLeaveBalancePanel(manager.self),/其他企業/);
+ manager.edit('2026-12-05',manager.peer);await manager.lookup();
+ assert.equal(manager.reads[0].p_member,manager.peer);
+});
+test('leave balance refuses malformed periods and reports zero effective policies distinctly',async()=>{
+ let response=[];const f=leaveBalanceFixture({reply:()=>response});
+ f.edit('2025-02-27');
+ response=[{...f.old,ends_before:'2025-02-27'}];
+ await f.lookup();assert.match(f.dom.wfBalanceOutput.innerHTML,/期間或時數無法確認/);
+ response=[{...f.old,pending_hours:null}];
+ await f.lookup();assert.match(f.dom.wfBalanceOutput.innerHTML,/期間或時數無法確認/);
+ response=[f.old,{...f.old,policy_id:f.id(99)}];
+ await f.lookup();assert.match(f.dom.wfBalanceOutput.innerHTML,/期間或時數無法確認/);
+ response=[];await f.lookup();
+ assert.match(f.dom.wfBalanceOutput.innerHTML,/沒有可顯示的生效假別/);
+ assert.doesNotMatch(f.dom.wfBalanceOutput.innerHTML,/核定 0 小時/);
+});
+test('leave balance ignores an older date response after A to B to A, and a stale workspace response',async()=>{
+ const old=deferred(),fresh=deferred(),foreign=deferred(),f=leaveBalanceFixture({reply:(_req,n)=>[old,fresh,foreign][n-1].promise});
+ f.edit('2025-02-27');const a=f.lookup();
+ f.edit('2026-12-05');f.edit('2025-02-27');const b=f.lookup();
+ old.resolve([f.old]);await a;
+ assert.match(f.dom.wfBalanceOutput.innerHTML,/正在查詢/);
+ fresh.resolve([{...f.old,remaining_hours:7}]);await b;
+ assert.match(f.dom.wfBalanceOutput.innerHTML,/可用 7 小時/);
+ f.edit('2026-12-05');const c=f.lookup();
+ f.app.generation+=2;f.app.data={...f.app.data,leaveBalances:{}};
+ f.ctx.wfRenderLeaveBalanceOutput();
+ foreign.resolve([f.latest]);await c;
+ assert.doesNotMatch(f.dom.wfBalanceOutput.innerHTML,/55 小時|新版曆年制/);
+});
+test('leave balance coalesces duplicate clicks and does not mislabel last midnights data as today',async()=>{
+ const pending=deferred(),f=leaveBalanceFixture({reply:()=>pending.promise});
+ f.app.data.leaveBalanceOn='2026-12-04';
+ assert.doesNotMatch(f.ctx.wfLeaveBalancePanel(f.self),/55 小時/);
+ f.edit('2026-12-05');const first=f.lookup();await f.lookup();
+ assert.equal(f.reads.length,1);
+ pending.resolve([f.latest]);await first;
+ assert.match(f.dom.wfBalanceOutput.innerHTML,/55 小時/);
+});
