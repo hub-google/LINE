@@ -171,10 +171,11 @@ async function reload(silent=false){
       leaveBalances:{},requestStages:[],server_at:new Date().toISOString()};
     const selected=wfSelectMember(members,app.focusMember,mode,tenant,userId);
     if(selected){
+      const balanceOn=today();
       const [balances,steps]=await Promise.all([
-       call('/rest/v1/rpc/wm_leave_balances','POST',{p_tenant:tenant,p_member:selected,p_on:today()},app.token),
+       call('/rest/v1/rpc/wm_leave_balances','POST',{p_tenant:tenant,p_member:selected,p_on:balanceOn},app.token),
        call('/rest/v1/rpc/wm_request_step_status','POST',{p_tenant:tenant},app.token)]);
-      data.leaveBalances[selected]=balances;
+      data.leaveBalanceOn=balanceOn;data.leaveBalances[selected]=balances;
       data.requestStages=steps;
     }
    }
@@ -218,7 +219,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab){wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -645,7 +646,7 @@ function requests(){
    '、待審占用 '+Number(b.pending_hours).toFixed(1)+' 小時</p>').join(''):
    '<p class="muted">尚未為這位員工設定生效中的假別政策。</p>';;
  const requestTable=demoMode||info?.status==='ready'?table(['員工','項目','開始','結束','結果','說明',demoMode?'歷程':'歷程／操作'],rows):'';
- $('appContent').innerHTML=panel('申請紀錄',filterBar+requestTable+(demoMode?'':wfHistoryFooter(info)))+'<div class="split">'+panel('假期額度','<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances)+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。</p>')+'</div>';
+ $('appContent').innerHTML=panel('申請紀錄',filterBar+requestTable+(demoMode?'':wfHistoryFooter(info)))+'<div class="split">'+panel('假期額度',demoMode?'<div class="field"><label>查詢員工</label><select id="balanceMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>'+balances:wfLeaveBalancePanel(sel))+panel('申請注意事項','<div class="notice">核准後會記錄審核時間與結果。原始出勤紀錄不會因申請或補卡被覆寫。</div><p class="muted">'+(demoMode?'目前的額度是示範資料，不代表法定特休、病假給付的自動法令計算。':'假期額度依企業假別政策與目前紀錄計算，不是法定給付或薪資工時認定。')+'</p>')+'</div>';
  if(!demoMode)void wfQueueRequestHistory();
 }
 function approvals(){
@@ -2297,17 +2298,104 @@ function showLeaveGrantForm(){
   {name:'hours',label:'核定時數',html:input('hours','number','8','min="0" max="4000" step="0.5"')}
  ],'儲存員工額度');
 }
-async function refreshLeaveMemberBalance(id){
- if(app.mode==='demo')return;
- if(!id||!app.token||!app.tenantId)return;
- try{
-  const balances=await call('/rest/v1/rpc/wm_leave_balances','POST',
-   {p_tenant:app.tenantId,p_member:id,p_on:today()},app.token);
-  if(app.data){app.data.leaveBalances[id]=balances;render();}
- }catch(error){banner(error.message,true);}
+/* HR-LVE-04: query the authoritative leave ledger for a selected policy day.
+ * This is a recalculation from current records, not a stored past-day snapshot. */
+let wfLeaveBalanceView=null;
+function wfLeaveBalanceScope(){
+ return [wfWorkspaceScope(),app.tab,role()].join('|');
 }
-$('appContent').addEventListener('change',e=>{
- if(e.target.id==='balanceMember')void refreshLeaveMemberBalance(e.target.value);
+function wfLeaveBalanceMembers(){
+ const own=role()==='employee';
+ return (app.data?.members||[]).filter(m=>m.tenant_id===app.tenantId&&
+  (!own||(m.user_id===app.user?.id&&m.status==='active')));
+}
+function wfLeaveBalanceForm(selected){
+ const members=wfLeaveBalanceMembers(),scope=wfLeaveBalanceScope();
+ const previous=wfLeaveBalanceView?.scope===scope?wfLeaveBalanceView:null;
+ const member=members.some(m=>m.id===previous?.member)?previous.member:
+  members.some(m=>m.id===selected)?selected:members[0]?.id||'';
+ return {members,member,on:previous?.on??today(),previous};
+}
+function wfValidateLeaveBalances(rows,on){
+ const hours=['granted_hours','carryover_hours','approved_hours','pending_hours','remaining_hours'];
+ const id=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/i.test(x);
+ const day=x=>typeof x==='string'&&wfValidWeeklyDate(x);
+ if(!Array.isArray(rows)||rows.some(r=>!id(r?.policy_id)||typeof r.kind!=='string'||!r.kind||
+  typeof r.label!=='string'||!r.label||!['calendar','anniversary'].includes(r.yearly_basis)||
+  !day(r.starts_on)||!day(r.ends_before)||r.starts_on>on||r.ends_before<=on||
+  r.year!==Number(r.starts_on.slice(0,4))||hours.some(k=>typeof r[k]!=='number'||!Number.isFinite(r[k])||r[k]<0))||
+  new Set(rows.map(r=>r.kind)).size!==rows.length)
+  throw Error('伺服器回傳的假額期間或時數無法確認，請重新查詢');
+ return rows;
+}
+function wfLeaveBalanceContent(form){
+ const {member,on,previous}=form,data=app.data;
+ if(!member)return '<p class="muted">目前沒有可查詢的員工。</p>';
+ const valid=previous?.data===data&&previous.member===member&&previous.on===on;
+ if(valid&&previous.status==='loading')return '<p class="muted">正在查詢假別生效版本與額度…</p>';
+ if(valid&&previous.status==='error')return '<p class="muted">'+esc(previous.error)+'</p>';
+ let rows=valid&&previous.status==='ready'?previous.rows:null;
+ if(!previous&&data?.leaveBalanceOn===on&&Array.isArray(data.leaveBalances?.[member])){
+  try{rows=wfValidateLeaveBalances(data.leaveBalances[member],on);}
+  catch(error){return '<p class="muted">'+esc(error.message)+'</p>';}
+ }
+ if(!rows)return '<p class="muted">請依所選員工與日期查詢，未顯示上一次的額度。</p>';
+ const note='<p class="muted">依 '+esc(on)+' 適用的假別版本與目前紀錄計算；不是當時保存的快照，也不代表法定或核薪結果。</p>';
+ if(!rows.length)return note+'<p class="muted">這個日期沒有可顯示的生效假別。</p>';
+ const time=n=>new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(n)+' 小時';
+ return note+rows.map(r=>{
+  const policy=(data?.leavePolicies||[]).find(p=>p.id===r.policy_id&&p.leave_kind===r.kind&&
+   wfValidWeeklyDate(p.effective_from)&&p.effective_from<=on);
+  return '<div class="bar-row"><span>'+esc(r.label)+' · '+esc(r.yearly_basis==='anniversary'?'週年制':'曆年制')+
+   '</span><strong>可用 '+esc(time(r.remaining_hours))+'</strong></div>'+
+   '<p>'+esc(r.starts_on+' ～ '+dayAdd(r.ends_before,-1))+'</p>'+
+   (policy?'<p class="muted">適用假別版本自 '+esc(policy.effective_from)+' 生效</p>':'')+
+   '<p class="muted">核定 '+esc(time(r.granted_hours))+'、結轉 '+esc(time(r.carryover_hours))+
+   '、已核准 '+esc(time(r.approved_hours))+'、待審保留 '+esc(time(r.pending_hours))+'</p>';
+ }).join('');
+}
+function wfLeaveBalancePanel(selected){
+ const f=wfLeaveBalanceForm(selected);
+ return '<div class="toolbar"><div class="field"><label for="balanceMember">查詢員工</label>'+
+  '<select id="balanceMember">'+options(f.members,m=>m.display_name,f.member)+'</select></div>'+
+  '<div class="field"><label for="wfBalanceDate">依日期查詢假額期間（台灣）</label>'+
+  '<input id="wfBalanceDate" type="date" value="'+esc(f.on)+'"></div>'+
+  '<button type="button" class="btn" data-extra="lookupLeaveBalance" '+(f.member?'':'disabled')+'>查詢額度期間</button></div>'+
+  '<div id="wfBalanceOutput" aria-live="polite">'+wfLeaveBalanceContent(f)+'</div>';
+}
+function wfRenderLeaveBalanceOutput(){
+ const output=$('wfBalanceOutput');
+ if(output)output.innerHTML=wfLeaveBalanceContent(wfLeaveBalanceForm($('balanceMember')?.value));
+}
+function wfEditLeaveBalance(){
+ if(app.mode!=='real'||app.tab!=='requests'||!$('wfBalanceOutput'))return;
+ wfLeaveBalanceView={scope:wfLeaveBalanceScope(),data:app.data,member:$('balanceMember')?.value,
+  on:$('wfBalanceDate')?.value,status:'edited'};
+ wfRenderLeaveBalanceOutput();
+}
+async function refreshLeaveMemberBalance(id,on){
+ if(app.mode!=='real'||app.tab!=='requests'||!app.token||!app.tenantId||
+    !wfLeaveBalanceMembers().some(m=>m.id===id))throw Error('無法確認這位員工的查詢範圍');
+ if(!wfValidWeeklyDate(on))throw Error('請選擇有效的額度查詢日期');
+ const scope=wfLeaveBalanceScope(),data=app.data,tenant=app.tenantId;
+ if(wfLeaveBalanceView?.scope===scope&&wfLeaveBalanceView.data===data&&wfLeaveBalanceView.member===id&&
+    wfLeaveBalanceView.on===on&&wfLeaveBalanceView.status==='loading')return;
+ const work={scope,data,member:id,on,status:'loading'};
+ wfLeaveBalanceView=work;wfRenderLeaveBalanceOutput();
+ const current=()=>wfLeaveBalanceView===work&&scope===wfLeaveBalanceScope()&&data===app.data;
+ try{
+  const rows=await call('/rest/v1/rpc/wm_leave_balances','POST',
+   {p_tenant:tenant,p_member:id,p_on:on},app.token);
+  if(!current())return;
+  work.rows=wfValidateLeaveBalances(rows,on);work.status='ready';
+ }catch(error){
+  if(!current())return;
+  work.error=error.message||'無法查詢假額期間，請重試';work.status='error';
+ }
+ if(current())wfRenderLeaveBalanceOutput();
+}
+for(const event of ['input','change'])$('appContent').addEventListener(event,e=>{
+ if(['balanceMember','wfBalanceDate'].includes(e.target?.id))wfEditLeaveBalance();
 });
 const previousStageApprovals=approvals;
 approvals=function(){
@@ -2328,7 +2416,9 @@ document.addEventListener('click',e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;
  const b=e.target.closest('[data-extra]');if(!b)return;
  try{
-  if(b.dataset.extra==='newLeavePolicy')showLeavePolicyForm();
+  if(b.dataset.extra==='lookupLeaveBalance')void refreshLeaveMemberBalance($('balanceMember')?.value,$('wfBalanceDate')?.value)
+   .catch(error=>banner(error.message,true));
+  else if(b.dataset.extra==='newLeavePolicy')showLeavePolicyForm();
   else if(b.dataset.extra==='newLeaveGrant')showLeaveGrantForm();
  }catch(err){banner(err.message,true);}
 });
