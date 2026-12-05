@@ -143,7 +143,7 @@ async function reload(silent=false){
    if(!tenants.some(t=>t.id===tenant))tenant=tenants[0]?.id||'';
    if(tenant){
     const p='tenant_id=eq.'+encodeURIComponent(tenant);
-    const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,corrections,leavePolicies,attendanceCases,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
+    const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,corrections,leavePolicies,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
      query('wm_branches','select=*&'+p+'&order=name'),query('wm_members','select=id,tenant_id,branch_id,user_id,display_name,employee_code,role,employment_type,status,created_at,department_id,reports_to,job_title,hired_on,left_on,skills&'+p+'&order=employee_code'),
      query('wm_shifts','select=*&'+p+'&order=starts_at.desc&limit=600'),query('wm_punches','select=*&'+p+'&order=punched_at.desc&limit=600'),
      query('wm_requests','select=*&'+p+'&order=created_at.desc&limit=300'),query('wm_leave_entitlements','select=*&'+p),
@@ -151,7 +151,6 @@ async function reload(silent=false){
      query('wm_departments','select=*&'+p),query('wm_shift_templates','select=*&'+p),query('wm_staffing_requirements','select=*&'+p),
      query('wm_notifications','select=*&'+p+'&order=created_at.desc&limit=200'),
      query('wm_attendance_adjustments','select=*&'+p+'&limit=300'),query('wm_leave_policies','select=*&'+p+'&order=effective_from.desc'),
-     query('wm_attendance_anomalies','select=*&'+p+'&order=created_at.desc&limit=300'),
      query('wm_attendance_rules','select=*&'+p+'&limit=1'),query('wm_request_documents','select=*&'+p+'&order=created_at.desc&limit=300'),
      query('wm_schedule_rules','select=*&'+p+'&order=effective_from.desc&limit=10'),
      query('wm_member_branches','select=*&'+p+'&order=active_from.desc'),
@@ -168,7 +167,7 @@ async function reload(silent=false){
     }
     data={tenant:tenants.find(t=>t.id===tenant),branches,members,shifts,punches,requests,
       entitlements,availability,departments,templates,requirements,notifications,
-      corrections,leavePolicies,attendanceCases,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.effective_from<=today())||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
+      corrections,leavePolicies,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.effective_from<=today())||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
       leaveBalances:{},requestStages:[],server_at:new Date().toISOString()};
     const selected=wfSelectMember(members,app.focusMember,mode,tenant,userId);
     if(selected){
@@ -219,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies'))wfMissingCorrectionPending=null;if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -1361,6 +1360,10 @@ action=async function(name,data){
   if(p.kind!=='closed'||p.closure.id!==data.closure_id||!Array.isArray(p.adjustments)||
     wfPeriodFormScope!==[wfWorkspaceScope(),app.monthSelected,p.closure.id].join('|'))throw Error('月結或企業已變更，請重新開啟更正表單');
  }
+ if(name==='attendance_resolve'&&app.mode==='real'&&(!wfAttendanceCaseForm||!manager()||
+   wfAttendanceCaseForm.result!==wfAttendanceResult()||wfAttendanceCaseForm.id!==data.id||
+   !wfAttendanceCaseItems().some(x=>x.id===data.id&&x.status==='open')))
+  throw Error('案件或查詢範圍已變更，請重新開啟結案表單');
  const monthScope=name==='month_report'?wfWorkspaceScope():null;
  const staleMonth=()=>monthScope&&monthScope!==wfWorkspaceScope();
  const resumeWorkspace=()=>{app.busy=false;app.reloadQueued=false;return reload(true);};
@@ -1410,8 +1413,17 @@ action=async function(name,data){
     p_kind:data.leave_kind,p_hours:Number(data.hours)});
    else if(name==='attendance_scan')result=await rpc('wm_scan_attendance',{
     p_tenant:tenant_id,p_from:data.from,p_to:data.through});
-   else if(name==='attendance_resolve')result=await rpc('wm_resolve_attendance_anomaly',{
-    p_id:data.id,p_note:data.note});
+   else if(name==='attendance_resolve'){
+    const form=wfAttendanceCaseForm,user=app.user?.id,acting=role();
+    const check=()=>{if(wfAttendanceCaseForm!==form||wfAttendanceResult()!==form.result||!manager())
+     throw Error('案件或查詢範圍已變更，請重新開啟結案表單');};
+    await wfVerifyScopedScheduleRole(tenant_id,user,acting,check,'異常結案');
+    const q=new URLSearchParams({select:'id,tenant_id,status',tenant_id:'eq.'+tenant_id,id:'eq.'+data.id,status:'eq.open',limit:'2'});
+    const visible=await query('wm_attendance_anomalies',q.toString());check();
+    if(!Array.isArray(visible)||visible.length!==1||visible[0].id!==data.id||
+       visible[0].tenant_id!==tenant_id||visible[0].status!=='open')throw Error('無法確認此案件仍可結案');
+    result=await rpc('wm_resolve_attendance_anomaly',{p_id:data.id,p_note:data.note});
+   }
    else if(name==='qr_setting')result=await rpc('wm_save_qr_setting',{
     p_tenant:tenant_id,p_branch:data.branch_id,
     p_enabled:data.enabled==='true',p_gps_replace:data.allow_gps_replacement==='true'});
@@ -1445,6 +1457,7 @@ action=async function(name,data){
    return result;
   }
   app.busy=false;closeModal();
+  if(name==='attendance_resolve'){wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}
   if(name!=='notify_read')app.autoSuggestions=null;
   if(name==='month_close')app.monthPreview=null;
   await reload(true);if(name!=='employee_import')banner('已儲存到資料庫');
@@ -2122,10 +2135,58 @@ app.anomalyThrough=today();
 const anomalyTitles={missing_in:'缺上班卡',missing_out:'缺下班卡',late:'遲到',early:'早退'};
 const wfMissingPunchTypes={missing_in:'漏上班卡',missing_out:'漏下班卡'};
 let wfMissingCorrectionPending=null;
+let wfAttendanceCaseSearch=null,wfAttendanceCaseForm=null;
+function wfAttendanceCaseDates(from,through){
+ const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&dayAdd(d,0)===d;
+ if(!valid(from)||!valid(through)||through<from||through>dayAdd(from,30))
+  throw Error('請選擇正確的起訖，單次最多 31 天');
+ return {begin:new Date(from+'T00:00:00+08:00').toISOString(),end:new Date(dayAdd(through,1)+'T00:00:00+08:00').toISOString()};
+}
+function wfAttendanceCaseKey(){
+ return [wfWorkspaceScope(),app.tab,role(),app.anomalyFrom,app.anomalyThrough].join('|');
+}
+function wfAttendanceResult(){
+ const result=wfAttendanceCaseSearch;
+ return result?.key===wfAttendanceCaseKey()&&result.data===app.data?result:null;
+}
+function wfAttendanceCaseItems(){
+ return app.mode==='demo'?(app.data?.attendanceCases||[]):(wfAttendanceResult()?.rows||[]);
+}
+async function wfLoadAttendanceCases(){
+ const result={key:wfAttendanceCaseKey(),data:app.data,rows:null,error:null};
+ if(app.mode!=='real'||app.tab!=='anomalies'||!app.user?.id||!app.token||!app.tenantId||!app.data)return;
+ wfAttendanceCaseSearch=result;
+ const tenant=app.tenantId,user=app.user.id,acting=role();
+ const current=()=>wfAttendanceResult()===result;
+ const check=()=>{if(!current())throw Error('異常查詢範圍已變更');};
+ render();
+ try{
+  const {begin,end}=wfAttendanceCaseDates(app.anomalyFrom,app.anomalyThrough);
+  const own=await wfVerifyScopedScheduleRole(tenant,user,acting,check,'出勤異常');
+  const params=new URLSearchParams({tenant_id:'eq.'+tenant,'shift.tenant_id':'eq.'+tenant,
+   'shift.and':'(starts_at.gte.'+begin+',starts_at.lt.'+end+')'});
+  if(acting==='employee')params.set('member_id','eq.'+own.id);
+  const columns='id,tenant_id,member_id,shift_id,kind,status,expected_at,observed_at,deviation_minutes,due_at,resolution_note,shift:wm_shifts!inner(id,tenant_id,member_id,branch_id,starts_at)';
+  const endpoint='/rest/v1/wm_attendance_anomalies?select=id,shift:wm_shifts!inner(id)&'+params;
+  const count=await call(endpoint,'HEAD',null,app.token);check();
+  if(!Number.isSafeInteger(count)||count<0||count>4000)throw Error('無法確認完整案件；請縮小日期範圍');
+  const rows=await wfHistoryPages('wm_attendance_anomalies',columns,params.toString(),count,
+   async(table,q)=>{check();const part=await query(table,q);check();return part;});
+  const finalCount=await call(endpoint,'HEAD',null,app.token);check();
+  if(finalCount!==count||rows.some(x=>x.tenant_id!==tenant||(acting==='employee'&&x.member_id!==own.id)||
+    !x.shift||x.shift.id!==x.shift_id||x.shift.tenant_id!==tenant||x.shift.member_id!==x.member_id||
+    !Number.isFinite(Date.parse(x.shift.starts_at))||Date.parse(x.shift.starts_at)<Date.parse(begin)||Date.parse(x.shift.starts_at)>=Date.parse(end)))
+   throw Error('案件範圍或筆數有變動，請重新查詢');
+  const confirmed=await wfVerifyScopedScheduleRole(tenant,user,acting,check,'出勤異常');
+  if(confirmed.id!==own.id)throw Error('出勤異常查閱身分已變更，請重新查詢');
+  result.rows=rows.sort((a,b)=>Date.parse(b.expected_at)-Date.parse(a.expected_at)||a.id.localeCompare(b.id));
+ }catch(err){if(current())result.error=err.message;}
+ if(current())render();
+}
 function wfOwnMissingAnomaly(id){
  if(app.tab!=='anomalies'||app.mode!=='real'||!app.token||!app.user?.id||role()!=='employee'||
    !/^[a-f0-9-]{36}$/i.test(id||''))return null;
- const row=(app.data?.attendanceCases||[]).find(x=>x.id===id&&x.tenant_id===app.tenantId&&x.status==='open'&&
+ const row=wfAttendanceCaseItems().find(x=>x.id===id&&x.tenant_id===app.tenantId&&x.status==='open'&&
   Object.hasOwn(wfMissingPunchTypes,x.kind)&&!/[^a-f0-9-]/i.test(x.shift_id||'')&&x.shift_id?.length===36);
  if(!row||!app.data.members?.some(m=>m.id===row.member_id&&m.tenant_id===app.tenantId&&m.user_id===app.user.id&&
    m.role==='employee'&&m.status==='active'))return null;
@@ -2171,12 +2232,13 @@ async function wfOpenOwnMissingCorrection(id){
 }
 function renderAttendanceCases(){
  heading(manager()?'<button class="btn primary" data-extra="scanAttendance">重新掃描異常</button>':'');
- const d=app.data||{},items=d.attendanceCases||[],rule=d.attendanceRules||{};
+ const d=app.data||{},items=wfAttendanceCaseItems(),rule=d.attendanceRules||{},
+  search=app.mode==='real'?wfAttendanceResult():null;
  const me=app.mode==='real'&&!manager()?
    items.filter(x=>person(x.member_id)?.user_id===app.user?.id):items;
  const opened=me.filter(x=>x.status==='open');
  const rows=me.map(x=>tr([
-  personLabel(x.member_id),esc(branch(person(x.member_id)?.branch_id)?.name||'—'),
+  personLabel(x.member_id),esc(branch(app.mode==='real'?x.shift?.branch_id:person(x.member_id)?.branch_id)?.name||'—'),
   esc(anomalyTitles[x.kind]||x.kind),taiStamp(x.expected_at),
   x.observed_at?taiStamp(x.observed_at):'未找到有效打卡',
   x.deviation_minutes?esc(x.deviation_minutes)+' 分鐘':'—',
@@ -2185,15 +2247,19 @@ function renderAttendanceCases(){
   x.status==='open'&&manager()?'<button type="button" class="btn small" data-extra="anomalyResolve" data-id="'+esc(x.id)+'">結案</button>':
    '<span class="muted">'+esc(x.resolution_note||'—')+'</span>'
  ]));
- const controls=manager()?'<div class="toolbar"><div class="field"><label>掃描起日</label>'+
+ const controls=(manager()||app.mode==='real')?'<div class="toolbar"><div class="field"><label for="anomalyFrom">班次起日（台灣）</label>'+
   '<input type="date" id="anomalyFrom" class="filter" value="'+esc(app.anomalyFrom)+'"></div>'+
-  '<div class="field"><label>掃描迄日</label><input type="date" id="anomalyThrough" class="filter" value="'+esc(app.anomalyThrough)+'"></div>'+
-  '<button class="btn" data-extra="scanAttendance">掃描已完成班次</button></div>':'';
- $('appContent').innerHTML='<div class="cards">'+stat('待處理異常',opened.length,'僅列出可存取範圍')+
-  stat('已結案',me.filter(x=>x.status==='resolved').length,'處理歷史保留')+
-  stat('逾期未處理',opened.filter(x=>new Date(x.due_at)<new Date()).length,'以設定 SLA 計算')+
-  '</div>'+panel('出勤異常清單',controls+table(
-  ['員工','分店','種類','應到時間','觀察時間','偏差','狀態','處理'],rows))+
+  '<div class="field"><label for="anomalyThrough">班次迄日（台灣）</label><input type="date" id="anomalyThrough" class="filter" value="'+esc(app.anomalyThrough)+'"></div>'+
+  (app.mode==='real'?'<button class="btn" data-extra="lookupAttendance">查詢異常</button>':'')+
+  (manager()?'<button class="btn" data-extra="scanAttendance">掃描已完成班次</button>':'')+'</div>':'';
+ const ready=app.mode!=='real'||Array.isArray(search?.rows);
+ const detail=ready?table(['員工','分店','種類','應到時間','觀察時間','偏差','狀態','處理'],rows):
+  '<p role="status" class="notice">'+esc(search?.error||(!search?'請選日期後查詢異常':'正在查詢可存取的異常…'))+'</p>';
+ const period=app.mode==='real'?'僅限目前可見期間':'僅限目前展示資料';
+ $('appContent').innerHTML=(ready?'<div class="cards">'+stat('待處理異常',opened.length,period)+
+  stat('已結案',me.filter(x=>x.status==='resolved').length,period)+
+  stat('逾期未處理',opened.filter(x=>new Date(x.due_at)<new Date()).length,'以設定 SLA 計算')+'</div>':'')+
+  panel('出勤異常清單',controls+detail)+
   panel('企業異常判定設定',
    '<p>容許時間：'+esc(rule.grace_minutes??5)+' 分鐘；處理期限：'+esc(rule.anomaly_sla_hours??48)+
    ' 小時；提醒靜音時段：'+esc(rule.quiet_from||'22:00')+'–'+esc(rule.quiet_until||'08:00')+'</p>'+
@@ -2204,11 +2270,18 @@ function renderAttendanceCases(){
 const prevRenderForAnomalies=render;
 render=function(){
  prevRenderForAnomalies();
- if(app.data&&app.tab==='anomalies')renderAttendanceCases();
+ if(app.data&&app.tab==='anomalies'){
+  renderAttendanceCases();
+  if(app.mode==='real'&&!wfAttendanceResult()){
+   const key=wfAttendanceCaseKey(),data=app.data;
+   queueMicrotask(()=>{if(!wfAttendanceResult()&&data===app.data&&key===wfAttendanceCaseKey())void wfLoadAttendanceCases();});
+  }
+ }
 };
 function showAnomalyResolve(id){
- const item=(app.data?.attendanceCases||[]).find(x=>x.id===id);
- if(!item)throw Error('找不到異常案件');
+ const item=wfAttendanceCaseItems().find(x=>x.id===id&&x.status==='open');
+ if(app.tab!=='anomalies'||!manager()||!item)throw Error('找不到仍可結案的異常案件');
+ wfAttendanceCaseForm={result:wfAttendanceResult(),id};
  showExtraForm('結案：'+(anomalyTitles[item.kind]||item.kind),'attendance_resolve',[
   {name:'id',label:'異常識別碼',html:'<input id="id" name="id" value="'+esc(id)+'" readonly>'},
   {name:'note',label:'結案理由／補卡處理結果',wide:true,
@@ -2226,8 +2299,10 @@ function showAnomalyRule(){
  ],'儲存出勤規則');
 }
 $('appContent').addEventListener('change',e=>{
- if(e.target.id==='anomalyFrom')app.anomalyFrom=e.target.value;
- if(e.target.id==='anomalyThrough')app.anomalyThrough=e.target.value;
+ if(!['anomalyFrom','anomalyThrough'].includes(e.target.id))return;
+ app[e.target.id]=e.target.value;
+ wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;wfMissingCorrectionPending=null;
+ renderAttendanceCases();
 });
 document.addEventListener('click',async e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;
@@ -2235,10 +2310,15 @@ document.addEventListener('click',async e=>{
  try{
   if(b.dataset.extra==='scanAttendance'){
    if(!manager())throw Error('只有主管可掃描出勤異常');
-   if(!app.anomalyFrom||!app.anomalyThrough)throw Error('請選擇日期');
-   const result=await action('attendance_scan',{from:app.anomalyFrom,through:app.anomalyThrough});
+   const from=app.anomalyFrom,through=app.anomalyThrough,key=wfAttendanceCaseKey();
+   wfAttendanceCaseDates(from,through);
+   const result=await action('attendance_scan',{from,through});
+   if(key!==wfAttendanceCaseKey())return;
+   if(app.mode==='real')await wfLoadAttendanceCases();
+   if(key!==wfAttendanceCaseKey())return;
    banner('已完成 '+(result?.checked_shifts??0)+' 個班別檢查，新增 '+(result?.created_anomalies??0)+' 件異常');
   }
+  else if(b.dataset.extra==='lookupAttendance')await wfLoadAttendanceCases();
   else if(b.dataset.extra==='anomalyOwnCorrection')await wfOpenOwnMissingCorrection(b.dataset.id);
   else if(b.dataset.extra==='anomalyResolve')showAnomalyResolve(b.dataset.id);
   else if(b.dataset.extra==='anomalyRule')showAnomalyRule();

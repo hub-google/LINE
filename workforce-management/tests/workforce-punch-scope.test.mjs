@@ -174,6 +174,8 @@ function ownAnomalyFixture({kind='missing_out',actorRole='employee',eventPatch={
  vm.runInContext(source.slice(scope,source.indexOf('\n}',scope)+2)+
   part('function formFields(','function showShift(')+part('const REQUEST_KINDS=','function updateRequestDuration(')+
   part('async function wfVerifyScopedScheduleRole(','function wfSchedulePeriod(')+part('const wfMissingPunchTypes=','function renderAttendanceCases('),env);
+ env.caseRows=[event];
+ vm.runInContext('wfAttendanceCaseSearch={key:wfAttendanceCaseKey(),data:app.data,rows:caseRows}',env);
  return {env,app,reads,writes,modals,id,event};
 }
 test('own open missing card opens the ordinary editable form, providing only type and Taipei date context',async()=>{
@@ -217,4 +219,68 @@ test('late case response after company A to B to A cannot open the old modal',as
  const old=f.app.tenantId;f.app.tenantId=anomalyUuid(55);f.env.wfWorkspaceGeneration++;
  f.app.tenantId=old;f.env.wfWorkspaceGeneration++;release();
  await assert.rejects(work,/範圍已變更/);assert.deepEqual(f.modals,[]);assert.deepEqual(f.writes,[]);
+});
+
+function datedAnomalyFixture({role='manager',count=502,short=false,stale,finalCount=count}={}){
+ const tenant=anomalyUuid(101),member=anomalyUuid(102),user=anomalyUuid(103);
+ const app={mode:'real',tab:'anomalies',token:'fake',tenantId:tenant,user:{id:user},data:{},
+  anomalyFrom:'2027-01-20',anomalyThrough:'2027-01-20'};
+ const traffic=[];
+ let heads=0;
+ const env=vm.createContext({app,URLSearchParams,role:()=>role,render(){},
+  dayAdd:(s,n)=>new Date(Date.parse(s+'T12:00:00Z')+n*86400000).toISOString().slice(0,10),
+  wfWorkspaceScope:()=>[app.mode,app.tenantId,app.user.id,app.epoch].join('|'),
+  wfVerifyScopedScheduleRole:async(_t,_u,_r,check)=>{check();return {id:member};},
+  call:async(url,method)=>{
+   const q=new URLSearchParams(url.split('?')[1]);traffic.push(method);
+   assert.equal(method,'HEAD');assert.match(q.get('select'),/shift:wm_shifts!inner/);
+   assert.equal(q.get('tenant_id'),'eq.'+tenant);assert.equal(q.get('shift.tenant_id'),'eq.'+tenant);
+   assert.equal(q.get('shift.and'),'(starts_at.gte.2027-01-19T16:00:00.000Z,starts_at.lt.2027-01-20T16:00:00.000Z)');
+   assert.equal(q.get('member_id'),role==='employee'?'eq.'+member:null);
+   return heads++===0?count:finalCount;
+  },
+  query:async(table,params)=>{
+   const q=new URLSearchParams(params);traffic.push('GET');
+   assert.equal(table,'wm_attendance_anomalies');assert.equal(q.get('order'),'created_at.asc,id.asc');
+   assert.equal(q.get('member_id'),role==='employee'?'eq.'+member:null);
+   stale?.(app);
+   if(short)return [];
+   return Array.from({length:Number(q.get('limit'))},(_,n)=>{
+    const i=Number(q.get('offset'))+n,shift=anomalyUuid(2000+i);
+    return {id:anomalyUuid(1000+i),tenant_id:tenant,member_id:member,shift_id:shift,
+     expected_at:'2027-01-20T19:00:00Z',shift:{id:shift,tenant_id:tenant,member_id:member,starts_at:'2027-01-20T14:00:00Z'}};
+   });
+  }
+ });
+ const part=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+ vm.runInContext(part('let wfAttendanceCaseSearch=','function wfOwnMissingAnomaly(')+
+  part('async function wfHistoryPages(','async function wfExportAttendanceHistory('),env);
+ return {env,app,traffic};
+}
+
+test('historic anomaly queue follows Taipei shift start and reads over 500 rows without writes',async()=>{
+ for(const role of ['manager','employee']){
+  const f=datedAnomalyFixture({role});await f.env.wfLoadAttendanceCases();
+  assert.deepEqual(f.traffic,['HEAD','GET','GET','HEAD']);assert.equal(f.env.wfAttendanceCaseItems().length,502);
+ }
+});
+test('partial or changing counts for attendance cases are errors rather than empty results',async()=>{
+ for(const options of [{short:true},{finalCount:501},{count:4001}]){
+  const f=datedAnomalyFixture(options);await f.env.wfLoadAttendanceCases();
+  assert.ok(f.env.wfAttendanceResult().error);assert.equal(f.env.wfAttendanceResult().rows,null);
+ }
+ const f=datedAnomalyFixture({count:0});await f.env.wfLoadAttendanceCases();
+ assert.equal(f.env.wfAttendanceResult().error,null);assert.equal(f.env.wfAttendanceResult().rows.length,0);
+});
+test('stale attendance results cannot publish after scope, date, identity or reload changes',async()=>{
+ for(const stale of [a=>{a.epoch=2;},a=>{a.anomalyThrough='2027-01-22';},a=>{a.data={};},a=>{a.user={id:anomalyUuid(303)};}]){
+  const f=datedAnomalyFixture({stale});await f.env.wfLoadAttendanceCases();
+  assert.equal(f.env.wfAttendanceResult(),null);assert.deepEqual(f.traffic,['HEAD','GET']);
+ }
+});
+test('attendance date validation rejects impossible dates and more than 31 days',()=>{
+ const {env}=datedAnomalyFixture();
+ for(const [a,b] of [['2027-02-30','2027-03-01'],['2027-01-20','2027-01-19'],['2027-01-01','2027-02-01']])
+  assert.throws(()=>env.wfAttendanceCaseDates(a,b),/最多 31 天/);
+ assert.equal(env.wfAttendanceCaseDates('2027-01-01','2027-01-31').end,'2027-01-31T16:00:00.000Z');
 });
