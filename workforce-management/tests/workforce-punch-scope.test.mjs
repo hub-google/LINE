@@ -4,32 +4,52 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 
 const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
-function fixture({gpsRequired=true}={}){
- const app={mode:'real',tenantId:'A',user:{id:'test-user'}};
- let seq=0;
- const waits=[],writes=[];
+const recoveryId=n=>'71500000-0000-4000-8000-'+String(n).padStart(12,'0');
+function fixture({gpsRequired=true,gps=true,send,read,storage=new Map(),mode='real'}={}){
+ const company={A:recoveryId(1),B:recoveryId(2)},members={[company.A]:recoveryId(3),[company.B]:recoveryId(4)};
+ const app={mode,tenantId:company.A,token:'synthetic',tab:'punch',user:{id:recoveryId(5)}};
+ let seq=0,now=Date.parse('2026-12-06T01:30:00Z');
+ const waits=[],writes=[],reads=[],messages=[],rows=[],navigator={onLine:true};
+ if(gps)navigator.geolocation={getCurrentPosition:(ok,fail)=>{waits.push({ok,fail});}};
+ const makeReceipt=w=>({id:recoveryId(10+writes.length),tenant_id:w.tenant,member_id:w.member_id,
+  actor_id:w.actor,kind:w.kind,idempotency_key:w.key,source:'web',punched_at:'2026-12-06T01:30:01.123Z'});
  const env=vm.createContext({
-  app,wfAuthGeneration:0,wfWorkspaceGeneration:0,
-  $:()=>({value:'employee-'+app.tenantId}),getSelected:()=>null,
-  person:id=>({branch_id:id+'.branch'}),branch:()=>({gps_required:gpsRequired}),
-  navigator:{geolocation:{getCurrentPosition:(ok,fail)=>{waits.push({ok,fail});}}},
-  crypto:{randomUUID:()=>String(++seq)},banner:()=>{},
-  action:async(name,data)=>{writes.push({name,tenant:app.tenantId,...data});}
+  app,wfAuthGeneration:0,wfWorkspaceGeneration:0,wfLatestPunchState:{phase:'ready'},URLSearchParams,navigator,setTimeout,clearTimeout,
+  Date:{now:()=>now,parse:Date.parse},
+  $:id=>id==='punchMember'?{value:members[app.tenantId]}:null,getSelected:()=>null,
+  person:id=>({branch_id:id+'.branch'}),branch:()=>({gps_required:gpsRequired}),kind:String,taiStamp:String,
+  crypto:{randomUUID:()=>recoveryId(100+(++seq))},banner:m=>messages.push(m),reload:async()=>{},
+  sessionStorage:{get length(){return storage.size;}, key:i=>[...storage.keys()][i],
+   getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v), removeItem:k=>storage.delete(k)},
+  action:async(name,data)=>{writes.push({name,tenant:app.tenantId,...data});},
+  query:async(table,params)=>{
+   const q=new URLSearchParams(params);reads.push({table,q});
+   if(read)return read(q,rows);
+   return rows.filter(r=>q.get('idempotency_key')==='eq.'+r.idempotency_key&&q.get('tenant_id')==='eq.'+r.tenant_id);
+  },
+  call:async(path,method,payload,token)=>{
+   assert.equal(path,'/rest/v1/rpc/wm_clock');assert.equal(method,'POST');assert.equal(token,'synthetic');
+   const w={tenant:app.tenantId,actor:app.user.id,member_id:payload.p_member,kind:payload.p_kind,
+    key:payload.p_key,accuracy:payload.p_accuracy};
+   writes.push(w);
+   if(send)return send(w,makeReceipt,rows);
+   return makeReceipt(w);
+  }
  });
- const scope=source.indexOf('function wfWorkspaceScope(){');
- const start=source.indexOf('async function clockPunch('),end=source.indexOf('async function approve(',start);
+ const scope=source.indexOf('function wfWorkspaceScope(){'),start=source.indexOf('let wfPendingPunch='),end=source.indexOf('function wfPendingRequestReview(',start);
  assert.ok(start>0&&end>start&&scope>0);
- const prior=source.indexOf('let wfPendingPunch=',start-40);
- vm.runInContext(source.slice(scope,source.indexOf('\n}',scope)+2)+source.slice(prior>=0?prior:start,end),env);
- return {env,app,waits,writes,
-  switchTo:id=>{app.tenantId=id;env.wfWorkspaceGeneration++;},
+ vm.runInContext(source.slice(scope,source.indexOf('\n}',scope)+2)+
+  'function wfOwnPunchContext(){return app.mode==="real"&&app.token?{scope:wfWorkspaceScope(),tenant:app.tenantId,member:ownMember(),branch:ownMember()+".branch"}:null;}'+source.slice(start,end),env);
+ env.ownMember=()=>members[app.tenantId];
+ return {env,app,waits,writes,reads,messages,rows,storage,navigator,company,members,
+  advance:ms=>{now+=ms;},switchTo:id=>{app.tenantId=company[id];env.wfWorkspaceGeneration++;},
   agree:(i,accuracy=20)=>waits[i].ok({coords:{latitude:25,longitude:121,accuracy}})};
 }
 test('late geolocation after switching companies cannot send a stale A employee while B is selected',async()=>{
  const f=fixture();
  const pending=f.env.clockPunch('IN');
  f.switchTo('B');f.agree(0);
- await assert.rejects(pending,/企業或登入身分已變更/);
+ await assert.rejects(pending,/企業、身分或打卡頁已變更/);
  assert.deepEqual(f.writes,[]);
 });
 test('repeated clicks during geolocation make one request and one attendance write',async()=>{
@@ -37,12 +57,12 @@ test('repeated clicks during geolocation make one request and one attendance wri
  const first=f.env.clockPunch('IN'),second=f.env.clockPunch('IN');
  const repeated=assert.rejects(second,/打卡仍在處理/);
  f.agree(0);
- if(f.waits[1])f.agree(1);
  await first;
  await repeated;
  assert.equal(f.waits.length,1);
  assert.equal(f.writes.length,1);
- assert.equal(f.writes[0].key,'wm-1');
+ assert.equal(f.writes[0].key,'wm-'+recoveryId(101));
+ assert.equal(f.storage.size,0);
 });
 test('the new workspace can use its own prompt and the old late response cannot clear it',async()=>{
  const f=fixture();
@@ -53,7 +73,7 @@ test('the new workspace can use its own prompt and the old late response cannot 
  await assert.rejects(old,/已變更/);
  const repeated=assert.rejects(f.env.clockPunch('OUT'),/打卡仍在處理/);
  f.agree(1);await fresh;await repeated;
- assert.deepEqual(f.writes.map(x=>[x.tenant,x.member_id,x.kind]),[['B','employee-B','OUT']]);
+ assert.deepEqual(f.writes.map(x=>[x.tenant,x.member_id,x.kind]),[[f.company.B,f.members[f.company.B],'OUT']]);
 });
 test('GPS denial and insufficient quality never result in a write, while a fresh allowed retry works',async()=>{
  const f=fixture();
@@ -67,6 +87,88 @@ test('GPS denial and insufficient quality never result in a write, while a fresh
  const allowed=f.env.clockPunch('IN');
  f.agree(2);await allowed;
  assert.equal(f.writes[0].accuracy,20);
+});
+test('lost response but recorded: after refresh only the exact owned row is queried, not another punch',async()=>{
+ const f=fixture({send:(w,receipt,rows)=>{rows.push(receipt(w));throw Error('transport');}});
+ const first=f.env.clockPunch('IN');f.agree(0);
+ await assert.rejects(first,/不代表成功/);
+ assert.equal(f.messages.length,0);
+ assert.equal(f.storage.size,1);
+ const saved=JSON.parse([...f.storage.values()][0]);
+ assert.deepEqual(Object.keys(saved).sort(),['created','key','kind','member']);
+ assert.equal(saved.key,f.writes[0].key);
+ const after=fixture({storage:f.storage,gps:false,gpsRequired:false,read:q=>{
+  assert.deepEqual(Object.fromEntries(q),{select:'id,tenant_id,member_id,actor_id,kind,punched_at,source,idempotency_key',
+   tenant_id:'eq.'+f.company.A,member_id:'eq.'+f.members[f.company.A],actor_id:'eq.'+f.app.user.id,
+   idempotency_key:'eq.'+saved.key,limit:'2'});
+  return f.rows;
+ }});
+ await after.env.clockPunch(null,{verifyOnly:true});
+ assert.equal(after.writes.length,0);assert.equal(after.reads.length,1);
+ assert.equal(after.storage.size,0);
+ assert.match(after.messages[0],/已確認IN打卡.*2026-12-06T01:30:01.123Z/);
+});
+test('lost request without a record: require the original action, exact checked read, same key',async()=>{
+ let next=0;
+ const f=fixture({gps:false,gpsRequired:false,send:(w,receipt)=>{if(++next===1)throw Error('transport');return receipt(w);}});
+ await assert.rejects(f.env.clockPunch('IN'),/不代表成功/);
+ await assert.rejects(f.env.clockPunch(null,{verifyOnly:true}),/還沒有查到/);
+ await assert.rejects(f.env.clockPunch('OUT'),/不會送出新的打卡類型/);
+ assert.equal(f.writes.length,1);
+ await f.env.clockPunch('IN');
+ assert.deepEqual(f.writes.map(w=>[w.kind,w.key]),[['IN','wm-'+recoveryId(101)],['IN','wm-'+recoveryId(101)]]);
+ assert.equal(f.reads.length,3);assert.equal(f.storage.size,0);
+});
+test('mismatched receipt, query errors and offline cannot announce success or trigger another write',async()=>{
+ let response;
+ const f=fixture({gps:false,gpsRequired:false,send:(w,receipt)=>({...receipt(w),kind:'OUT'}),
+  read:()=>{if(response) return response;throw Error('read unavailable');}});
+ assert.equal(f.messages.length,0);
+ await assert.rejects(f.env.clockPunch('IN'),/回傳無法核對/);
+ assert.equal(f.writes.length,1);
+ await assert.rejects(f.env.clockPunch('IN'),/沒有重送/);
+ response=[{id:recoveryId(999),tenant_id:f.company.B}];
+ await assert.rejects(f.env.clockPunch('IN'),/沒有重送/);
+ f.navigator.onLine=false;
+ await assert.rejects(f.env.clockPunch('IN'),/目前離線/);
+ assert.equal(f.writes.length,1);assert.equal(f.messages.length,0);assert.equal(f.storage.size,1);
+});
+test('scope switch and return while confirming a pending receipt cannot silently POST',async()=>{
+ let release;
+ const f=fixture({gps:false,gpsRequired:false,send:()=>{throw Error('transport');},
+  read:()=>new Promise(r=>{release=r;})});
+ await assert.rejects(f.env.clockPunch('IN'),/不代表成功/);
+ const lookup=f.env.clockPunch('IN');
+ f.switchTo('B');f.switchTo('A');release([]);
+ await assert.rejects(lookup,/已變更/);
+ assert.equal(f.writes.length,1);assert.equal(f.storage.size,1);
+});
+test('expired retry does not silently backdate or send with a new key after a confirmed empty read',async()=>{
+ const f=fixture({gps:false,gpsRequired:false,send:()=>{throw Error('transport');}});
+ await assert.rejects(f.env.clockPunch('IN'),/不代表成功/);
+ f.advance(121000);
+ await assert.rejects(f.env.clockPunch('IN'),/超過重送期限/);
+ await assert.rejects(f.env.clockPunch('OUT'),/超過重送期限/);
+ assert.equal(f.reads.length,2);assert.equal(f.writes.length,1);assert.equal(f.storage.size,1);
+ f.env.confirm=()=>false;
+ await f.env.clockPunch(null,{verifyOnly:true,closeExpired:true});
+ assert.equal(f.storage.size,1);assert.equal(f.writes.length,1);
+ f.env.confirm=()=>true;
+ await f.env.clockPunch(null,{verifyOnly:true,closeExpired:true});
+ assert.equal(f.reads.length,4);assert.equal(f.storage.size,0);assert.equal(f.writes.length,1);
+});
+test('logout removes only punch recovery keys, while a definite first denial is not marked successful',async()=>{
+ const f=fixture({gps:false,gpsRequired:false,
+  send:()=>{throw Object.assign(Error('不在打卡範圍內'),{httpStatus:400});}});
+ await assert.rejects(f.env.clockPunch('IN'),/伺服器未接受打卡/);
+ assert.equal(f.storage.size,0);assert.equal(f.messages.length,0);
+ f.storage.set('different-project','kept');f.storage.set('wm_punch_recovery_v1:fake','discard');
+ f.env.wfClearPunchRecovery();assert.deepEqual([...f.storage],[['different-project','kept']]);
+});
+test('demo keeps its isolated attendance action and skips real recovery traffic',async()=>{
+ const f=fixture({mode:'demo',gps:false,gpsRequired:false});
+ await f.env.clockPunch('IN');
+ assert.equal(f.writes[0].name,'clock');assert.equal(f.reads.length,0);assert.equal(f.storage.size,0);
 });
 
 function statusFixture({read,offline=false}={}){
