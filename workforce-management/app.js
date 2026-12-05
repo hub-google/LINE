@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests'))wfResetRequestHistory(wfHistoryEdited);if(app.tab==='schedule'&&tab!==app.tab)wfCancelledHistory=null;if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -1224,19 +1224,102 @@ settings=function(){
  panel('GPS 定位打卡據點',table(['門市','政策','座標','容許半徑','操作'],rows))+
  '<div class="notice warning">正式 LINE LIFF／Messaging API 仍需自己的 Channel 設定及伺服器憑證；目前沒有用未授權帳號假冒 LINE 發送訊息。</div>');
 };
+const wfInboxPageSize=30;
+let wfUnreadInbox=null,wfInboxMark=null;
+function wfInboxScope(){
+ return [wfWorkspaceScope(),app.tab,role()].join('|');
+}
+function wfUnreadPage(){
+ return wfUnreadInbox?.key===wfInboxScope()&&wfUnreadInbox.data===app.data?wfUnreadInbox:null;
+}
+function wfInboxRows(){
+ const all=app.data?.notifications||[];
+ if(app.mode==='demo')return all.filter(n=>n.recipient_member_id===getSelected());
+ const unread=wfUnreadPage();
+ return unread?(unread.rows||[]):all.filter(n=>n.tenant_id===app.tenantId&&person(n.recipient_member_id)?.user_id===app.user?.id);
+}
+function wfInboxUnreadParams(tenant,member){
+ return new URLSearchParams({tenant_id:'eq.'+tenant,recipient_member_id:'eq.'+member,read_at:'is.null'});
+}
+async function wfLoadUnreadInbox(direction='first'){
+ if(app.mode!=='real'||app.tab!=='inbox'||!app.token||!app.user?.id||!app.tenantId)throw Error('請先確認企業登入');
+ const old=wfUnreadPage();
+ if(direction==='next'&&!(old?.rows&&old.more)||direction==='prior'&&!(old?.rows&&old.cursors.length))return;
+ const cursors=direction==='next'?[...old.cursors,old.rows.at(-1)]:direction==='prior'?old.cursors.slice(0,-1):[];
+ const state={key:wfInboxScope(),data:app.data,cursors,rows:null,error:null};
+ wfUnreadInbox=state;
+ const tenant=app.tenantId,user=app.user.id,acting=role(),cursor=cursors.at(-1);
+ const current=()=>wfUnreadPage()===state;
+ const check=()=>{if(!current())throw Error('收件匣或登入身分已變更');};
+ render();
+ try{
+  const verify=()=>wfVerifyScopedScheduleRole(tenant,user,acting,check,'未讀通知');
+  const own=await verify();
+  const q=wfInboxUnreadParams(tenant,own.id);
+  q.set('select','id,tenant_id,recipient_member_id,title,body,created_at,read_at');
+  q.set('order','created_at.desc,id.desc');q.set('limit',String(wfInboxPageSize+1));
+  if(cursor)q.set('or','(created_at.lt.'+cursor.created_at+',and(created_at.eq.'+cursor.created_at+',id.lt.'+cursor.id+'))');
+  const rows=await query('wm_notifications',q.toString());check();
+  if(!Array.isArray(rows)||rows.length>wfInboxPageSize+1||rows.some((r,i)=>{
+   const previous=i?rows[i-1]:cursor;
+   return r.tenant_id!==tenant||r.recipient_member_id!==own.id||r.read_at!==null||
+    !/^[a-f0-9-]{36}$/i.test(r.id||'')||!/^[-+0-9TtZz:.]+$/.test(r.created_at||'')||
+    !Number.isFinite(Date.parse(r.created_at))||(previous&&wfRequestHistoryOrder(previous,r)>=0);
+  }))throw Error('通知資料或範圍有變動，請重新查詢');
+  if((await verify()).id!==own.id)throw Error('收件人已變更，請重新查詢');
+  state.rows=rows.slice(0,wfInboxPageSize);state.more=rows.length>wfInboxPageSize;
+ }catch(error){if(current())state.error=error.message;}
+ if(current())render();
+}
+async function wfMarkInboxRead(id){
+ if(app.tab!=='inbox')throw Error('請先開啟收件匣');
+ const row=wfInboxRows().find(n=>n.id===id&&!n.read_at);
+ if(!row)throw Error('找不到目前可標記的未讀通知');
+ if(app.mode==='demo'){await action('notify_read',{id});return;}
+ if(!app.token||!app.user?.id||!app.tenantId)throw Error('請先確認企業登入');
+ const key=wfInboxScope(),data=app.data,page=wfUnreadPage(),tenant=app.tenantId,user=app.user.id,acting=role();
+ if(wfInboxMark?.key===key)return;
+ const pending={key};wfInboxMark=pending;
+ const scopeCurrent=()=>wfInboxMark===pending&&key===wfInboxScope();
+ const check=()=>{if(!scopeCurrent()||app.data!==data||page!==wfUnreadPage()||!wfInboxRows().includes(row))
+  throw Error('通知或登入範圍已變更，請重新查詢');};
+ render();
+ try{
+  const own=await wfVerifyScopedScheduleRole(tenant,user,acting,check,'未讀通知');
+  if(row.tenant_id!==tenant||row.recipient_member_id!==own.id)throw Error('只能標記本人的通知');
+  const q=wfInboxUnreadParams(tenant,own.id);
+  q.set('select','id,tenant_id,recipient_member_id,read_at');q.set('id','eq.'+id);q.set('limit','2');
+  const visible=await query('wm_notifications',q.toString());check();
+  if(!Array.isArray(visible)||visible.length!==1||visible[0].id!==id||visible[0].tenant_id!==tenant||
+    visible[0].recipient_member_id!==own.id||visible[0].read_at!==null)throw Error('無法確認已讀，請重新查詢');
+  const result=await call('/rest/v1/rpc/wm_mark_notification_read','POST',{p_id:id},app.token);check();
+  if(result!==true)throw Error('無法確認已讀，請重新查詢');
+  if(page)await wfLoadUnreadInbox();else await reload(true);
+  if(scopeCurrent())banner('已標記已讀');
+ }catch(error){if(scopeCurrent())banner(error.message,true);}
+ finally{if(wfInboxMark===pending){wfInboxMark=null;if(key===wfInboxScope()&&app.data===data)render();}}
+}
 function showInbox(){
  heading();
- const all=(app.data.notifications||[]),sel=getSelected();
- const visible=app.mode==='demo'?all.filter(n=>n.recipient_member_id===sel):
-  all.filter(n=>person(n.recipient_member_id)?.user_id===app.user?.id);
+ const sel=getSelected(),page=wfUnreadPage(),visible=wfInboxRows();
+ const controls=app.mode==='real'?'<div class="toolbar">'+
+  '<button type="button" class="btn small" data-extra="inboxRecent" aria-pressed="'+!page+'">最近通知</button>'+
+  '<button type="button" class="btn small" data-extra="inboxUnread" aria-pressed="'+Boolean(page)+'">查詢未讀</button></div>'+
+  '<p class="muted">'+(page?'按時間由新到舊查詢本人的所有未讀通知。':'顯示最近 200 筆；較早的未讀通知可用「查詢未讀」查看。')+'</p>':'';
  const rows=visible.map(n=>tr([
   esc(n.title),esc(n.body||''),taiStamp(n.created_at),
   n.read_at?'<span class="chip active">已讀</span>':'<span class="chip pending">未讀</span>',
-  n.read_at?'':'<button class="btn small" data-action="readNotice" data-id="'+esc(n.id)+'">標記已讀</button>'
+  n.read_at?'':'<button type="button" class="btn small" data-action="readNotice" data-id="'+esc(n.id)+'" '+
+   (wfInboxMark?.key===wfInboxScope()?'disabled':'')+'>標記已讀</button>'
  ]));
+ const content=page&&!page.rows?'<p role="status" class="notice">'+esc(page.error||'查詢未讀通知中…')+'</p>':
+  table(['通知','內容','產生時間','狀態','操作'],rows);
+ const nav=page?.rows?'<div class="toolbar" aria-label="未讀通知分頁">'+
+  (page.cursors.length?'<button type="button" class="btn small" data-extra="inboxPrior">上一頁</button>':'')+
+  (page.more?'<button type="button" class="btn small" data-extra="inboxNext">下一頁</button>':'')+'</div>':'';
  $('appContent').innerHTML=
- (app.mode==='demo'?'<div class="toolbar"><div class="field"><label>測試員工</label><select id="notificationMember">'+options(app.data.members||[],x=>x.display_name,sel)+'</select></div></div>':'')+
- panel('站內通知',table(['通知','內容','產生時間','狀態','操作'],rows))+
+ (app.mode==='demo'?'<div class="toolbar"><div class="field"><label for="notificationMember">測試員工</label><select id="notificationMember">'+options(app.data.members||[],x=>x.display_name,sel)+'</select></div></div>':'')+
+ panel('站內通知',controls+content+nav)+
  '<div class="notice">所有通知來自排班與簽核資料庫事件。LINE OA 未完成授權時，仍可在這裡查詢，不會宣稱已送達 LINE。</div>';
 }
 app.monthSelected=dayAdd(today().slice(0,7)+'-01',-1).slice(0,7);
@@ -1396,7 +1479,6 @@ action=async function(name,data){
    else if(name==='employee_status')result=await patch('wm_members',data.member_id,{status:data.status});
    else if(name==='branch_gps')result=await patch('wm_branches',data.branch_id,{gps_required:data.gps_required===true||data.gps_required==='true',latitude:data.latitude===''?null:Number(data.latitude),longitude:data.longitude===''?null:Number(data.longitude),radius_m:Number(data.radius_m)});
    else if(name==='withdraw')result=await rpc('wm_withdraw_request',{p_request:data.id});
-   else if(name==='notify_read')result=await rpc('wm_mark_notification_read',{p_id:data.id});
    else if(name==='month_report')result=await rpc('wm_month_report',{p_tenant:tenant_id,p_year:Number(data.year),p_month:Number(data.month)});
    else if(name==='month_close')result=await rpc('wm_close_month',{p_tenant:tenant_id,p_year:Number(data.year),p_month:Number(data.month)});
    else if(name==='period_adjustment')result=await rpc('wm_adjust_closed_month',{p_close_id:data.closure_id,p_member_id:data.member_id,p_minutes:Number(data.minutes_delta),p_reason:data.reason});
@@ -1599,7 +1681,11 @@ document.addEventListener('click',async e=>{
   else if(a==='monthAdjustmentExport')await wfExportPeriodAdjustments();
   else if(a==='inviteMember')await showInvite(b.dataset.id);
   else if(a==='withdrawReq'){if(confirm('撤回後不得恢復，確定嗎？'))await action('withdraw',{id:b.dataset.id});}
-  else if(a==='readNotice')await action('notify_read',{id:b.dataset.id});
+  else if(a==='readNotice')await wfMarkInboxRead(b.dataset.id);
+  else if(a==='inboxRecent'){wfUnreadInbox=null;render();}
+  else if(a==='inboxUnread')await wfLoadUnreadInbox();
+  else if(a==='inboxPrior')await wfLoadUnreadInbox('prior');
+  else if(a==='inboxNext')await wfLoadUnreadInbox('next');
   else if(a==='monthPreview')await action('month_report',{year:Number(app.monthSelected.slice(0,4)),month:Number(app.monthSelected.slice(5,7))});
   else if(a==='monthClose'){
    const selected=wfSelectedMonthSummary();
