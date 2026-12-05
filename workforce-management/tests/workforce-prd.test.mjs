@@ -141,7 +141,9 @@ test('leave form uses the latest effective version at the selected Taipei start 
  assert.match(f.status.textContent,/2026-12-06/);
  f.env.wfCheckLeavePolicyChoice(f.form,f.fields.starts_at.value,'new_kind');
  assert.throws(()=>f.env.wfCheckLeavePolicyChoice(f.form,f.fields.starts_at.value,'retired'),/選擇有效假別/);
- assert.match(src,/p_on:today()/); // The separate current balance card remains tied to today.
+ // The preloaded default still uses today's Taipei date; the period lookup explicitly uses its selected date.
+ assert.match(src,/const balanceOn=today\(\);[\s\S]*?p_on:balanceOn[\s\S]*?data\.leaveBalanceOn=balanceOn/);
+ assert.match(src,/rpc\/wm_leave_balances','POST',\s*\{p_tenant:tenant,p_member:id,p_on:on\}/);
 });
 test('a disappearing selection is cleared rather than silently replaced, and missing history has precise legacy defaults',()=>{
  const f=leavePolicyFormFixture();
