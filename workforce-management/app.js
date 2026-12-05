@@ -276,9 +276,11 @@ function schedule(){
  const rows=visible.map(x=>tr([personLabel(x.member_id),esc(branch(x.branch_id)?.name||''),taiStamp(x.starts_at),
   taiStamp(x.ends_at),status(x.status),rowButtons(x.id,x.status==='draft'?'draft':'shift')]));
  const details=(view==='day'?'當日':view==='month'?'本月':'本週')+'班表明細';
+ const stepLabel=view==='day'?'一天':view==='month'?'個月':'一週';
  $('appContent').innerHTML='<div class="panel"><div class="toolbar"><div class="field"><label>'+
   (view==='week'?'查看週次':'查看日期')+'</label><input id="weekPicker" class="filter" type="date" value="'+esc(date)+'"></div>'+
-  '<button class="btn" data-action="prevWeek">上一週</button><button class="btn" data-action="nextWeek">下一週</button><button class="btn" data-action="todayWeek">今天</button></div>'+
+  '<button class="btn" data-action="prevWeek">上'+stepLabel+'</button>'+
+  '<button class="btn" data-action="nextWeek">下'+stepLabel+'</button><button class="btn" data-action="todayWeek">今天</button></div>'+
   grid+'</div>'+panel(details,table(['員工','分店','開始','結束','狀態','操作'],rows));
 }
 // The status is inferred only from the latest confirmed *raw* server event, not the device clock.
@@ -1064,8 +1066,7 @@ document.addEventListener('click',async e=>{
    else{wfChangeHistoryCriteria({type:b.dataset.kind});await wfLoadRequestHistory();}
   }
  else if(a==='newShift')showShift();else if(a==='newLeaveRequest')showRequest('leave');else if(a==='newOvertimeRequest')showRequest('overtime');else if(a==='newCorrectionRequest')showRequest('correction');else if(a==='newEmployee')showEmployee();else if(a==='newBranch')showBranch();
- else if(a==='prevWeek'){app.date=dayAdd(app.date,-7);app.autoSuggestions=null;render();}
- else if(a==='nextWeek'){app.date=dayAdd(app.date,7);app.autoSuggestions=null;render();}
+ else if(a==='prevWeek'||a==='nextWeek'){app.date=wfStepScheduleDate(app.date,app.scheduleView,a==='prevWeek'?-1:1);app.autoSuggestions=null;render();}
  else if(a==='todayWeek'){app.date=today();app.autoSuggestions=null;render();}
  else if(a==='refreshReport')await wfQueryWeeklyReport();else if(a==='exportCsv')csvSave();
  else if(a==='clock')await clockPunch(b.dataset.kind);
@@ -2483,6 +2484,15 @@ function calendarRows(){
     day>=monday&&day<=dayAdd(monday,6);
  }).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
 }
+function wfStepScheduleDate(date,view,direction){
+ if(view!=='month')return dayAdd(date,direction*(view==='day'?1:7));
+ const target=new Date(date.slice(0,7)+'-01T12:00:00Z');
+ target.setUTCMonth(target.getUTCMonth()+direction);
+ const last=new Date(target);
+ last.setUTCMonth(last.getUTCMonth()+1,0);
+ target.setUTCDate(Math.min(Number(date.slice(8,10)),last.getUTCDate()));
+ return target.toISOString().slice(0,10);
+}
 async function wfChangeVisibleShiftStatus(id,next){
  const prior=next==='published'?'draft':next==='cancelled'?'published':null;
  const selected=()=>prior&&app.tab==='schedule'&&manager()&&
@@ -2945,7 +2955,6 @@ schedule=function(){
    '按班次開始的台灣日期匯出當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  main.insertAdjacentHTML('beforeend',wfCancelledPanel());
-
 };
 function changeShiftDate(id){
  if(!manager())throw Error('只有主管可以修改班表');

@@ -551,7 +551,7 @@ function activeCalendarFixture({canManage=true,confirmChange,patchResult}={}){
   'heading','panel','table','tr','esc','$','wfWorkspaceScope','confirm','call','action',
   part('function schedule(){','// The status is inferred')+part('function calendarRows(){','// Explicit review before publishing')+
   part('function dateCard(', "$('appContent').addEventListener('change'")+
-  ';return {schedule,calendarRows,dateCard,wfChangeVisibleShiftStatus,wfPatchSingleShiftStatus};')(
+  ';return {schedule,calendarRows,dateCard,wfStepScheduleDate,wfChangeVisibleShiftStatus,wfPatchSingleShiftStatus};')(
    state,URLSearchParams,()=>canManage,()=> '2027-01-20',
    x=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(x)),
    String,String,(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),id=>id,()=>({name:'Fixture branch'}),
@@ -614,4 +614,20 @@ test('single-shift status update keeps exact tenant, prior status and version an
  }
  await assert.rejects(f.env.wfPatchSingleShiftStatus({...data(f),expected_status:'cancelled'},f.state.tenantId),/版本/);
  assert.equal(f.calls.length,1);
+});
+
+
+test('calendar navigation labels and date steps match current day, week and clamped month',()=>{
+ const f=activeCalendarFixture();
+ for(const [mode,labels] of [['day',['上一天','下一天']],['week',['上一週','下一週']],['month',['上個月','下個月']]]){
+  f.state.scheduleView=mode;f.env.schedule();
+  for(const label of labels)assert.ok(f.ui.innerHTML.includes(label));
+ }
+ for(const [from,view,step,to] of [
+  ['2027-01-20','day',-1,'2027-01-19'],['2027-01-31','day',1,'2027-02-01'],
+  ['2026-12-30','week',1,'2027-01-06'],['2027-01-06','week',-1,'2026-12-30'],
+  ['2026-12-31','month',1,'2027-01-31'],['2027-01-31','month',-1,'2026-12-31'],
+  ['2027-01-31','month',1,'2027-02-28'],['2028-01-31','month',1,'2028-02-29'],
+  ['2028-03-31','month',-1,'2028-02-29']
+ ])assert.equal(f.env.wfStepScheduleDate(from,view,step),to);
 });
