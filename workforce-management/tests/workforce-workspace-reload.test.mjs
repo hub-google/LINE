@@ -137,3 +137,87 @@ test('leaving and returning before an in-flight response arrives still loads a f
  assert.equal(f.rpc.filter(([path])=>path.endsWith('wm_leave_balances')).length,1);
  assert.deepEqual(f.renders,[{selected:'fixture-a',data:'fixture-a'}]);
 });
+
+function inboxFixture({rpcResult=true,alterRows=x=>x,stall,getScope}={}){
+ const id=n=>'17900000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const tenant=id(1),member=id(2),user=id(3),own={id:member,tenant_id:tenant,user_id:user,role:'employee',status:'active'};
+ const rows=Array.from({length:65},(_,i)=>({id:id(1000-i),tenant_id:tenant,recipient_member_id:member,
+  created_at:i<40?'2027-01-10T00:00:00.999998+00:00':'2027-01-10T00:00:00.999997+00:00',read_at:null}));
+ const app={tab:'inbox',mode:'real',tenantId:tenant,user:{id:user},token:'mock',data:{notifications:rows.slice(0,4)},epoch:0};
+ const reads=[],writes=[],notices=[];
+ const env=vm.createContext({app,URLSearchParams,role:()=>app.role||'employee',
+  wfWorkspaceScope:()=>[app.tenantId,app.user.id,app.epoch].join('|'),person:()=>own,render(){},reload:async()=>{},
+  banner:(text,bad)=>notices.push([text,Boolean(bad)]),
+  wfVerifyScopedScheduleRole:async(t,u,r,check)=>{
+   assert.deepEqual([t,u,r],[tenant,user,'employee']);check();return own;
+  },
+  query:async(table,params)=>{
+   const q=new URLSearchParams(params);reads.push(q);
+   assert.equal(table,'wm_notifications');assert.equal(q.get('tenant_id'),'eq.'+tenant);
+   assert.equal(q.get('recipient_member_id'),'eq.'+member);assert.equal(q.get('read_at'),'is.null');
+   if(q.has('id')){if(stall)await stall.promise;return rows.filter(r=>!r.read_at&&q.get('id')==='eq.'+r.id);}
+   assert.equal(q.get('order'),'created_at.desc,id.desc');assert.equal(q.get('limit'),'31');
+   const cursor=q.get('or')?.match(/id\.lt\.([a-f0-9-]+)/)?.[1];
+   if(cursor){
+    const pivot=rows.find(r=>r.id===cursor);
+    assert.equal(q.get('or'),'(created_at.lt.'+pivot.created_at+',and(created_at.eq.'+pivot.created_at+',id.lt.'+pivot.id+'))');
+   }
+   if(getScope)await getScope(app);
+   return alterRows(rows.slice(cursor?rows.findIndex(r=>r.id===cursor)+1:0).filter(r=>!r.read_at).slice(0,31));
+  },
+  call:async(url,method,body)=>{
+   assert.equal(url,'/rest/v1/rpc/wm_mark_notification_read');assert.equal(method,'POST');
+   writes.push(body.p_id);
+   if(rpcResult===true)rows.find(x=>x.id===body.p_id).read_at='2027-01-11T00:00:00Z';
+   return rpcResult;
+  }
+ });
+ vm.runInContext(between('function wfRequestHistoryOrder(','async function wfLoadRequestHistory(')+
+  between('const wfInboxPageSize=','function showInbox(){'),env);
+ return {env,app,reads,writes,notices,rows,id};
+}
+
+test('unread inbox traverses stable keyset pages even for identical timestamps and can go back',async()=>{
+ const f=inboxFixture();await f.env.wfLoadUnreadInbox();
+ const first=f.env.wfUnreadPage();assert.equal(first.rows.length,30);assert.equal(first.more,true);
+ await f.env.wfLoadUnreadInbox('next');const second=f.env.wfUnreadPage();
+ assert.equal(second.rows.length,30);assert.equal(second.more,true);
+ await f.env.wfLoadUnreadInbox('next');const third=f.env.wfUnreadPage();
+ assert.equal(third.rows.length,5);assert.equal(third.more,false);
+ assert.deepEqual([...first.rows,...second.rows,...third.rows].map(r=>r.id),f.rows.map(r=>r.id));
+ await f.env.wfLoadUnreadInbox('prior');
+ assert.deepEqual(Array.from(f.env.wfUnreadPage().rows,r=>r.id),Array.from(second.rows,r=>r.id));assert.deepEqual(f.writes,[]);
+});
+test('old unread marks require an exact scoped row, Boolean true and no optimistic success',async()=>{
+ for(const rpcResult of [false,'true',true]){
+  const f=inboxFixture({rpcResult});await f.env.wfLoadUnreadInbox();await f.env.wfLoadUnreadInbox('next');
+  const id=f.env.wfUnreadPage().rows[0].id;await f.env.wfMarkInboxRead(id);
+  assert.deepEqual(f.writes,[id]);assert.equal(f.reads.find(r=>r.has('id')).get('id'),'eq.'+id);
+  if(rpcResult===true){
+   assert.deepEqual(f.notices,[['已標記已讀',false]]);assert.equal(f.rows.find(x=>x.id===id).read_at,'2027-01-11T00:00:00Z');
+  }else{
+   assert.deepEqual(f.notices,[['無法確認已讀，請重新查詢',true]]);assert.equal(f.rows.find(x=>x.id===id).read_at,null);
+  }
+ }
+});
+test('other recipient, tenant or duplicate rows are rejected rather than displayed',async()=>{
+ for(const patch of [r=>({...r,recipient_member_id:'different'}),r=>({...r,tenant_id:'other'}),r=>r]){
+  const f=inboxFixture({alterRows:rows=>[patch(rows[0]),...rows.slice(0,10)]});
+  await f.env.wfLoadUnreadInbox();
+  assert.equal(f.env.wfUnreadPage().rows,null);assert.match(f.env.wfUnreadPage().error,/範圍/);assert.deepEqual(f.writes,[]);
+ }
+});
+test('old unread response is discarded and a pending mark cannot write after A to B to A',async()=>{
+ const listing=inboxFixture({getScope:a=>{a.epoch++;}});
+ await listing.env.wfLoadUnreadInbox();assert.equal(listing.env.wfUnreadPage(),null);
+ const stall=deferred(),f=inboxFixture({stall});await f.env.wfLoadUnreadInbox();
+ const id=f.env.wfUnreadPage().rows[0].id,p=f.env.wfMarkInboxRead(id);
+ await nextTurn();const t=f.app.tenantId;f.app.tenantId=f.id(999);f.app.epoch++;f.app.tenantId=t;f.app.epoch++;
+ stall.resolve();await p;
+ assert.deepEqual(f.writes,[]);assert.deepEqual(f.notices,[]);
+});
+test('duplicate clicks in same inbox send no duplicate mark request',async()=>{
+ const stall=deferred(),f=inboxFixture({stall});await f.env.wfLoadUnreadInbox();
+ const id=f.env.wfUnreadPage().rows[0].id,first=f.env.wfMarkInboxRead(id);
+ await nextTurn();await f.env.wfMarkInboxRead(id);stall.resolve();await first;assert.deepEqual(f.writes,[id]);
+});
