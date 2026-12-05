@@ -221,3 +221,95 @@ test('duplicate clicks in same inbox send no duplicate mark request',async()=>{
  const id=f.env.wfUnreadPage().rows[0].id,first=f.env.wfMarkInboxRead(id);
  await nextTurn();await f.env.wfMarkInboxRead(id);stall.resolve();await first;assert.deepEqual(f.writes,[id]);
 });
+
+function pendingAvailabilityFixture({acting='manager',count=502,partial=false,endCount=count,foreign=false,decisionProof,holdExact}={}){
+ const u=n=>'18000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const tenant=u(991),user=u(992),ownId=u(993),otherId=u(994),siblingId=u(995);
+ const own={id:ownId,tenant_id:tenant,user_id:user,status:'active',role:acting};
+ const listed={id:otherId,tenant_id:tenant,user_id:u(996),status:'active',role:'employee',reports_to:ownId};
+ const sibling={id:siblingId,tenant_id:tenant,user_id:u(997),status:'active',role:'employee'};
+ const app={mode:'real',tab:'schedule',date:'2027-02-07',tenantId:tenant,user:{id:user},token:'mock',epoch:0,
+  data:{members:[own,listed,sibling]}};
+ const fixtureMember=acting==='employee'?own:foreign?sibling:listed,requests=[],toasts=[];
+ const records=Array.from({length:count},(_,i)=>({id:u(i+1000),tenant_id:tenant,member_id:fixtureMember.id,member:fixtureMember,
+  status:'pending',available:false,note:'synthetic',starts_at:'2027-02-06T14:00:00Z',ends_at:'2027-02-06T19:00:00Z'}));
+ let heads=0,hasWritten=false;
+ const env=vm.createContext({
+  app,URLSearchParams,person:id=>app.data.members.find(m=>m.id===id),role:()=>acting,
+  wfCanReview:id=>acting!=='employee'&&id===listed.id,
+  wfWorkspaceScope:()=>[app.mode,app.tenantId,app.user.id,app.epoch].join('|'),
+  wfStaffingDays:()=>['2027-02-07','2027-02-07'],
+  wfAttendanceCaseDates:(a,b)=>{assert.deepEqual([a,b],['2027-02-07','2027-02-07']);
+   return {begin:'2027-02-06T16:00:00.000Z',end:'2027-02-07T16:00:00.000Z'};},
+  wfVerifyScopedScheduleRole:async(t,a,r,check)=>{check();assert.deepEqual([t,a,r],[tenant,user,acting]);return own;},
+  reload:async()=>{},render(){},closeModal(){},banner:m=>toasts.push(m),
+  call:async(url,method,body)=>{
+   requests.push([method,url,body]);
+   if(method==='HEAD'){
+    const q=new URLSearchParams(url.split('?')[1]);
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);assert.equal(q.get('status'),'eq.pending');
+    assert.equal(q.get('starts_at'),'lt.2027-02-07T16:00:00.000Z');assert.equal(q.get('ends_at'),'gt.2027-02-06T16:00:00.000Z');
+    assert.equal(q.get('member.status'),'eq.active');
+    assert.equal(q.get('member_id'),acting==='employee'?'eq.'+ownId:null);
+    return hasWritten?0:heads++===0?count:endCount;
+   }
+   assert.equal(method,'POST');
+   assert.equal(body.p_availability,records[0].id);
+   const ownAction=acting==='employee';
+   assert.equal(url,'/rest/v1/rpc/'+(ownAction?'wm_withdraw_availability':'wm_review_availability'));
+   if(!ownAction)assert.equal(body.p_approved,true);
+   hasWritten=true;
+   return decisionProof===false?{id:u(400),status:'rejected'}:{id:records[0].id,status:ownAction?'withdrawn':'approved'};
+  },
+  query:async(table,params)=>{
+   const q=new URLSearchParams(params);requests.push(['GET',table,q]);assert.equal(table,'wm_availability');
+   assert.equal(q.get('tenant_id'),'eq.'+tenant);assert.equal(q.get('status'),'eq.pending');
+   if(q.has('id')){
+    assert.equal(q.get('id'),'eq.'+records[0].id);
+    assert.equal(q.get('member_id'),'eq.'+fixtureMember.id);
+    if(holdExact)await holdExact.promise;
+    return [records[0]];
+   }
+   assert.equal(q.get('member_id'),acting==='employee'?'eq.'+ownId:null);
+   return partial?[]:records.slice(Number(q.get('offset')),Number(q.get('offset'))+Number(q.get('limit')));
+  }
+ });
+ vm.runInContext(between('let wfPendingAvailability=','const wfPriorAvailabilitySchedule=')+
+   between('async function wfHistoryPages(','async function wfExportAttendanceHistory('),env);
+ return {app,env,requests,toasts,records};
+}
+test('pending availability uses exact Taiwan overlap, reads 502 records, and does not write on lookup',async()=>{
+ for(const acting of ['manager','employee']){
+  const f=pendingAvailabilityFixture({acting});await f.env.wfLoadPendingAvailability();
+  assert.equal(f.env.wfPendingQueue().rows.length,502);assert.deepEqual(f.requests.map(r=>r[0]),['HEAD','GET','GET','HEAD']);
+ }
+});
+test('pending availability fails closed for another roster, partial page, or changing total',async()=>{
+ for(const opts of [{foreign:true},{partial:true},{endCount:501}]){
+  const f=pendingAvailabilityFixture(opts);await f.env.wfLoadPendingAvailability();
+  assert.equal(f.env.wfPendingQueue().rows,null);assert.ok(f.env.wfPendingQueue().error);
+  assert.equal(f.requests.some(r=>r[0]==='POST'),false);
+ }
+});
+test('availability review and withdrawal require exact pending row and confirmed server result',async()=>{
+ for(const acting of ['manager','employee']){
+  const f=pendingAvailabilityFixture({acting,count:1});await f.env.wfLoadPendingAvailability();
+  const q=f.env.wfPendingQueue(),action=acting==='employee'?'withdrawn':'approved';
+  await f.env.wfSavePendingAvailability(q.rows[0],action,'fixture',q);
+  assert.equal(f.toasts.length,1);assert.equal(f.requests.filter(r=>r[0]==='POST').length,1);
+ }
+ const f=pendingAvailabilityFixture({count:1,decisionProof:false});await f.env.wfLoadPendingAvailability();
+ const q=f.env.wfPendingQueue();
+ await assert.rejects(f.env.wfSavePendingAvailability(q.rows[0],'approved','fixture',q),/無法確認/);
+ assert.deepEqual(f.toasts,[]);
+});
+test('pending review never sends after A/B/A and employee cannot review',async()=>{
+ const holdExact=deferred(),f=pendingAvailabilityFixture({count:1,holdExact});await f.env.wfLoadPendingAvailability();
+ const q=f.env.wfPendingQueue(),submit=f.env.wfSavePendingAvailability(q.rows[0],'approved','fixture',q);
+ await nextTurn();f.app.epoch+=2;holdExact.resolve();await submit;
+ assert.equal(f.requests.some(r=>r[0]==='POST'),false);assert.deepEqual(f.toasts,[]);
+ const own=pendingAvailabilityFixture({acting:'employee',count:1});await own.env.wfLoadPendingAvailability();
+ const queue=own.env.wfPendingQueue();
+ await assert.rejects(own.env.wfSavePendingAvailability(queue.rows[0],'approved','fixture',queue),/沒有執行/);
+ assert.equal(own.requests.some(r=>r[0]==='POST'),false);
+});
