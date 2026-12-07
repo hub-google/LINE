@@ -8,13 +8,14 @@ import {numberSettingsPanel} from "../number-settings.js";
 import {staffListPage} from "../staff-list.js";
 import {unitNameForSession} from "../service-units.js";
 import {queueCallAvailability} from "./queue-eligibility.js";
+import {canUndoStaffChange,staffQueueActiveSession} from "./undo-status.js";
 
 // Single queue-management view for ordinary and session-based shops.
 // The selected session changes only which open queue is operated; histories and status controls stay shared.
 export function renderStaffQueue({isManager,t,html}){
  const unitMode=serviceUnitsState.unitEnabled();
  const sessions=unitMode?(serviceUnitsState.unitConfig?.sessions||[]).filter(s=>s.active):[];
- const selected=sessions.find(s=>s.id===serviceUnitsState.unitStaffSession)||sessions[0]||null;
+ const selected=staffQueueActiveSession(sessions);
  const allOpen=(staffState.staff?.active_tickets||[]).filter(x=>!x.deleted_at);
  const doneTickets=(staffState.staff?.processed_tickets||[]).filter(x=>!x.deleted_at);
   const completedTickets=doneTickets.filter(x=>x.status==="COMPLETED");
@@ -70,7 +71,7 @@ export function renderStaffQueue({isManager,t,html}){
      '<div class="staff-actionbar">'+
      btn("叫下一位",unitMode?"unit-call":"call","primary",(canCall?"":"disabled")+callExtra+holdRefresh)+
      btn("再叫一次",unitMode?"unit-recall":"recall","outline",(canRecall?"":"disabled")+recallExtra)+
-     (sharedUiState.lastStaffChange&&sharedUiState.lastStaffChange.slug===routeState.slug?
+     (canUndoStaffChange()?
        btn("還原上一步","undo-staff","secondary"):"")+
      '<a class="btn outline" href="'+esc(board)+'" target="_blank" rel="noopener noreferrer">'+
      (unitMode?"本隊列看板":"電視即時叫號看板")+'</a></div>'+

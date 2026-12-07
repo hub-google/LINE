@@ -9,6 +9,7 @@ import {jsStatus,showActionFeedback} from "./../shared-ui.js";
 import {render} from "./../staff-layout.js";
 import {act,rpc} from "./../data-loading.js";
 import {customerNoticeSuffix,notifyLineCalled,sendLineNotice} from "./../line-session.js";
+import {canUndoStaffChange} from "../staff/undo-status.js";
 
 // One RPC selector for every staff ticket correction, including undo.
 // Session-specific tickets use their session's collision rules; ordinary tickets keep legacy semantics.
@@ -22,13 +23,15 @@ export function ticketStatusRpc(id){
 export async function handleStaffQueueActions(ev,b,a,id){
 if(a==="undo-staff"){
   const previous=sharedUiState.lastStaffChange;
-  if(!previous||previous.slug!==routeState.slug){feedbackState.err="沒有可還原的操作";showActionFeedback(feedbackState.err,"error");render();return true;}
+  if(!canUndoStaffChange()){feedbackState.err="沒有可還原的操作";showActionFeedback(feedbackState.err,"error");render();return true;}
   await act(async()=>{
-    const proc=previous.kind==="reservation"?"so_staff_set_reservation_status":ticketStatusRpc(previous.id);
+    const proc=previous.kind==="reservation"?"so_staff_set_reservation_status":
+      previous.unitCallScope?"so_unit_set_ticket_status":ticketStatusRpc(previous.id);
     const args=previous.kind==="reservation"?
       {p_slug:routeState.slug,p_reservation_id:previous.id,p_status:previous.before,p_expected_status:previous.after}:
       {p_slug:routeState.slug,p_ticket_id:previous.id,p_status:previous.before,p_expected_status:previous.after};
     const result=await rpc(proc,args);
+    if(previous.unitCallScope&&result?.changed!==true)throw Error("未確認號碼還原，請重新整理後核對目前狀態");
     if(result.changed)sharedUiState.lastStaffChange=null;
     if(result.changed&&previous.kind==="reservation"&&previous.after==="CANCELLED"&&previous.before==="CONFIRMED"){
       const notice=await sendLineNotice("notify-reservation-restored",{reservationId:previous.id});

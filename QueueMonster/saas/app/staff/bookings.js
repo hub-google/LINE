@@ -1,9 +1,7 @@
 import {historyBookingReceipt,historyFilterDraft,historyNeedsSearch} from "../history-booking-filters.js";
 import {bookingState} from "../state/bookingState.js";
 
-import {routeState} from "../state/routeState.js";
 import {serviceUnitsState} from "../state/serviceUnitsState.js";
-import {sharedUiState} from "../state/sharedUiState.js";
 import {staffHistoryState} from "../state/staffHistoryState.js";
 
 import {box,btn,esc,field,formatTaipeiCreated,selectedItemsHtml,staffDeletePicker,staffStatusPicker,stat,tag,taipei} from "../shared-ui.js";
@@ -11,6 +9,8 @@ import {historyBookingResultHtml,staffBookingMatches} from "../staff-history.js"
 import {numberSettingsPanel} from "../number-settings.js";
 
 import {staffListPage} from "../staff-list.js";
+import {canUndoStaffChange} from "./undo-status.js";
+
 export function renderStaffBookings({openBookings,doneBookings,deletedBookings,isManager,pendingBookings,t,html}){
  const historyDraft=historyFilterDraft(),historyDirty=historyNeedsSearch(historyDraft);
   const unitMatch=x=>!serviceUnitsState.unitEnabled()||!bookingState.bookingUnitFilter||x.service_unit_id===bookingState.bookingUnitFilter;
@@ -48,7 +48,7 @@ export function renderStaffBookings({openBookings,doneBookings,deletedBookings,i
      '已啟用連動：報到後會為此場次建立一張候診票券，重複報到不會重複發號。':
      '預約獨立管理：報到不會產生叫號號碼。')+'未來預約僅可取消或恢復。</p>'+
     '<div class="staff-actionbar">'+
-    (sharedUiState.lastStaffChange&&sharedUiState.lastStaffChange.slug===routeState.slug?btn("還原上一步","undo-staff","outline"):"")+
+    (canUndoStaffChange()?btn("還原上一步","undo-staff","outline"):"")+
     '</div>')+
    box("待處理預約（"+visibleOpen.length+" / "+openBookings.length+" 筆）",visibleOpen.length?staffListPage(visibleOpen,"booking-open",card):'<p class="muted">目前沒有未結案預約。</p>')+
    box("已處理預約（最近 "+staffHistoryState.staffHistoryDays+" 天，"+visibleDone.length+" / "+doneBookings.length+" 筆）",'<p class="staff-help">包含已完成、未到、已取消。此區仍可修正狀態，資料依處理時間排序。</p>'+

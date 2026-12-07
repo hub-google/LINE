@@ -186,7 +186,7 @@ test("one renderer powers ordinary queues and independent sessions without losin
    .replace("export function renderStaffQueue","function renderStaffQueue");
  const dependencies=["routeState","sharedUiState","staffHistoryState","staffState","serviceUnitsState",
    "box","btn","esc","formatTaipeiCreated","queueSessionName","selectedItemsHtml",
-   "staffDeletePicker","staffStatusPicker","stat","tag","numberSettingsPanel","staffListPage","unitNameForSession","queueCallAvailability"];
+   "staffDeletePicker","staffStatusPicker","stat","tag","numberSettingsPanel","staffListPage","unitNameForSession","queueCallAvailability","canUndoStaffChange","staffQueueActiveSession"];
  const factory=new Function(...dependencies,source+";return renderStaffQueue;");
  const c=(id,status,session,name)=>({id,status,service_session_id:session,number:id,name,
    day:"2026-11-11",party:1,created_at:"2026-11-11T02:00:00Z"});
@@ -213,7 +213,8 @@ test("one renderer powers ordinary queues and independent sessions without losin
    status=>"<tag>"+status+"</tag>",
    ()=>"NUMBER SETTINGS",
    (items,key,render)=>items.map(render).join(""),
-   ()=>"一般場次",queueCallAvailability);
+   ()=>"一般場次",queueCallAvailability,()=>true,
+   sessions=>sessions.find(s=>s.id===state.unitStaffSession)||sessions[0]||null);
  const plain=ui({isManager:true,t:{modules:{calling:true}},html:""});
  assert.match(plain,/取號場次管理/);
  assert.match(plain,/NUMBER SETTINGS/);

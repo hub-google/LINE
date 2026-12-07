@@ -17,6 +17,7 @@
   "app/staff/bookings.js",
   "app/staff/calendar.js",
   "app/staff/queue.js",
+  "app/staff/undo-status.js",
   "app/staff/menu.js",
   "app/staff/members.js",
   "app/staff/branches.js",

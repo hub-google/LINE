@@ -14,6 +14,7 @@ import {bookingRequestDetails,validBookingContact} from "./../customer-booking.j
 import {showActionFeedback} from "./../shared-ui.js";
 import {handleScheduleAction} from "../schedule-settings.js";
 import {selectCustomerDetail} from "../customer-detail.js";
+import {rememberStaffUnitCall,staffUnitCallScope} from "../staff/undo-status.js";
 
 export async function handleServiceUnitActions(ev,b,a,id){
 if(await handleScheduleAction(ev,b,a,id))return true;
@@ -79,8 +80,10 @@ if(a==="save-unit-mode"){
  }
  if(a==="unit-call"||a==="unit-recall"){
    await act(async()=>{
-    const res=await rpc("so_unit_call",{p_slug:routeState.slug,p_session_id:b.dataset.session,
+    const sessionId=b.dataset.session,scope=staffUnitCallScope(sessionId);
+    const res=await rpc("so_unit_call",{p_slug:routeState.slug,p_session_id:sessionId,
       p_action:a==="unit-call"?"call":"recall",p_ticket_id:a==="unit-recall"?id:null});
+    if(a==="unit-call")rememberStaffUnitCall(scope,sessionId,res);
     const notice=await notifyLineCalled(res.number,res.ticket_id,res.line_call_event_id);
     return "已叫號 "+res.number+"；"+notice;
    });return true;
