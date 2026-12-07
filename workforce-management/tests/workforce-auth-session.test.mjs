@@ -82,16 +82,23 @@ test('Opening login always resets stale registration selection',()=>{
  const begin=code.indexOf('function showAuth(){');
  const end=code.indexOf('function showTenant(){',begin);
  assert.ok(begin>0&&end>begin);
- const elements=Object.fromEntries(['loginTab','registerTab','authSubmit'].map(id=>[
-  id,{id,classList:{toggle(){}},textContent:'',onclick:null}]));
+ const elements=Object.fromEntries(['loginTab','registerTab','authSubmit','wfAuthPassword'].map(id=>[
+  id,{id,classList:{toggle(){}},textContent:'',onclick:null,attrs:{},setAttribute(key,value){this.attrs[key]=value;}}]));
  const create=new Function('$','openModal',code.slice(begin,end)+
   ';return {showAuth,authTab,getMode:()=>register};');
- const ui=create(id=>elements[id],()=>{});
+ let form='';
+ const ui=create(id=>elements[id],(_,markup)=>{form=markup;});
  ui.authTab(true);
  assert.equal(ui.getMode(),true);
+ assert.equal(elements.registerTab.attrs['aria-pressed'],'true');
+ assert.equal(elements.wfAuthPassword.autocomplete,'new-password');
  ui.showAuth();
  assert.equal(ui.getMode(),false);
  assert.equal(elements.authSubmit.textContent,'登入');
+ assert.equal(elements.loginTab.attrs['aria-pressed'],'true');
+ assert.equal(elements.wfAuthPassword.autocomplete,'current-password');
+ assert.match(form,/<label for="wfAuthEmail">電子郵件<\/label><input id="wfAuthEmail"/);
+ assert.match(form,/<label for="wfAuthPassword">密碼<\/label><input id="wfAuthPassword"/);
 });
 
 test('Work frontends remain static and Cloudflare has no Worker entrypoint',()=>{

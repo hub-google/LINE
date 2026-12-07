@@ -958,14 +958,20 @@ function showEmployee(){openModal('新增員工',modalForm('employee',[
 function showBranch(){openModal('新增分店',modalForm('branch',[{name:'name',label:'分店名稱',html:input('name','text','','maxlength="60"'),wide:true}],'建立分店'));}
 function showAuth(){
  const body='<div class="tabs-secondary"><button type="button" class="active" id="loginTab">登入</button><button type="button" id="registerTab">註冊</button></div>'+
- '<form data-form="auth"><div class="form-grid"><div class="field wide"><label>電子郵件</label><input type="email" name="email" required autocomplete="email"></div><div class="field wide"><label>密碼</label><input type="password" name="password" minlength="8" required autocomplete="current-password"></div></div><div class="field wide"><label><input type="checkbox" name="remember" value="yes"> 這台個人裝置記住登入 7 天（共用裝置勿選）</label></div><div class="modal-actions"><button class="btn primary" type="submit" id="authSubmit">登入</button></div></form>'+
+ '<form data-form="auth"><div class="form-grid"><div class="field wide"><label for="wfAuthEmail">電子郵件</label><input id="wfAuthEmail" type="email" name="email" required autocomplete="username"></div><div class="field wide"><label for="wfAuthPassword">密碼</label><input id="wfAuthPassword" type="password" name="password" minlength="8" required autocomplete="current-password"></div></div><div class="field wide"><label><input type="checkbox" name="remember" value="yes"> 這台個人裝置記住登入 7 天（共用裝置勿選）</label></div><div class="modal-actions"><button class="btn primary" type="submit" id="authSubmit">登入</button></div></form>'+
  '<div class="auth-note">正式企業採 Supabase Auth 與資料表 RLS 權限驗證，僅建立帳號不會自動加入他人企業。新帳號可能需要先完成電子郵件驗證。</div>';
  openModal('企業帳號登入',body);
  $('loginTab').onclick=()=>authTab(false);$('registerTab').onclick=()=>authTab(true);
  authTab(false); // Opening login always resets a previously selected registration mode.
 }
 let register=false;
-function authTab(v){register=v;$('registerTab').classList.toggle('active',v);$('loginTab').classList.toggle('active',!v);$('authSubmit').textContent=v?'建立帳號':'登入';}
+function authTab(v){
+ register=v;
+ $('registerTab').classList.toggle('active',v);$('registerTab').setAttribute('aria-pressed',String(v));
+ $('loginTab').classList.toggle('active',!v);$('loginTab').setAttribute('aria-pressed',String(!v));
+ $('wfAuthPassword').autocomplete=v?'new-password':'current-password';
+ $('authSubmit').textContent=v?'建立帳號':'登入';
+}
 function showTenant(){openModal('建立企業',modalForm('tenant',[{name:'name',label:'企業名稱',html:input('name','text','','maxlength="120"'),wide:true}],'建立企業')); }
 function csvSave(){
  const report=wfCurrentWeeklyReport();
