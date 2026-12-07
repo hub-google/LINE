@@ -28,9 +28,13 @@ test("Taiwan mobile and geographical landline numbers obey their exact numbering
 test("pickup UI and SQL boundary both use Taiwan-specific validation, not generic 8-15 digits",()=>{
  const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
  const ui=readFileSync(path.join(root,"saas/app/pickup-mode.js"),"utf8");
+ const review=readFileSync(path.join(root,"saas/app/pickup-checkout-review.js"),"utf8");
  const sql=readFileSync(path.join(root,"supabase/migrations/20261112120500_pickup_taiwan_phone_validation.sql"),"utf8");
  assert.match(ui,/validPickupContactPhone\(\)/);
- assert.match(ui,/normalizeTaiwanPhone\(pickupContactPhone\(\)\)/);
+ assert.match(ui,/normalizeTaiwanPhone\(pickupContactPhone\(pickupState\)\)/);
+ assert.match(review,/normalizeTaiwanPhone\(pickupContactPhone\(state\)\)/);
+ assert.match(review,/input\.closest\("\.content"\)\?\.querySelector\("\[data-pickup-review-controls\]"\)/);
+ assert.doesNotMatch(review,/\brender\(\)/);
  assert.match(sql,/private\.so_valid_tw_phone\(v_phone\)/);
  assert.match(sql,/private\.so_normalize_tw_phone\(p_customer_phone\)/);
  assert.doesNotMatch(ui,/pickup-customer-name|取餐姓名|p_customer_name:pickupState/);

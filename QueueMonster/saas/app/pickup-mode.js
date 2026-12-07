@@ -19,6 +19,7 @@ import {pickupChime} from "./pickup-alerts.js";
 import {loadPickupOrderHistory,pickupOrderHistory} from "./staff/pickup-order-history.js";
 import {updateStaffPickupOrder} from "./staff/pickup-order-status.js";
 import {pickupCancellation,pickupCancelButtonIsCurrent,syncPickupCancellationClock} from "./pickup-cancel-window.js";
+import {pickupContactPhone,renderIndividualPickupCheckout,updatePickupCheckoutField} from "./pickup-checkout-review.js";
 import {clearPickupGroupDraft,confirmSavedPickupGroupDraft,loadPickupGroupDraft,pickupGroupDraftReceipt,rememberCreatedGroupDraft} from "./pickup-group-draft.js";
 
 // The existing store, LINE identity and so_menu_items catalogue remain the source of truth.
@@ -27,7 +28,6 @@ export const pickupState={
   customer:null,staff:null,customerSlug:"",staffSlug:"",
   day:"",slot:"",method:"scheduled",cart:{},note:"",customerHistory:null,customerHistoryPage:1,phoneType:"mobile",phone:"",phoneArea:"02",phoneLocal:"",confirming:false,configuringItemId:"",groupId:"",groupData:null,soundOn:false,soundSeen:null,repeatCustomers:null,kitchenMode:false
 };
-const pickupContactPhone=()=>pickupState.phoneType==="landline"?pickupState.phoneArea+pickupState.phoneLocal:pickupState.phone;
 const validPickupContactPhone=()=>isValidTaiwanPhoneParts(pickupState.phoneType,pickupState.phone,pickupState.phoneArea,pickupState.phoneLocal);
 const money=n=>"NT$ "+Number(n||0).toLocaleString("zh-TW",{maximumFractionDigits:2});
 const modeName={DISABLED:"僅立即取餐",OPTIONAL:"顧客可選立即或預約取餐",REQUIRED:"必須選擇取餐時間"};
@@ -183,7 +183,7 @@ export function renderCustomerPickup(){
  const immediate=pickupState.method==="immediate";
  const openNow=s.open_now!==false;
  const total=pickupCartAmount(pickupState.cart,d.items||[]);
- const coupon=currentPickupCoupon(total),couponNeedsReview=!!pickupCouponCode()&&!coupon;
+ const coupon=currentPickupCoupon(total);
  const count=pickupCartCount(pickupState.cart);
  const groupDraft=pickupState.groupId?pickupGroupDraftReceipt(pickupState):null;
  const groupCartLocked=!!pickupState.groupId&&!groupDraft;
@@ -267,18 +267,7 @@ export function renderCustomerPickup(){
     pickupState.groupData?.submitted?'<p class="notice">團購已完成下單。請到上方查看訂單狀態。</p>':
     '<div class="staff-actionbar">'+btn("儲存我的餐點到團購","pickup-group-save","primary",groupDraft?"":"disabled")+
       (pickupState.groupData?.owner?btn("主揪送出整張訂單","pickup-group-submit","outline",(!groupDraft||(immediate&&!openNow)||(!immediate&&!pickupState.slot))?'disabled':''):'')+'</div>'
-   ):(pickupState.confirming?'<div class="inset" role="group" aria-label="確認訂餐內容"><strong>請核對送出前的訂餐內容</strong>'+
-    '<p>聯絡電話：'+esc(normalizeTaiwanPhone(pickupContactPhone()))+'</p>'+
-    '<p>預計取餐：'+(immediate?'立即取餐（以店家接單為準）':esc(pickupState.day)+' '+esc(pickupState.slot))+'</p>'+
-    '<p>餐點：'+pickupEntries(pickupState.cart).map(line=>{const i=(d.items||[]).find(x=>x.id===line.id);return esc(i?.name||'餐點')+esc((pickupChosen(i,line.options)||[]).length?'（'+pickupChosen(i,line.options).map(x=>x.choice_name).join('／')+'）':'')+' × '+esc(line.qty)}).join('、')+'</p>'+
-    '<p>餐點小計：'+money(total)+'</p>'+
-    (coupon?'<p>優惠折抵（'+esc(coupon.code)+'）：−'+money(coupon.discount)+'</p>':'')+
-    (couponNeedsReview?'<p class="alert">請重新套用優惠碼，確認折抵金額後再下單。</p>':
-       '<p><strong>預計應付：'+money(coupon?coupon.estimated_payable:total)+'</strong></p>'+
-       '<p class="small">送出時以店家菜單價格及優惠條件重新核對。</p>')+
-    '<p>備註：'+esc(pickupState.note||'無')+'</p><div class="staff-actionbar">'+
-    btn("返回修改","pickup-review-back","outline")+btn("確定送出訂單","pickup-submit","primary",couponNeedsReview?"disabled":"")+'</div></div>':
-    btn("下一步：確認訂單內容","pickup-review","primary full",(!count||(immediate&&!openNow)||(!immediate&&!pickupState.slot))?"disabled":"")))+
+   ):'<div data-pickup-review-controls>'+renderIndividualPickupCheckout(pickupState)+'</div>')+
   (customerOrders.length>(featuredCancelCard?1:0)?
     '<h3 style="margin:20px 0 8px">我的取餐進度（'+historyTotal+' 筆）</h3>'+otherOrderCards+historyControls:
     (featuredCancelCard?historyControls:'<p class="small">還沒有取餐訂單。</p>')));
@@ -419,7 +408,7 @@ export async function handlePickupAction(ev,b,a,id){
        p_date:pickupState.method==="immediate"?null:pickupState.day,
        p_time:pickupState.method==="immediate"?null:pickupState.slot,
        p_note:pickupState.note,p_immediate:pickupState.method==="immediate",
-       p_customer_phone:normalizeTaiwanPhone(pickupContactPhone())
+       p_customer_phone:normalizeTaiwanPhone(pickupContactPhone(pickupState))
      });
      pickupState.cart={};pickupState.note="";
      return "團購已送出："+result.number+"（15 秒內可取消）";
@@ -572,7 +561,7 @@ export async function handlePickupAction(ev,b,a,id){
       routeState.view==="customer"&&routeState.customerTab==="order"&&routeState.slug===slug&&!pickupState.groupId;
    const immediate=pickupState.method==="immediate";
    const args={p_slug:slug,p_date:immediate?null:pickupState.day,p_time:immediate?null:pickupState.slot,
-     p_items:items,p_note:pickupState.note,p_immediate:immediate,p_customer_phone:normalizeTaiwanPhone(pickupContactPhone())};
+     p_items:items,p_note:pickupState.note,p_immediate:immediate,p_customer_phone:normalizeTaiwanPhone(pickupContactPhone(pickupState))};
    if(usingCoupon)args.p_coupon_code=couponCode;
    // Hash an order-independent item list, while preserving the customer's original display/RPC ordering.
    const intent={...args,p_items:items.slice().sort((a,b)=>pickupCartKey(a.id,a.options).localeCompare(pickupCartKey(b.id,b.options)))};
@@ -617,11 +606,7 @@ export function initializePickupMode(){
   pickupState.confirming=false;
   return leftReview;
  });
- document.addEventListener("input",ev=>{
-  if(ev.target?.id==="pickup-note"){pickupState.note=ev.target.value;pickupState.confirming=false;}
-  if(ev.target?.id==="pickup-customer-phone"){pickupState.phone=ev.target.value.replace(/\D/g,"").slice(0,10);ev.target.value=pickupState.phone;pickupState.confirming=false;}
-  if(ev.target?.id==="pickup-customer-local"){pickupState.phoneLocal=ev.target.value.replace(/\D/g,"").slice(0,8);ev.target.value=pickupState.phoneLocal;pickupState.confirming=false;}
- });
+ document.addEventListener("input",ev=>updatePickupCheckoutField(pickupState,ev.target));
  document.addEventListener("change",async ev=>{
   if(ev.target?.id==="pickup-phone-type"){pickupState.phoneType=ev.target.value==="landline"?"landline":"mobile";pickupState.confirming=false;render();return;}
   if(ev.target?.id==="pickup-customer-area"){pickupState.phoneArea=TW_LANDLINE_AREAS.includes(ev.target.value)?ev.target.value:"02";pickupState.confirming=false;render();return;}
