@@ -7,6 +7,7 @@ import {crossStoreState} from "./state/crossStoreState.js";
 import {routeState} from "./state/routeState.js";
 import {sharedUiState} from "./state/sharedUiState.js";
 import {pickupState,pickupStatusLabel} from "./pickup-mode.js";
+import {pickupCancellation} from "./pickup-cancel-window.js";
 import {editBookingForm} from "./booking-edit.js";
 import {box,btn,esc,formatTaipeiCreated,jsStatus,selectedItemsHtml} from "./shared-ui.js";
 
@@ -51,11 +52,11 @@ export function returnToCustomerHistory(){
 }
 const back=()=>'<div class="customer-detail-back">'+btn("返回歷史紀錄","detail-history","outline")+'</div>';
 const meta=(label,value)=>'<div class="customer-detail-field"><span>'+esc(label)+'</span><strong>'+esc(value||"—")+'</strong></div>';
-const heading=(title,merchant,number,sub)=>'<div class="customer-detail-heading">'+
+const heading=(title,merchant,number,sub,expiresTo="")=>'<div class="customer-detail-heading">'+
  '<span class="customer-detail-kicker">'+esc(merchant||"店家")+'・專屬紀錄</span>'+
  '<h2>'+esc(title)+'</h2>'+
  (number?'<strong class="customer-detail-reference">'+esc(number)+'</strong>':"")+
- (sub?'<p>'+esc(sub)+'</p>':"")+'</div>';
+ (sub?'<p'+(expiresTo?' data-pickup-grace-done="'+esc(expiresTo)+'"':"")+'>'+esc(sub)+'</p>':"")+'</div>';
 export function renderCustomerDetail(){
  if(!TYPES.has(routeState.detailKind)||!UUID.test(String(routeState.detailId||"")))
   return box("無法開啟紀錄",'<p class="alert">這筆紀錄的連結不正確。</p>'+back());
@@ -103,18 +104,17 @@ export function renderCustomerDetail(){
    return box("訂單詳情",'<p class="muted">目前還無法取得這筆訂單的資料；請重新整理，或以原本的 LINE 帳號登入。</p>'+
       btn("重新讀取訂單","detail-refresh","primary")+back());
  }
- const deadline=Date.parse(order.created_at||"")+15000;
- const remaining=Number.isFinite(deadline)?Math.max(0,Math.ceil((deadline-Date.now())/1000)):0;
- const canCancel=order.status==="NEW"&&remaining>0;
+ const {deadline,remaining}=pickupCancellation(order),canCancel=remaining>0;
+ const expired="已超過顧客自行取消期限，等待店家接單。";
  const title=order.status==="NEW"?"訂單已送出":order.status==="READY"?"餐點已完成待取":
    ["REJECTED","CANCELLED"].includes(order.status)?"訂單已取消":
    order.status==="PICKED_UP"?"已完成取餐":"訂單"+pickupStatusLabel(order.status);
  const items=(Array.isArray(order.items)?order.items:[]).map(x=>
    '<div class="customer-detail-item"><span>'+esc(x.name||"餐點")+' × '+esc(x.qty||1)+'</span></div>').join("");
- return '<section class="card customer-detail-screen" data-customer-detail="order">'+back()+
+ return '<section class="card customer-detail-screen" data-customer-detail="order" data-pickup-grace-record>'+back()+
    heading(title,shop,"訂單編號 "+(order.number||"—"),canCancel?
      "顧客可於下單後 15 秒內取消，倒數結束才會交給店家。":
-     order.status==="NEW"?"已超過顧客自行取消期限，等待店家接單。":"請依目前訂單進度安排取餐。")+
+     order.status==="NEW"?expired:"請依目前訂單進度安排取餐。",canCancel?expired:"")+
    '<div class="customer-detail-fields">'+meta("取餐時間",order.pickup_at)+
      meta("取餐方式",order.scheduled?"指定時間":"立即取餐")+
      meta("目前狀態",pickupStatusLabel(order.status))+

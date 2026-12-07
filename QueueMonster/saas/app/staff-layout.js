@@ -10,6 +10,7 @@ import {enhanceSettingsHints} from "./settings-hints.js";
 import {customerRender} from "./customer-booking.js";
 import {customerHistoryDialog} from "./staff-history.js";
 import {scheduleQueueHoldRefresh} from "./staff/queue-eligibility.js";
+import {syncPickupCancellationClock} from "./pickup-cancel-window.js";
 
 export function enhanceStaffUI(){
  if(routeState.view!=="staff"||!staffState.staff)return;
@@ -49,7 +50,7 @@ export function enhanceStaffUI(){
  }
 }
 
-export function render(){document.body.dataset.portal=routeState.view;document.body.dataset.customerTab=routeState.view==="customer"?routeState.customerTab:"";head();routeState.$("root").innerHTML=message()+(routeState.view==="platform"?platformRender():routeState.view==="staff"?staffRender():routeState.view==="customer"?customerRender():renderHome())+customerHistoryDialog()+'<footer>排隊怪獸服務 ・ <a href="privacy.html">隱私權說明</a> ・ <a href="terms.html">使用條款</a></footer>';enhanceStaffUI();enhanceSettingsHints(routeState.$("root"));scheduleQueueHoldRefresh(render)}
+export function render(){document.body.dataset.portal=routeState.view;document.body.dataset.customerTab=routeState.view==="customer"?routeState.customerTab:"";head();routeState.$("root").innerHTML=message()+(routeState.view==="platform"?platformRender():routeState.view==="staff"?staffRender():routeState.view==="customer"?customerRender():renderHome())+customerHistoryDialog()+'<footer>排隊怪獸服務 ・ <a href="privacy.html">隱私權說明</a> ・ <a href="terms.html">使用條款</a></footer>';enhanceStaffUI();enhanceSettingsHints(routeState.$("root"));scheduleQueueHoldRefresh(render);syncPickupCancellationClock()}
 
 export function initializeStaffLayout(){
 staffLayoutState.staffUiExpanded=new Map();

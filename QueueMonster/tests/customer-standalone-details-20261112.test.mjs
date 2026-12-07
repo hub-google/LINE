@@ -1,3 +1,4 @@
+import {pickupCancellation} from "../saas/app/pickup-cancel-window.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -30,8 +31,8 @@ function harness(){
  const source=read("saas/app/customer-detail.js")
   .replace(/^import .*;\s*$/gm,"")
   .replace(/\bexport function\b/g,"function");
- const exports=new Function("bookingState","lineState","customerState","crossStoreState","routeState","sharedUiState","pickupState","pickupStatusLabel","editBookingForm","box","btn","esc","formatTaipeiCreated","jsStatus","selectedItemsHtml","history","location",source+"\nreturn {renderCustomerDetail,selectCustomerDetail,returnToCustomerHistory};")(
-  bookingState,lineState,customerState,crossStoreState,routeState,{},pickupState,status,()=>"",box,btn,esc,()=>"",jsStatus,()=>"",history,location);
+ const exports=new Function("bookingState","lineState","customerState","crossStoreState","routeState","sharedUiState","pickupState","pickupStatusLabel","pickupCancellation","editBookingForm","box","btn","esc","formatTaipeiCreated","jsStatus","selectedItemsHtml","history","location",source+"\nreturn {renderCustomerDetail,selectCustomerDetail,returnToCustomerHistory};")(
+  bookingState,lineState,customerState,crossStoreState,routeState,{},pickupState,status,pickupCancellation,()=>"",box,btn,esc,()=>"",jsStatus,()=>"",history,location);
  return {...exports,routeState,customerState,crossStoreState,pickupState,lineState,history,location,URLs};
 }
 
@@ -114,4 +115,15 @@ test("all three successful customer flows navigate to a single detail/queue boar
  assert.match(portal,/renderCustomerDetail\(\)/);
  assert.match(router,/"detail"/);
  assert.match(read("saas/app/line-session.js"),/routeState\.customerTab==="detail"/);
+});
+
+
+test("customer pickup cancel closes exactly 15 seconds after creation",()=>{
+ const created_at="2026-12-07T03:45:00Z",start=Date.parse(created_at);
+ const order={created_at,status:"NEW"};
+ assert.deepEqual(pickupCancellation(order,start),{deadline:start+15000,remaining:15});
+ assert.equal(pickupCancellation(order,start+14999).remaining,1);
+ assert.equal(pickupCancellation(order,start+15000).remaining,0);
+ assert.equal(pickupCancellation({...order,status:"READY"},start).remaining,0);
+ assert.equal(pickupCancellation({...order,created_at:"unknown"},start).remaining,0);
 });

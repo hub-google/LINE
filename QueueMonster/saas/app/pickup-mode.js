@@ -15,6 +15,7 @@ import {pickupStatusLabel} from "./customer-service-status.js";
 export {pickupStatusLabel};
 import {pickupChime} from "./pickup-alerts.js";
 import {loadPickupOrderHistory,pickupOrderHistory} from "./staff/pickup-order-history.js";
+import {pickupCancellation,pickupCancelButtonIsCurrent,syncPickupCancellationClock} from "./pickup-cancel-window.js";
 
 // The existing store, LINE identity and so_menu_items catalogue remain the source of truth.
 // This module owns only pickup-specific presentation and form state.
@@ -175,13 +176,13 @@ export function renderCustomerPickup(){
    '<span>第 '+pickupState.customerHistoryPage+'／'+historyMax+' 頁</span>'+
    btn("下一頁","pickup-customer-history-page","outline",'data-page="'+(pickupState.customerHistoryPage+1)+'"'+(pickupState.customerHistoryPage>=historyMax?' disabled':''))+
    '</div>':"";
- const featuredCancelIndex=customerOrders.findIndex(o=>o.status==="NEW"&&
-   Number.isFinite(Date.parse(o.created_at||""))&&Date.now()<Date.parse(o.created_at)+15000);
- const orderCardList=customerOrders.map(o=>{
-  const deadline=Date.parse(o.created_at||"")+15000;
-  const remaining=Number.isFinite(deadline)?Math.max(0,Math.ceil((deadline-Date.now())/1000)):0;
-  const canCancel=o.status==="NEW"&&remaining>0;
-  return '<div class="inset" style="margin-top:10px"><div class="listline"><strong>'+esc(o.number)+'</strong><span>'+esc(canCancel?"可取消・倒數中":pickupStatusLabel(o.status))+'</span></div>'+
+ const now=Date.now();
+ const cancellation=customerOrders.map(order=>pickupCancellation(order,now));
+ const featuredCancelIndex=cancellation.findIndex(x=>x.remaining>0);
+ const orderCardList=customerOrders.map((o,i)=>{
+  const {deadline,remaining}=cancellation[i],canCancel=remaining>0,status=pickupStatusLabel(o.status);
+  return '<div class="inset" data-pickup-grace-record style="margin-top:10px"><div class="listline"><strong>'+esc(o.number)+'</strong><span'+
+   (canCancel?' data-pickup-grace-done="'+esc(status)+'"':"")+'>'+esc(canCancel?"可取消・倒數中":status)+'</span></div>'+
    '<p class="small">取餐：'+esc(o.pickup_at)+(o.scheduled?"（預約）":"（即時）")+'</p>'+
    '<p>'+lines(o)+'</p><p><strong>'+money(o.total)+'</strong></p>'+
     (o.status==='READY'?'<p class="notice" role="status"><strong>餐點已完成，可以到店取餐！</strong></p>':'')+
@@ -202,7 +203,7 @@ export function renderCustomerPickup(){
  return box("線上點餐",
   ''+btn('更新訂單進度','pickup-refresh','outline')+
   pickupGroupPanel()+
-  (featuredCancelCard?'<section role="region" aria-label="新訂單取消倒數" style="margin:10px 0 18px"><h3>訂單已送出</h3>'+featuredCancelCard+'</section>':
+  (featuredCancelCard?'<section role="region" data-pickup-grace-feature aria-label="新訂單取消倒數" style="margin:10px 0 18px"><h3>訂單已送出</h3>'+featuredCancelCard+'</section>':
   '<p class="notice"><strong>下單後 15 秒內可取消。</strong>送出訂單後會顯示倒數；倒數結束，訂單才會交給店家接單，之後無法自行取消。</p>')+
   (s.schedule_mode==="OPTIONAL"?'<div class="staff-actionbar">'+
    btn("立即取餐","pickup-method",immediate?"primary":"outline",'data-value="immediate" '+(openNow?"":'disabled'))+
@@ -565,6 +566,7 @@ export async function handlePickupAction(ev,b,a,id){
  }
  if(a==="pickup-cancel"){
    if(!id)return true;
+   if(!pickupCancelButtonIsCurrent(b)){syncPickupCancellationClock();return true;}
    // Cancel immediately: a confirmation dialog would consume the 15-second window.
    await act(async()=>{
      await rpc("so_pickup_cancel",{p_slug:routeState.slug,p_order_id:id});
@@ -577,22 +579,6 @@ export async function handlePickupAction(ev,b,a,id){
 }
 export function initializePickupMode(){
  pickupState.day=taipei();initializeCouponInputs(()=>{pickupState.requestId="";pickupState.confirming=false;});
- // Countdown updates only the DOM; no 1-second API requests.
- setInterval(()=>{
-   document.querySelectorAll("[data-pickup-grace-until]").forEach(el=>{
-     const seconds=Math.max(0,Math.ceil((Number(el.dataset.pickupGraceUntil)-Date.now())/1000));
-     const counter=el.querySelector(".pickup-grace-seconds");
-     if(counter)counter.textContent=String(seconds);
-     if(!seconds){
-       el.querySelectorAll("button").forEach(button=>{button.disabled=true;});
-       if(!el.dataset.expired){
-         el.dataset.expired="true";
-         const p=el.querySelector(".notice");
-         if(p)p.textContent="取消期限已結束，訂單已交給店家，無法自行取消。";
-       }
-     }
-   });
- },250);
  document.addEventListener("input",ev=>{
   if(ev.target?.id==="pickup-note"){pickupState.note=ev.target.value;pickupState.requestId="";pickupState.confirming=false;}
   if(ev.target?.id==="pickup-customer-phone"){pickupState.phone=ev.target.value.replace(/\D/g,"").slice(0,10);ev.target.value=pickupState.phone;pickupState.requestId="";pickupState.confirming=false;}
