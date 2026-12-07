@@ -17,6 +17,7 @@ import {pickupStatusLabel} from "./customer-service-status.js";
 export {pickupStatusLabel};
 import {pickupChime} from "./pickup-alerts.js";
 import {loadPickupOrderHistory,pickupOrderHistory} from "./staff/pickup-order-history.js";
+import {updateStaffPickupOrder} from "./staff/pickup-order-status.js";
 import {pickupCancellation,pickupCancelButtonIsCurrent,syncPickupCancellationClock} from "./pickup-cancel-window.js";
 import {clearPickupGroupDraft,confirmSavedPickupGroupDraft,loadPickupGroupDraft,pickupGroupDraftReceipt,rememberCreatedGroupDraft} from "./pickup-group-draft.js";
 
@@ -284,7 +285,8 @@ export function renderCustomerPickup(){
 }
 export function renderStaffPickup(){
  const d=pickupState.staff;
- if(!d)return box("取餐訂單",'<p class="muted">目前無法讀取取餐訂單，請重新整理。</p>');
+ if(!d)return box("取餐訂單",'<p class="alert" role="alert">目前無法讀取取餐訂單。</p>'+
+   btn("重新讀取取餐訂單","pickup-refresh","outline"));
  // 停用訂餐僅阻止新增訂單，不隱藏既有訂單或歷史紀錄。
  const orders=d.orders||[],active=orders.filter(o=>!["PICKED_UP","REJECTED","CANCELLED"].includes(o.status));
  const canUpdate=d.can_update!==false;
@@ -593,15 +595,8 @@ export async function handlePickupAction(ev,b,a,id){
    return true;
  }
  if(a==="pickup-status"){
-   if(!id)return true;
-   const desired=b.dataset.status,expected=b.dataset.expected;
-   if(desired===expected)return true;
-   if(["REJECTED","CANCELLED"].includes(desired)&&!confirm("確定要取消這筆訂單？"))return true;
-   if(desired==="PICKED_UP"&&!confirm("確認顧客已領取這筆訂單？"))return true;
-   await act(async()=>{
-     await rpc("so_pickup_update",{p_slug:routeState.slug,p_order_id:id,p_expected:expected,p_status:desired});
-     return "訂單狀態已更新為："+(pickupStatusLabel(desired));
-   });return true;
+   await updateStaffPickupOrder(pickupState,loadPickupData,{id,desired:b.dataset.status,expected:b.dataset.expected});
+   return true;
  }
  if(a==="pickup-cancel"){
    if(!id)return true;

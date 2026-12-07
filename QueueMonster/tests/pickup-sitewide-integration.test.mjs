@@ -61,7 +61,8 @@ test("disabling orders preserves history and every correction retains expected s
  assert.match(ui,/既有訂單仍可查看/);
  assert.match(ui,/pickup-history-page/);
  assert.match(ui,/pickup-history-filter/);
- assert.match(ui,/p_expected:expected/);
+ assert.match(ui,/updateStaffPickupOrder\(pickupState,loadPickupData,/);
+ assert.match(source("saas/app/staff/pickup-order-status.js"),/p_expected:expected/);
  const sql=source("supabase/migrations/20261111161500_pickup_orders_scheduled_slots.sql");
  assert.match(sql,/unique\(tenant_id,user_id,request_id\)/);
  assert.match(sql,/insert into public\.so_audit/);
@@ -396,4 +397,14 @@ test("merchant service toggles cannot persist an unknown pickup status as disabl
  assert.match(pickup,/const snapshot=await rpc\("so_pickup_staff",[\s\S]*?if\(!isCurrent\(\)\)return;\s*pickupState\.staff=snapshot;staffPickupActor=actor/);
  assert.match(settings,/pickupEnabled===null\?[\s\S]*?reload-service-modes[\s\S]*?set-service-pickup/);
  assert.match(actions,/if\(a==="save-service-modes"\)\{await act\(async\(\)=>\{\s*if\(currentStaffPickupEnabled\(\)===null\)throw Error\([^\n]+\);[\s\S]*?rpc\("so_set_all_merchant_services"/);
+});
+
+test("a rejected concurrent pickup status reloads only data and never repeats the update",()=>{
+ const actions=source("saas/app/staff/pickup-order-status.js");
+ const ui=source("saas/app/pickup-mode.js");
+ assert.equal([...actions.matchAll(/rpc\("so_pickup_update"/g)].length,1);
+ assert.match(actions,/error\?\.message\?\.trim\(\)!==pickupOrderConflict\|\|!currentStaffOrderScope\(\)/);
+ assert.match(actions,/state\.staff=null;\s*await refresh\(\);/);
+ assert.match(actions,/清單已更新，請依最新狀態操作/);
+ assert.match(ui,/目前無法讀取取餐訂單[\s\S]*?btn\("重新讀取取餐訂單","pickup-refresh"/);
 });
