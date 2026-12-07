@@ -349,7 +349,11 @@ test("pickup regression: LINE group invitation, shared live socket and multi-var
  assert.equal(pickupCatalogDate("immediate","2026-11-19","2026-11-17"),"2026-11-17",
    "immediate orders should show today's remaining inventory");
  assert.equal(pickupCatalogDate("scheduled","2026-11-19","2026-11-17"),"2026-11-19");
- assert.match(pickup,/p_date:pickupCatalogDate\(next,pickupState.day,taipei\(\)\)/);
+ const catalog=source("saas/app/pickup-catalog.js");
+ assert.match(catalog,/day=pickupCatalogDate\(method,state.day,taipei\(\)\)/);
+ assert.match(catalog,/read\("so_pickup_public",\{p_slug:scope.slug,p_date:day\}\)/);
+ assert.match(catalog,/pending===request&&catalogScope\(state\)\?\.key===scope.key/);
+ assert.doesNotMatch(pickup,/rpc\("so_pickup_public"/,"all loader consumers share the scoped receipt");
 
 });
 

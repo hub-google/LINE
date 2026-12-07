@@ -42,7 +42,7 @@ try{
    }};
    authState.session={user};customerState.customer=live;customerState.publicBrandSlug=slug;
    lineState.lineLinkStatus='linked';lineState.lineConfig={};lineState.lineConfigSlug=slug;
-   pickupState.customer=pickup;pickupState.customerSlug=slug;pickupState.customerHistory={orders:[order],total:1};
+   pickupState.customerSlug=slug;pickupState.customerHistory={orders:[order],total:1};
    pickupState.method='immediate';
    lineState.supa={auth:{getSession:async()=>({data:{session:{user}}})},rpc:async(name,p={})=>{
     qa.calls.push({name,...p});
@@ -59,6 +59,7 @@ try{
      default:throw Error('unexpected fixture RPC '+name);
     }
    }};
+   await (await mod("pickup-catalog")).readPickupCatalog(pickupState,(await mod("data-loading")).rpc);
    render();
   },{id,at});
   const main=page.locator('#root'),cancel=main.getByRole('button',{name:'取消訂單',exact:true});
@@ -69,11 +70,13 @@ try{
    await main.locator('[data-act="pickup-option-open"]').click();
    await itemChoice.selectOption('0');
   }
+  const setupReads=await page.evaluate(()=>window.qa.calls);
+  assert.deepEqual(setupReads,[{name:"so_pickup_public",p_slug:"fixture-shop",p_date:"2026-12-07"}]);
   await page.clock.runFor(16000);
   assert.equal(await stale.count(),0,'after timeout the screen still says the order can be cancelled');
   await main.getByText(/取消期限已結束/).waitFor();
   assert.equal(await cancel.count(),0,'expired control must not remain advertised as a button');
-  assert.equal(await page.evaluate(()=>window.qa.calls.length),0,'display timer makes no RPCs');
+  assert.deepEqual(await page.evaluate(()=>window.qa.calls),setupReads,'display timer makes no RPCs');
   if(mode==='order'){
    assert.equal(await itemChoice.inputValue(),'0','updating an old order cannot clear a new item draft');
    await main.locator('[data-act="pickup-option-close"]').click();
@@ -83,7 +86,7 @@ try{
   await page.clock.setSystemTime(new Date(now+15001));
   await cancel.click();
   await main.getByText(/取消期限已結束/).waitFor();
-  assert.equal(await page.evaluate(()=>window.qa.calls.length),0,'a stale button cannot attempt a cancellation after the deadline');
+  assert.deepEqual(await page.evaluate(()=>window.qa.calls),setupReads,'a stale button cannot attempt a cancellation after the deadline');
   await page.evaluate(()=>window.qa.seed());await cancel.waitFor();
   await cancel.click();
   await page.locator('#action-feedback').getByText('訂單已取消',{exact:true}).waitFor();
