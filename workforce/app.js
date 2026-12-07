@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){app.scheduleMonthDay=null;wfPeriodCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){app.scheduleMonthDay=null;wfPeriodCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;app.attendanceDetailDraft=null;wfInvalidateAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -1225,7 +1225,7 @@ $('tenantPicker').onchange=async e=>{
  const tenant=e.target.value;
  if(tenant===app.tenantId)return;
  wfWorkspaceGeneration++;
- app.attendanceDetail=null;app.monthPreview=null;app.data=null;app.focusMember='';
+ app.attendanceDetail=null;app.attendanceDetailDraft=null;app.monthPreview=null;app.data=null;app.focusMember='';
  clearWorkforceQr();
  app.tenantId=tenant;closeModal();
  $('appContent').innerHTML='<div class="loading">切換企業，正在讀取資料...</div>';
@@ -1334,7 +1334,7 @@ $('overlay').addEventListener('submit',async e=>{
   }
  }catch(err){banner(err.message,true);submit.disabled=false;}
 });
-function logout(){wfAuthGeneration++;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});reload(true);banner('已登出企業模式');}
+function logout(){wfAuthGeneration++;app.attendanceDetailDraft=null;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});reload(true);banner('已登出企業模式');}
 try{const saved=wfReadAuth();if(saved?.token&&saved?.user){app.token=saved.token;app.user=saved.user;app.mode='real';app.tenantId='';}}catch{}
 if(wfMiniMode&&!app.token){app.mode='real';app.tenantId='';}
 reload(true);
@@ -4226,8 +4226,20 @@ document.addEventListener('click',async e=>{
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
+app.attendanceDetailDraft=null;
 let wfAttendanceDetailGeneration=0;
 const wfRawReportMaxRows=5000;
+// The weekly panel redraws the report tab. Keep unsubmitted detail filters separate
+// from verified/downloadable results, and never bring a draft to a different workspace.
+function wfAttendanceDetailDraftInScope(){
+ const draft=app.attendanceDetailDraft;
+ return draft?.scope===wfWorkspaceScope()&&draft.role===role()?draft.values:null;
+}
+function wfDetailFilterOptions(items,label,selected){
+ if(selected&&!items.some(item=>item.id===selected))
+  return '<option value="'+esc(selected)+'" selected disabled>原篩選已不可用，請重新選擇</option>'+options(items,label);
+ return options(items,label,selected);
+}
 function wfAttendanceDetailInScope(){
  const detail=app.attendanceDetail;
  if(detail?.scope!==wfWorkspaceScope())return null;
@@ -4538,6 +4550,8 @@ async function wfRunAttendanceQuery(weekly=null){
  };
  const assertCriteria=()=>{if(weekly)return weekly.check();if(JSON.stringify(wfReportDetailCriteria())!==criteriaKey)
   throw Error('篩選條件已變更，請重新查詢');};
+ if(!weekly&&['detailBranch','detailDepartment','detailMember'].some(id=>$(id)?.selectedOptions?.[0]?.disabled))
+  throw Error('原篩選條件已不可用，請重新選擇');
  if(!from||!to||to<from||dayAdd(from,30)<to)throw Error('查詢日期必須在連續 31 日內');
  if(jobTitle.length>80||leaveKind.length>48)throw Error('職稱或假別超過查詢長度');
  const isLeave=reportMode==='leave',compare=reportMode==='compare',extended=compare||weekly,ownOnly=mode!=='demo'&&!manager();
@@ -4647,6 +4661,7 @@ async function wfRunAttendanceQuery(weekly=null){
  if(weekly)return {people,entries,rows};
  app.attendanceDetail={...criteria,scope,criteriaKey,rows,eventCount:entries.length,generation,
   ...(isRaw?{rawRole,rawSnapshot:previewData}:{})};
+ app.attendanceDetailDraft=null;
  render();
 }
 const beforeAttendanceReport=reports;
@@ -4654,19 +4669,19 @@ reports=function(){
  beforeAttendanceReport();
  const me=app.mode==='demo'||manager()?app.data.members||[]:
   (app.data.members||[]).filter(m=>m.user_id===app.user?.id);
- const d=wfCurrentAttendanceDetail(),saved=wfAttendanceDetailInScope(),rows=d?.rows||[],
+ const d=wfCurrentAttendanceDetail(),saved=wfAttendanceDetailDraftInScope()||wfAttendanceDetailInScope(),rows=d?.rows||[],
   isLeave=saved?.mode==='leave',compare=saved?.mode==='compare',isRaw=saved?.mode==='events';
  const jobs=[...new Set(me.map(m=>m.job_title).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-TW'));
  const leaveKinds=[...new Set(['annual','personal','sick','other',...(app.data.leavePolicies||[]).map(p=>p.leave_kind)].filter(Boolean))];
  const dates='<div class="toolbar">'+
-  '<div class="field"><label for="detailFrom">起日</label><input type="date" id="detailFrom" value="'+esc(saved?.from||dayAdd(today(),-7))+'"></div>'+
-  '<div class="field"><label for="detailTo">迄日</label><input type="date" id="detailTo" value="'+esc(saved?.to||today())+'"></div>'+
+  '<div class="field"><label for="detailFrom">起日</label><input type="date" id="detailFrom" value="'+esc(saved?.from??dayAdd(today(),-7))+'"></div>'+
+  '<div class="field"><label for="detailTo">迄日</label><input type="date" id="detailTo" value="'+esc(saved?.to??today())+'"></div>'+
   '<div class="field"><label for="detailBranch">分店</label><select id="detailBranch"><option value="">全部</option>'+
-  options(app.data.branches||[],x=>x.name,saved?.branchId)+'</select></div>'+
+  wfDetailFilterOptions(app.data.branches||[],x=>x.name,saved?.branchId)+'</select></div>'+
   '<div class="field"><label for="detailDepartment">部門</label><select id="detailDepartment"><option value="">全部</option>'+
-  options(app.data.departments||[],x=>x.name,saved?.departmentId)+'</select></div>'+
+  wfDetailFilterOptions(app.data.departments||[],x=>x.name,saved?.departmentId)+'</select></div>'+
   '<div class="field"><label for="detailMember">員工</label><select id="detailMember"><option value="">全部</option>'+
-  options(me,x=>x.display_name,saved?.memberId)+'</select></div>'+
+  wfDetailFilterOptions(me,x=>x.display_name,saved?.memberId)+'</select></div>'+
   '<div class="field"><label for="detailJobTitle">職稱</label><input id="detailJobTitle" maxlength="80" list="detailJobTitles" placeholder="全部職稱" value="'+esc(saved?.jobTitle||'')+'">'+
   '<datalist id="detailJobTitles">'+jobs.map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist></div>'+
   '<div class="field"><label for="detailMode">明細種類</label><select id="detailMode"><option value="punch">打卡配對工時</option>'+
@@ -4695,6 +4710,8 @@ reports=function(){
 for(const event of ['input','change'])$('appContent').addEventListener(event,e=>{
  if(!['detailFrom','detailTo','detailBranch','detailDepartment','detailMember','detailJobTitle','detailMode','detailLeaveKind'].includes(e.target.id))return;
  const c=wfReportDetailCriteria(),leave=$('detailLeaveField');
+ app.attendanceDetailDraft={scope:wfWorkspaceScope(),role:role(),
+  values:{...c,leaveKind:$('detailLeaveKind')?.value.trim()||''}};
  if(leave)leave.hidden=c.mode!=='leave';
  wfInvalidateAttendanceDetail('條件已變更，請重新查詢，再查看或下載明細。',c.mode);
 });
