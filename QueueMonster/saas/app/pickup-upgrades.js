@@ -35,7 +35,8 @@ export function pickupRemove(cart,id){
   cart[key].qty-=1;if(cart[key].qty<=0)delete cart[key];
 }
 export function pickupSpecsLabel(line){
-  const names=(line.options||[]).map(o=>o.choice_name||o.name).filter(Boolean);
+  const names=(Array.isArray(line?.options)?line.options:[])
+    .map(o=>o?.choice_name||o?.name).filter(name=>typeof name==="string"&&name);
   return names.length?"（"+names.join("／")+"）":"";
 }
 // Easy editor format:
@@ -103,16 +104,19 @@ export function pickupGroupLeaveUrl(href){
 // specification of a product. Never silently substitute a renamed choice.
 export function pickupRestoreOrder(lines,items=[]){
  const byId=new Map(items.map(x=>[x.id,x]));
+ const index=v=>(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0)||
+  (typeof v==="string"&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v)));
  const cart={},used=new Map();
  let skipped=0;
  for(const line of Array.isArray(lines)?lines:[]){
   const item=byId.get(line?.id);
   if(!item){skipped++;continue;}
-  const selections=(Array.isArray(line.options)?line.options:[])
-    .map(x=>({group:Number(x.group),choice:Number(x.choice)}));
+  const options=line.options??[];
+  if(!Array.isArray(options)||!Array.from(options).every(x=>index(x?.group)&&index(x?.choice))){skipped++;continue;}
+  const selections=options.map(x=>({group:Number(x.group),choice:Number(x.choice)}));
   const resolved=pickupChosen(item,selections);
   const unchanged=resolved.length===selections.length &&
-    (line.options||[]).every((x,i)=>!x.group_name&&!x.choice_name||
+    options.every((x,i)=>!x.group_name&&!x.choice_name||
       ((!x.group_name||x.group_name===resolved[i]?.group_name)&&
        (!x.choice_name||x.choice_name===resolved[i]?.choice_name)));
   const required=(item.pickup_options||[]).every((g,i)=>

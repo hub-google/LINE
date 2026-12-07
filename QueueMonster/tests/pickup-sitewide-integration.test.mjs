@@ -412,3 +412,19 @@ test("a rejected concurrent pickup status reloads only data and never repeats th
  assert.match(actions,/清單已更新，請依最新狀態操作/);
  assert.match(ui,/目前無法讀取取餐訂單[\s\S]*?btn\("重新讀取取餐訂單","pickup-refresh"/);
 });
+
+test("C08 repeat ordering skips malformed historical options without losing current available items",async()=>{
+ const {pickupRestoreOrder,pickupCartCount,pickupSpecsLabel}=await import("../saas/app/pickup-upgrades.js");
+ const items=[{id:"tea",pickup_options:[{name:"甜度",choices:[{name:"無糖"}]}]},
+  {id:"bun",daily_remaining:4}];
+ const valid={id:"bun",qty:2,options:[]};
+ for(const options of [{},[null],[{group:null,choice:0}],[{group:"",choice:0}]]){
+  const old={id:"tea",qty:1,options};
+  const restored=pickupRestoreOrder([old,valid],items);
+  assert.equal(restored.skipped,1);
+  assert.equal(pickupCartCount(restored.cart),2);
+  assert.equal(pickupSpecsLabel(old),"");
+ }
+ assert.equal(pickupSpecsLabel({options:[null,{choice_name:"無糖"}]}),"（無糖）");
+ assert.equal(pickupCartCount(pickupRestoreOrder([{id:"tea",qty:1,options:[{group:"0",choice:0}]}],items).cart),1);
+});
