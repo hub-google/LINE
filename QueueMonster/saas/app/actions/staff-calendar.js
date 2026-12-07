@@ -1,3 +1,4 @@
+import {historyDefaultFilters,readHistoryFilterDraft,readyHistoryBookingReceipt} from "../history-booking-filters.js";
 import {calendarState} from "../state/calendarState.js";
 import {routeState} from "../state/routeState.js";
 import {staffHistoryState} from "../state/staffHistoryState.js";
@@ -49,25 +50,22 @@ if(a==="pickup-calendar-prev"||a==="pickup-calendar-next"){
    void loadBookingCalendar(target);return true;
   }
   if(a==="historical-search"){
-    const search=val("historical-booking-search").trim();
-    const from=val("historical-booking-from"),to=val("historical-booking-to");
+    const filters=readHistoryFilterDraft(),{p_search:search,p_date_from:from,p_date_to:to}=filters;
     if(search.length>100){showActionFeedback("搜尋最多 100 字","error");return true;}
     if(from&&to&&from>to){showActionFeedback("結束日期不能早於開始日期","error");return true;}
-    staffHistoryState.historicalBookingQuery=search;staffHistoryState.historicalBookingStart=from;staffHistoryState.historicalBookingEnd=to;
-    staffHistoryState.historicalBookingStatus=val("historical-booking-status");
-    staffHistoryState.historicalBookingDeleted=val("historical-booking-deleted");
+    staffHistoryState.historicalBookingFilters=filters;staffHistoryState.historicalBookingDraft=filters;
     staffHistoryState.historicalBookingPage=1;void searchHistoricalBookings(1);return true;
   }
   if(a==="historical-export"){void exportHistoricalBookings();return true;}
   if(a==="historical-reset"){
-    staffHistoryState.historicalBookingQuery="";staffHistoryState.historicalBookingStart="";staffHistoryState.historicalBookingEnd="";
-    staffHistoryState.historicalBookingStatus="ALL";staffHistoryState.historicalBookingDeleted="active";staffHistoryState.historicalBookingPage=1;
+    staffHistoryState.historicalBookingFilters=historyDefaultFilters;staffHistoryState.historicalBookingDraft=historyDefaultFilters;
+    staffHistoryState.historicalBookingPage=1;
     void searchHistoricalBookings(1);return true;
   }
   if(a==="historical-prev"||a==="historical-next"){
-    if(staffHistoryState.historicalBookingLoading||!staffHistoryState.historicalBookingResult)return true;
+    const receipt=readyHistoryBookingReceipt();if(!receipt)return true;
     const candidate=staffHistoryState.historicalBookingPage+(a==="historical-prev"?-1:1);
-    const max=Math.max(1,Math.ceil(Number(staffHistoryState.historicalBookingResult.total||0)/25));
+    const max=Math.max(1,Math.ceil(Number(receipt.result.total||0)/25));
     if(candidate<1||candidate>max)return true;
     void searchHistoricalBookings(candidate);return true;
   }

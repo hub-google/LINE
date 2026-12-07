@@ -23,6 +23,7 @@ import {refreshServiceSlots} from "./customer-booking.js";
 import {availableUnits,sessionsOf,unitList} from "./service-units.js";
 import {render} from "./staff-layout.js";
 import {searchHistoricalBookings} from "./staff-history.js";
+import {historyBookingReceipt} from "./history-booking-filters.js";
 import {loadBookingCalendar} from "./booking-calendar.js";
 import {loadStaffAnalytics} from "./staff/analytics.js";
 import {stopCrossQueueRealtime,syncCrossQueueRealtime} from "./cross-store.js";
@@ -197,7 +198,7 @@ export async function load(){feedbackState.err="";try{
   }
   await loadPickupData();
  }catch(e){feedbackState.err=customerFacingError(e)}render();
- if(routeState.view==="staff"&&staffState.staffTab==="bookings"&&staffHistoryState.historicalBookingResult&&staffHistoryState.historicalBookingTenant===routeState.slug)
+ if(historyBookingReceipt())
    void searchHistoricalBookings(staffHistoryState.historicalBookingPage);
  if(routeState.view==="staff"&&staffState.staffTab==="calendar"&&staffState.staff)void loadBookingCalendar(calendarState.calendarPage);
  if(routeState.view==="customer"&&routeState.customerTab==="reserve"&&lineState.lineLinkStatus==="linked"&&!serviceUnitsState.unitEnabled()){

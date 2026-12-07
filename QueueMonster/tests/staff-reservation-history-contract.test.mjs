@@ -41,9 +41,10 @@ test("staff page uses server result, not 500-record client worklist, to search a
  assert.match(app,/function historyBookingResultHtml\(\)/);
  assert.match(app,/async function searchHistoricalBookings\(page=historicalBookingPage\)/);
  assert.match(app,/rpc\("so_staff_reservation_search",\{/);
- assert.match(app,/p_slug:merchant,p_search:historicalBookingQuery/);
- assert.match(app,/p_date_from:historicalBookingStart\|\|null,p_date_to:historicalBookingEnd\|\|null/);
- assert.match(app,/p_status:historicalBookingStatus,p_deleted:historicalBookingDeleted/);
+ assert.match(app,/const query=\{p_slug:merchant,\.\.\.\(historicalBookingFilters\|\|historyDefaultFilters\)\}/);
+ const filters=readFileSync(path.join(root,"saas/app/history-booking-filters.js"),"utf8");
+ for(const [key,field] of Object.entries({p_search:"search",p_date_from:"from",p_date_to:"to",p_status:"status",p_deleted:"deleted"}))
+  assert.ok(filters.includes(key+':"historical-booking-'+field+'"'),key+" must use its own filter field");
  assert.match(app,/p_page:page,p_page_size:25/);
  assert.match(app,/function staffRender\(\)/);
  assert.match(app,/完整預約歷史/);
@@ -51,7 +52,8 @@ test("staff page uses server result, not 500-record client worklist, to search a
  assert.match(app,/if\(a==="historical-reset"\)/);
  assert.match(app,/if\(a==="historical-prev"\|\|a==="historical-next"\)/);
  assert.match(app,/historicalBookingToken/);
- assert.match(app,/historicalBookingTenant===slug/);
+ assert.match(app,/scope!==historyBookingScope\(\)/);
+ assert.match(app,/if\(historyBookingReceipt\(\)\)\s*void searchHistoricalBookings/);
 });
 
 test("historical page displays precise total, safe record details and paging controls",()=>{
@@ -63,6 +65,7 @@ test("historical page displays precise total, safe record details and paging con
     created_at:"2026-11-03T04:00:07Z",reference_code:"20261103120007000A02C",round:3,
     status:"CONFIRMED",selected_items:[],deleted_at:null}]},
   historicalBookingLoading:false,historicalBookingError:"",
+  historyBookingReceipt:()=>({result:ctx.historicalBookingResult}),
   esc:x=>String(x??"").replaceAll("<","&lt;"),formatTaipeiCreated:x=>String(x),
   selectedItemsHtml:()=>"",tag:s=>s,btn:(label,action,variant,disabled)=>`[${label}:${action}:${disabled||"enabled"}]`,
   Number,Array,Math,String

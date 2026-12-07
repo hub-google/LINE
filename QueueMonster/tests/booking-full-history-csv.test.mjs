@@ -31,7 +31,9 @@ test("full-history export pages through authorized RPC and aborts on changing da
  assert.match(app,/Number\(data\?\.total\)!==total/);
  assert.match(app,/if\(ids\.has\(record\.id\)\)throw/);
  assert.match(app,/if\(records\.length!==total\)throw/);
- assert.match(app,/historicalBookingDeleted!=="active"&&!confirm/);
+ assert.match(app,/query\.p_deleted!=="active"&&!confirm/);
+ assert.match(app,/const receipt=readyHistoryBookingReceipt\(\)/);
+ assert.match(app,/readyHistoryBookingReceipt\(\)!==receipt\|\|Number\(data\?\.total\)!==total/);
  assert.match(app,/link\.download="LINE_booking_history_"/);
  assert.match(app,/if\(a==="historical-export"\)\{void exportHistoricalBookings\(\);return true;\}/);
  assert.match(app,/單次最多匯出 20,000 筆/);

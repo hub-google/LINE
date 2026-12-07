@@ -1,3 +1,4 @@
+import {historyBookingReceipt,historyBookingScope,historyDefaultFilters,readyHistoryBookingReceipt} from "./history-booking-filters.js";
 import {feedbackState} from "./state/feedbackState.js";
 import {routeState} from "./state/routeState.js";
 import {staffHistoryState} from "./state/staffHistoryState.js";
@@ -49,26 +50,24 @@ export async function exportHistoricalBookings(){
  if(routeState.view!=="staff"||staffState.staffTab!=="bookings"||!["OWNER","MANAGER","PLATFORM"].includes(staffState.staff?.role)){
   showActionFeedback("僅企業管理者可匯出預約資料。","error");return;
  }
- if(staffHistoryState.historicalBookingLoading||!staffHistoryState.historicalBookingResult){
+ const receipt=readyHistoryBookingReceipt();
+ if(!receipt){
   showActionFeedback("請先完成完整歷史搜尋，再匯出符合條件的結果。","error");return;
  }
- const total=Number(staffHistoryState.historicalBookingResult.total||0);
+ const {query}=receipt,merchant=query.p_slug;
+ const total=Number(receipt.result.total||0);
  if(!Number.isInteger(total)||total<0||total>20000){
   showActionFeedback("最多一次匯出 20,000 筆；請縮小日期或搜尋條件後重試。","error");return;
  }
  if(total===0){showActionFeedback("沒有符合條件的預約可匯出。","warning");return;}
- if(staffHistoryState.historicalBookingDeleted!=="active"&&!confirm("匯出內容包含已隱藏於顧客端的預約，確定繼續嗎？"))return;
- const merchant=routeState.slug;
- const query={p_slug:merchant,p_search:staffHistoryState.historicalBookingQuery,
-  p_date_from:staffHistoryState.historicalBookingStart||null,p_date_to:staffHistoryState.historicalBookingEnd||null,
-  p_status:staffHistoryState.historicalBookingStatus,p_deleted:staffHistoryState.historicalBookingDeleted};
+ if(query.p_deleted!=="active"&&!confirm("匯出內容包含已隱藏於顧客端的預約，確定繼續嗎？"))return;
  feedbackState.busy=true;showActionFeedback("正在整理符合條件的預約紀錄…","pending");
  try{
   const records=[],ids=new Set();
   const pages=Math.ceil(total/100);
   for(let page=1;page<=pages;page++){
    const data=await rpc("so_staff_reservation_search",{...query,p_page:page,p_page_size:100});
-   if(merchant!==routeState.slug||Number(data?.total)!==total)
+   if(readyHistoryBookingReceipt()!==receipt||Number(data?.total)!==total)
     throw Error("搜尋結果在匯出期間發生變動；請重新查詢後匯出，避免資料缺漏。");
    for(const record of data.items||[]){
     if(ids.has(record.id))throw Error("預約排序在匯出期間發生變動，請重新查詢後重試。");
@@ -135,7 +134,7 @@ export async function loadCustomerHistory(page=1){
 }
 
 export function historyBookingResultHtml(){
- const data=staffHistoryState.historicalBookingResult;
+ const data=historyBookingReceipt()?.result;
  if(staffHistoryState.historicalBookingLoading)return '<p class="muted" role="status">正在查詢資料，請稍後…</p>';
  if(staffHistoryState.historicalBookingError)return '<p class="alert" role="alert">'+esc(staffHistoryState.historicalBookingError)+'</p>';
  if(!data)return '<p class="muted">按「查詢完整歷史」開始搜尋。</p>';
@@ -157,27 +156,25 @@ export function historyBookingResultHtml(){
 }
 
 export async function searchHistoricalBookings(page=staffHistoryState.historicalBookingPage){
- const request=++staffHistoryState.historicalBookingToken,merchant=routeState.slug;
- if(routeState.view!=="staff"||!staffState.staff?.tenant||!authReady()){
-  staffHistoryState.historicalBookingResult=null;staffHistoryState.historicalBookingError="請先完成店員登入並選擇可管理的門市";render();return;
+ const request=++staffHistoryState.historicalBookingToken,merchant=routeState.slug,scope=historyBookingScope();
+ if(!scope||!authReady()){
+  staffHistoryState.historicalBookingLoading=false;staffHistoryState.historicalBookingReceipt=null;staffHistoryState.historicalBookingError="請先完成店員登入並選擇可管理的門市";render();return;
  }
  staffHistoryState.historicalBookingLoading=true;staffHistoryState.historicalBookingError="";render();
  try{
-  const result=await rpc("so_staff_reservation_search",{
-   p_slug:merchant,p_search:staffHistoryState.historicalBookingQuery,
-   p_date_from:staffHistoryState.historicalBookingStart||null,p_date_to:staffHistoryState.historicalBookingEnd||null,
-   p_status:staffHistoryState.historicalBookingStatus,p_deleted:staffHistoryState.historicalBookingDeleted,
-   p_page:page,p_page_size:25
-  });
-  if(request!==staffHistoryState.historicalBookingToken||merchant!==routeState.slug||routeState.view!=="staff")return;
-  staffHistoryState.historicalBookingResult=result;staffHistoryState.historicalBookingPage=page;staffHistoryState.historicalBookingTenant=merchant;
+  const query={p_slug:merchant,...(staffHistoryState.historicalBookingFilters||historyDefaultFilters)};
+  const result=await rpc("so_staff_reservation_search",{...query,p_page:page,p_page_size:25});
+  if(request!==staffHistoryState.historicalBookingToken||scope!==historyBookingScope())return;
+  if(!Array.isArray(result?.items))throw Error("沒有收到完整的預約搜尋結果，請重新查詢。");
+  staffHistoryState.historicalBookingPage=page;
+  staffHistoryState.historicalBookingReceipt={scope,query,result};
  }catch(e){
-  if(request!==staffHistoryState.historicalBookingToken||merchant!==routeState.slug)return;
-  staffHistoryState.historicalBookingResult=null;staffHistoryState.historicalBookingError=e?.message||"無法取得完整預約歷史";
+  if(request!==staffHistoryState.historicalBookingToken||scope!==historyBookingScope())return;
+  staffHistoryState.historicalBookingReceipt=null;staffHistoryState.historicalBookingError=e?.message||"無法取得完整預約歷史";
  }finally{
-  if(request===staffHistoryState.historicalBookingToken&&merchant===routeState.slug){
+  if(request===staffHistoryState.historicalBookingToken){
    staffHistoryState.historicalBookingLoading=false;
-   if(routeState.view==="staff"&&staffState.staffTab==="bookings")render();
+   if(scope===historyBookingScope())render();
   }
  }
 }

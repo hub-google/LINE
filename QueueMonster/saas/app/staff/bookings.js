@@ -1,3 +1,4 @@
+import {historyBookingReceipt,historyFilterDraft,historyNeedsSearch} from "../history-booking-filters.js";
 import {bookingState} from "../state/bookingState.js";
 
 import {routeState} from "../state/routeState.js";
@@ -11,6 +12,7 @@ import {numberSettingsPanel} from "../number-settings.js";
 
 import {staffListPage} from "../staff-list.js";
 export function renderStaffBookings({openBookings,doneBookings,deletedBookings,isManager,pendingBookings,t,html}){
+ const historyDraft=historyFilterDraft(),historyDirty=historyNeedsSearch(historyDraft);
   const unitMatch=x=>!serviceUnitsState.unitEnabled()||!bookingState.bookingUnitFilter||x.service_unit_id===bookingState.bookingUnitFilter;
   const visibleOpen=openBookings.filter(x=>staffBookingMatches(x)&&unitMatch(x));
   const visibleDone=doneBookings.filter(x=>staffBookingMatches(x)&&unitMatch(x));
@@ -55,19 +57,22 @@ export function renderStaffBookings({openBookings,doneBookings,deletedBookings,i
     '<p class="staff-help">顧客不會看到這些預約，也不會收到刪除通知。取消勾選即可恢復。</p>'+
     (visibleDeleted.length?staffListPage(visibleDeleted,"booking-deleted",card):'<p class="muted">目前沒有已刪除預約。</p>'))+
    box("完整預約歷史",'<p class="small">查詢全部歷史；僅供查閱，不修改狀態或發送通知。</p>'+
-    '<div class="grid3"><div>'+field("姓名、編號、參考碼、服務","historical-booking-search",staffHistoryState.historicalBookingQuery,"search",'maxlength="100"')+'</div>'+
-    '<div>'+field("預約日期起","historical-booking-from",staffHistoryState.historicalBookingStart,"date")+'</div>'+
-    '<div>'+field("預約日期迄","historical-booking-to",staffHistoryState.historicalBookingEnd,"date")+'</div></div>'+
+    '<div class="grid3"><div>'+field("姓名、編號、參考碼、服務","historical-booking-search",historyDraft.p_search,"search",'maxlength="100"')+'</div>'+
+    '<div>'+field("預約日期起","historical-booking-from",historyDraft.p_date_from||"","date")+'</div>'+
+    '<div>'+field("預約日期迄","historical-booking-to",historyDraft.p_date_to||"","date")+'</div></div>'+
     '<div class="grid"><div><label for="historical-booking-status">預約狀態</label><select id="historical-booking-status" class="field">'+
       [["ALL","全部狀態"],["CONFIRMED","已預約"],["CHECKED_IN","已報到"],["COMPLETED","已完成"],["NO_SHOW","未到"],["CANCELLED","已取消"]].map(([v,label])=>
-       '<option value="'+v+'" '+(staffHistoryState.historicalBookingStatus===v?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
+       '<option value="'+v+'" '+(historyDraft.p_status===v?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
     '<div><label for="historical-booking-deleted">顧客端隱藏狀態</label><select id="historical-booking-deleted" class="field">'+
      [["active","未刪除"],["deleted","已刪除"],["all","全部（含已刪除）"]].map(([v,label])=>
-      '<option value="'+v+'" '+(staffHistoryState.historicalBookingDeleted===v?"selected":"")+'>'+label+'</option>').join("")+'</select></div></div>'+
+      '<option value="'+v+'" '+(historyDraft.p_deleted===v?"selected":"")+'>'+label+'</option>').join("")+'</select></div></div>'+
     '<div class="staff-actionbar">'+btn("查詢完整歷史","historical-search","primary")+
       btn("重設歷史篩選","historical-reset","outline")+
-      (isManager&&staffHistoryState.historicalBookingResult?btn("匯出完整搜尋結果 CSV","historical-export","secondary"):"")+
-      '</div><p class="small">單次最多匯出 20,000 筆，超過請分日期下載，不會截斷。</p>'+historyBookingResultHtml())+numberSettingsPanel("booking",t,isManager);
+      (isManager&&historyBookingReceipt()?btn("匯出完整搜尋結果 CSV","historical-export","secondary",
+        historyDirty||staffHistoryState.historicalBookingLoading?"disabled":""):"")+
+      '</div><p class="small">單次最多匯出 20,000 筆，超過請分日期下載，不會截斷。</p>'+
+      '<p id="historical-booking-filter-hint" class="muted" role="status"'+(historyDirty?'':' hidden')+'>查詢條件已變更，請先按「查詢完整歷史」再翻頁或匯出。</p>'+
+      '<div id="historical-booking-results"'+(historyDirty?' hidden':'')+'>'+historyBookingResultHtml()+'</div>')+numberSettingsPanel("booking",t,isManager);
 
 return html;
 }

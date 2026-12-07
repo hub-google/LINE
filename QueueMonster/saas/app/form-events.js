@@ -1,3 +1,4 @@
+import {trackHistoryFilterInput} from "./history-booking-filters.js";
 import {bookingState} from "./state/bookingState.js";
 import {calendarState} from "./state/calendarState.js";
 import {customerState} from "./state/customerState.js";
@@ -28,6 +29,7 @@ import {customerNoticeSuffix,notifyLineCalled,sendLineNotice} from "./line-sessi
 export function initializeFormEvents(){
 document.addEventListener("input",ev=>{
  const el=ev.target;
+ trackHistoryFilterInput(el);
  if(el?.id==="customer-party")syncBookingPartyInput(el.value);
  if(el?.id==="customer-book-name"||el?.id==="customer-book-phone"){
    if(el.id==="customer-book-name")bookingState.bookingContactName=el.value;
@@ -38,6 +40,7 @@ document.addEventListener("input",ev=>{
 });
 document.addEventListener("change",async ev=>{
  const el=ev.target;
+ trackHistoryFilterInput(el);
  if(el.dataset.menuChoice){
    const flow=el.dataset.menuChoice;
    const list=flow==="booking"?bookingState.bookingChosenItems:flow==="queue"?queueState.queueChosenItems:bookingState.editChosenItems;
