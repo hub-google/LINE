@@ -398,7 +398,11 @@ test('shift history forgery or malformed dates fail rather than show partial or 
 
 function calendarExportFixture({role='manager',send,mode='real',date='2027-01-20',view='day'}={}){
  const tenant=draftId(70),own=draftId(71),user=draftId(72),other=draftId(73),branch=draftId(74);
- const calls=[],downloads=[],roles={value:role};
+ const calls=[],downloads=[],printed=[],mounted=new Map(),listeners=new Map(),roles={value:role};
+ const doc={body:{appendChild(el){if(el.id)mounted.set(el.id,el);}},
+  getElementById:id=>mounted.get(id),createElement:()=>({click(){downloads.at(-1).name=this.download;},remove(){mounted.delete(this.id);}})};
+ const win={addEventListener:(type,f)=>listeners.set(type,f),removeEventListener:(type,f)=>{if(listeners.get(type)===f)listeners.delete(type);},
+  print(){printed.push(doc.getElementById('wfSchedulePrintSheet').innerHTML);listeners.get('afterprint')();}};
  const state={tab:'schedule',date,scheduleView:view,tenantId:tenant,user:{id:user},mode,token:'fixture',data:{shifts:[]}};
  const a=app.indexOf('function exportCalendar()'),b=app.indexOf('function dateCard(',a);
  const c=app.indexOf('function wfStaffingDays('),d=app.indexOf('function wfStaffingWindows(',c);
@@ -406,7 +410,7 @@ function calendarExportFixture({role='manager',send,mode='real',date='2027-01-20
  assert.ok(a>0&&b>a&&c>0&&d>c&&p>0&&q>p&&app.slice(a,b).includes('wfExportScopedSchedule'));
  const code=app.slice(a,b)+app.slice(c,d)+app.slice(p,q)+';return {exportCalendar,wfExportScopedSchedule,wfCancelledPanel,wfReadCancelledHistory};';
  const personRows=[{id:own,tenant_id:tenant,employee_code:'0001',display_name:'虛構員工'},{id:other,tenant_id:tenant,employee_code:'QA-2',display_name:'另一位'}];
- const env=new Function('app','wfWorkspaceScope','role','query','dayAdd','taiStamp','reportCell','wfDetailXlsxBlob','Blob','URL','document','setTimeout','calendarRows','render','person','branch','panel','table','tr','esc','status',code)(
+ const env=new Function('app','wfWorkspaceScope','role','query','dayAdd','taiStamp','reportCell','wfDetailXlsxBlob','Blob','URL','document','setTimeout','calendarRows','render','person','branch','panel','table','tr','esc','status','window',code)(
   state,()=>state.tenantId+'|'+state.user.id,()=>roles.value,
   async(name,params)=>{
    const qp=new URLSearchParams(params);calls.push([name,qp]);
@@ -428,10 +432,10 @@ function calendarExportFixture({role='manager',send,mode='real',date='2027-01-20
   (rows,sheet)=>({rows,sheet}),
   class{constructor(parts){this.text=parts[0];}},
   {createObjectURL:b=>{downloads.push({payload:b});return 'fixture-url';},revokeObjectURL:()=>{}},
-  {createElement:()=>({click(){downloads.at(-1).name=this.download;},remove(){}}),body:{appendChild(){}}},
+  doc,
   ()=>{},()=>[],()=>{},id=>personRows.find(m=>m.id===id),()=>({name:'虛構分店'}),
-  (title,body,actions)=>title+'|'+actions+body,(title,rows)=>rows.join('~'),r=>r.join('|'),String,String);
- return {env,state,calls,downloads,roles};
+  (title,body,actions)=>title+'|'+actions+body,(title,rows)=>rows.join('~'),r=>r.join('|'),String,String,win);
+ return {env,state,calls,downloads,roles,printed,mounted,listeners};
 }
 test('same scoped manager day yields equal CSV/XLSX rows with explicit draft and full overnight span',async()=>{
  const f=calendarExportFixture();
@@ -488,6 +492,33 @@ test('incomplete names, a capped demo snapshot, or stale scope/date cannot downl
  }
 });
 
+
+test('schedule print gets the missing selected-period rows, does not print UI and disposes its document',async()=>{
+ const f=calendarExportFixture();
+ assert.deepEqual(f.state.data.shifts,[],'the calendar snapshot has no shifts');
+ await f.env.wfExportScopedSchedule('print');
+ assert.equal(f.printed.length,1);
+ assert.match(f.printed[0],/2027-01-20.*2 筆班次/);
+ assert.match(f.printed[0],/另一位.*草稿/);
+ assert.match(f.printed[0],/虛構員工.*2027-01-21T02:00:00.*已發布/);
+ assert.doesNotMatch(f.printed[0],/data-action|取消班次|新增班次/);
+ assert.equal(f.mounted.size,0);assert.equal(f.listeners.size,0);
+ const employee=calendarExportFixture({role:'employee'});
+ await employee.env.wfExportScopedSchedule('print');
+ assert.match(employee.printed[0],/1 筆班次/);assert.doesNotMatch(employee.printed[0],/另一位|草稿/);
+});
+test('a print read failure or role change must not open the native print dialog',async()=>{
+ const broken=calendarExportFixture({send:t=>{if(t==='wm_shifts')throw Error('unavailable');}});
+ await assert.rejects(broken.env.wfExportScopedSchedule('print'),/unavailable/);
+ assert.equal(broken.printed.length,0);assert.equal(broken.mounted.size,0);
+ let started,release;
+ const began=new Promise(r=>{started=r;}),waiting=new Promise(r=>{release=r;});
+ const f=calendarExportFixture({send:t=>{if(t==='wm_shifts'){started();return waiting;}}});
+ const request=f.env.wfExportScopedSchedule('print');await began;
+ f.roles.value='employee';release([]);
+ await assert.rejects(request,/範圍已變更/);
+ assert.equal(f.printed.length,0);assert.equal(f.mounted.size,0);
+});
 
 const cancelled=(scope,overrides={})=>({id:draftId(91),tenant_id:scope.tenant,member_id:scope.other,branch_id:scope.branch,
  status:'cancelled',starts_at:'2027-01-20T23:30:00+08:00',ends_at:'2027-01-21T02:00:00+08:00',...overrides});
