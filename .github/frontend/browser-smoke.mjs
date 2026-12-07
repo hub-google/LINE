@@ -775,12 +775,30 @@ try{
  await page.locator('[data-act="review-order"]').click();
  await page.locator('[data-act="order-submit"]').click();
  assert.match(await page.locator('#root').innerText(),/B003/);
- assert.match(await page.locator('#notifications').innerText(),/訂餐已送出/);
+ const noticePanel=page.locator('#notifications');
+ const noticeBell=page.locator('#root').getByRole('button',{name:'查看通知示意',exact:true});
+ const mobileCancellation=page.locator('#root [data-act="cancel-order"][data-id="B003"]');
+ assert.equal(await noticePanel.getAttribute('aria-expanded'),'false','A new notice must not automatically cover the phone controls');
+ assert.equal(await noticePanel.evaluate(el=>getComputedStyle(el).pointerEvents),'none','A closed notice panel cannot intercept taps');
+ assert.equal(await noticeBell.locator('.mobile-bell-count').innerText(),'1','New order notice must still be discoverable');
+ await mobileCancellation.click({trial:true}); // Prove the tap can reach the control without actually cancelling the order.
+ await noticeBell.click();
+ assert.equal(await noticePanel.getAttribute('aria-expanded'),'true','The bell opens the mobile notice');
+ const orderNotice=noticePanel.locator('.demo-message').filter({hasText:'訂餐已送出'});
+ await orderNotice.waitFor({state:'visible'});
+ assert.match(await orderNotice.innerText(),/訂餐已送出[\s\S]*B003/);
+ await noticePanel.getByRole('button',{name:'收起',exact:true}).click();
+ assert.equal(await noticePanel.getAttribute('aria-expanded'),'false','The customer can return to the order');
  await page.clock.fastForward(16000);
  await page.locator('[data-role="staff"]').click();
  assert.match(await page.locator('#root').innerText(),/取餐訂單管理/);
  await page.locator('[data-act="order-status"][data-id="B003"][data-value="READY"]').click();
- assert.match(await page.locator('#notifications').innerText(),/待取/);
+ assert.match(await page.locator('#root [role="status"]').innerText(),/B003 已更新為 已完成待取/);
+ assert.equal(await noticePanel.getAttribute('aria-expanded'),'false','Merchant actions must not automatically block the phone UI either');
+ await noticeBell.click();
+ const readyNotice=noticePanel.locator('.demo-message').filter({hasText:'取餐訂單狀態更新'});
+ await readyNotice.waitFor({state:'visible'});
+ assert.match(await readyNotice.innerText(),/取餐訂單狀態更新[\s\S]*B003[\s\S]*已完成待取/);
  console.log('Mobile DEMO order and merchant notification preview passed.');
 
  assert.deepEqual(missing,[],'Missing local build assets');assert.deepEqual(errors,[],'Browser runtime errors');
