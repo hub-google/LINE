@@ -269,7 +269,8 @@ function schedule(){
   const first=date.slice(0,7)+'-01',dow=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
   days=Array.from({length:42},(_,i)=>dayAdd(first,i-dow));
  }else days=Array.from({length:7},(_,i)=>dayAdd(mon,i));
- heading(manager()?'<button class="btn primary" data-action="newShift">＋ 新增班次</button>':'');
+ heading(manager()?'<button class="btn primary" data-action="newShift"'+
+  (focus?' aria-label="'+esc(focus)+' 新增班次"':'')+'>＋ 新增班次</button>':'');
  const cards=days.map((day,index)=>dateCard(day,view,byDay.get(day)||[],index,focus)).join('');
  const grid=view==='week'?'<div class="schedule-week">'+cards+'</div>':view==='month'?
   '<p class="muted wf-month-guide">選一天可查看該日起班的完整明細。列印與匯出仍包含整月可見班次。</p>'+
@@ -815,7 +816,7 @@ function modalForm(name,fields,submit='儲存'){return '<form data-form="'+name+
 function input(name,type='text',value='',extras=''){return '<input id="'+name+'" name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+extras+(name==='notes'?'':' required')+'>';}
 function selectField(name,html){return '<select id="'+name+'" name="'+name+'" required>'+html+'</select>';}
 function showShift(){
- const day=app.date;
+ const day=wfScheduleMonthFocus()||app.date;
  const body=modalForm('shift',[
  {name:'member_id',label:'員工',html:memberFilter(getSelected())},
  {name:'branch_id',label:'上班分店',html:branchFilter()},
@@ -824,7 +825,8 @@ function showShift(){
  {name:'status',label:'狀態',html:selectField('status','<option value="published">立即發布</option><option value="draft">儲存草稿</option>')},
  {name:'notes',label:'備註',html:input('notes','text','','maxlength="120"'),wide:true}
  ],'建立班次');
- openModal('新增排班',body);
+ openModal('新增排班｜'+day,body);
+ $('overlay').querySelector('form[data-form="shift"]').dataset.defaultStartDay=day;
 }
 
 const REQUEST_KINDS={
@@ -2981,8 +2983,11 @@ $('overlay').addEventListener('change',e=>{
  if(e.target.id!=='shiftTemplate')return;
  const t=(app.data?.templates||[]).find(x=>x.id===e.target.value);
  if(!t)return;
- const start=$('starts_at'),end=$('ends_at');if(!start||!end)return;
- const date=start.value.slice(0,10)||app.date;
+ const form=e.target.closest('form[data-form="shift"]');
+ const start=form?.elements.namedItem('starts_at'),end=form?.elements.namedItem('ends_at');
+ if(!start||!end)return;
+ // Prefer the day already edited in this form; an empty field falls back to its opening day.
+ const date=start.value.slice(0,10)||form.dataset.defaultStartDay;
  const startTime=String(t.starts_local).slice(0,5),endTime=String(t.ends_local).slice(0,5);
  start.value=date+'T'+startTime;
  end.value=(endTime<=startTime?dayAdd(date,1):date)+'T'+endTime;
