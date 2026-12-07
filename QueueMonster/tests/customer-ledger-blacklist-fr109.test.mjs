@@ -37,3 +37,13 @@ test("FR-108/109 manager UI can inspect and update customer flags",()=>{
  assert.equal(scripts.length,1);
  assert.doesNotThrow(()=>new vm.Script(scripts[0][1].replace(/^import\s+\{createClient\}[^;]+;/m,"const createClient=()=>{};")));
 });
+
+test("customer book pagination keeps history available beyond the first page without reloading the editor",()=>{
+ const pager=readFileSync(new URL("../saas/app/staff/customer-book.js",import.meta.url),"utf8");
+ const settings=readFileSync(new URL("../saas/app/staff/settings.js",import.meta.url),"utf8");
+ assert.match(settings,/staffState\.staffCustomerBook\.length\?\s*renderStaffCustomerBookTable\(\)/);
+ assert.match(pager,/rows\.slice\(start,start\+customerBookPageSize\)[\s\S]*?data-customer-history-id/);
+ assert.match(pager,/staffState\.staffTab!=="customers"\|\|!authReady\(\)\|\|!customerBookManagerRoles\.includes\(staffState\.staff\?\.role\)/);
+ assert.match(pager,/panel\.innerHTML=renderCustomerBookRows\(rows\)/);
+ assert.doesNotMatch(pager,/\brpc\(|\bload\(|\brender\(\)/);
+});

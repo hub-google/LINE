@@ -21,6 +21,7 @@ import {handleCrossStoreActions} from "./actions/cross-store-actions.js";
 import {handleQueueLineActions} from "./actions/queue-line-actions.js";
 import {handleStaffQueueActions} from "./actions/staff-queue-actions.js";
 import {handlePickupAction} from "./pickup-mode.js";
+import {turnCustomerBookPage} from "./staff/customer-book.js";
 
 
 
@@ -137,6 +138,7 @@ document.addEventListener("click",async ev=>{
  }
  const a=b.dataset.act,id=b.dataset.id;
  if(!a)return;
+ if(turnCustomerBookPage(a))return;
  if(a==="detail-history"){
    returnToCustomerHistory();stopQueueRealtime();render();void refreshCrossStoreOverview();return;
  }

@@ -20,6 +20,7 @@
   "app/staff/menu.js",
   "app/staff/members.js",
   "app/staff/branches.js",
+  "app/staff/customer-book.js",
   "app/staff/settings.js",
   "app/staff-view.js",
   "app/booking-edit.js",

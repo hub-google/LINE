@@ -11,6 +11,7 @@ import {box,btn,esc,field,tag} from "../shared-ui.js";
 import {merchantProfileFields,merchantOperatingFields} from "../merchant-brand.js";
 import {unitSettingsPanel} from "../service-units.js";
 import {renderStaffMenu} from "./menu.js";
+import {renderStaffCustomerBookTable} from "./customer-book.js";
 import {renderPickupSettings,pickupState} from "../pickup-mode.js";
 import {renderStaffBranches} from "./branches.js";
 import {renderOaSettings} from "./oa-settings.js";
@@ -85,8 +86,7 @@ export function renderStaffSettings({t,isManager,html,customersOnly=false}){
 ["customers",(isManager?box("顧客簿、未到店紀錄與黑名單",
     '<p class="small">本店將已驗證的同一 LINE 身分之預約與訂餐資料合併計算；未驗證的同名或電話不會自動合併。黑名單可只記錄警示，也可選擇禁止新的預約。</p>'+
     (staffState.staffCustomerBook.length?
-      '<div class="scroll"><table class="rows"><tr><th>顧客</th><th>歷史預約</th><th>有效訂單</th><th>訂餐金額</th><th>未到店</th><th>狀態</th></tr>'+
-      staffState.staffCustomerBook.slice(0,40).map(x=>'<tr><td>'+esc(x.name||"LINE 顧客")+'</td><td><a class="customer-history-link" href="#customer-history" data-customer-history-id="'+esc(x.id)+'" aria-label="查看 '+esc(x.name||"LINE 顧客")+' 的所有歷史預約">'+esc(x.bookings)+' 筆</a></td><td>'+esc(x.orders||0)+'</td><td>NT$ '+esc(Number(x.order_amount||0).toLocaleString("zh-TW"))+'</td><td>'+esc(x.no_shows)+'</td><td>'+esc(x.block_new_bookings?"禁止新預約":x.blacklisted?"觀察名單":"正常")+'</td></tr>').join("")+'</table></div>'+
+      renderStaffCustomerBookTable()+
       '<label for="customer-flag-picker">選擇顧客</label><select id="customer-flag-picker" class="field">'+
         staffState.staffCustomerBook.map(x=>'<option value="'+esc(x.id)+'" '+(selectedFlag?.id===x.id?"selected":"")+'>'+esc(x.name||"LINE 顧客")+' · '+esc(x.bookings)+' 筆預約'+(Number(x.no_shows)>0?" · 未到 "+esc(x.no_shows)+" 次":"")+'</option>').join("")+'</select>'+
       field("顧客標籤（逗號分隔，最多 10 個）","customer-flag-tags",(selectedFlag?.tags||[]).join("、"))+
