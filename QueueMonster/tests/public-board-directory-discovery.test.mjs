@@ -40,7 +40,8 @@ test("directory cards are styled and fully clickable on mobile and desktop",()=>
  assert.match(directory,/class="card-cover"/);
  assert.match(directory,/class="merchant-card/);
  assert.match(directory,/const cover=primaryHref/);
- assert.match(directory,/primaryHref=services\.reservation\?reserveHref:services\.queue\?queueHref:""/);
+ assert.match(directory,/primaryHref=selectedService==="全部"\?\s*serviceUrls\["預約"\]\|\|serviceUrls\["取號"\]\|\|serviceUrls\["點餐"\]:\s*serviceUrls\[selectedService\]\|\|""/);
+ assert.match(directory,/"看板":services\.queue&&services\.calling\?boardHref:""/);
  assert.match(directory,/services\.queue&&services\.calling/);
  assert.doesNotMatch(style,/border-color:var\(--brand\}/);
 });

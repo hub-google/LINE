@@ -231,7 +231,9 @@ test("only active services appear in public entry points, preserving older ticke
  assert.ok(index.includes('m.queue?nav("現場取號"'));
  assert.ok(index.includes('if(!m.reservation)html=box("未開放預約"'));
  assert.ok(index.includes('if(!m.queue)html=box("尚未開放取號"'));
- assert.ok(directory.includes("primaryHref=services.reservation?reserveHref:services.queue?queueHref:"));
+ assert.match(directory,/primaryHref=selectedService==="全部"\?/);
+ assert.match(directory,/"預約":services\.reservation\?reserveHref:""/);
+ assert.match(directory,/"取號":services\.queue\?queueHref:""/);
  assert.ok(directory.includes("services.queue&&services.calling"));
  assert.ok(read("supabase/migrations/20261109093000_merchant_service_mode_switch.sql").includes("already issued numbers"));
  const scriptStart=index.indexOf('<script type="module">');

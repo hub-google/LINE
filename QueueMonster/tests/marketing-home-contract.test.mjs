@@ -360,10 +360,13 @@ test("directory merchant cards expose enabled actions without duplicate labels o
   assert.ok(!script.includes('<span class="badge">'+label+'</span>'),"duplicate status badge: "+label);
  }
  assert.doesNotMatch(script,/popularity-metrics|近30天 · 預約/);
- assert.match(script,/services\.reservation\?'<a class="btn"/);
- assert.match(script,/services\.queue\?'<a class="btn/);
- assert.match(script,/services\.pickup\?'<a class="btn secondary"/);
- assert.match(script,/services\.queue&&services\.calling/);
+ assert.match(script,/"預約":services\.reservation\?reserveHref:""/);
+ assert.match(script,/"取號":services\.queue\?queueHref:""/);
+ assert.match(script,/"點餐":services\.pickup\?orderHref:""/);
+ assert.match(script,/"看板":services\.queue&&services\.calling\?boardHref:""/);
+ for(const service of ["預約","取號","點餐","看板"]){
+  assert.ok(script.includes('serviceUrls["'+service+'"]?\'<a class='));
+ }
  assert.match(style,/\.merchant-card\{[^}]*min-height:180px/);
  const check=spawnSync(process.execPath,["--input-type=module","--check"],{input:script,encoding:"utf8"});
  assert.equal(check.status,0,check.stderr);

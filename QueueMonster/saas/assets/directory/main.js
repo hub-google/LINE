@@ -274,6 +274,7 @@ function render(){
     '</p></div>';
    return;
  }
+ const selectedService=searching?document.getElementById("explore-service").value:"全部";
  els.results.innerHTML=filtered.map(t=>{
   const name=e(t.name),desc=e(t.description||""),address=e(t.address||"");
   const logo=safeLogo(t.logo_url);
@@ -291,11 +292,20 @@ function render(){
       (services.pickup?'<a class="btn secondary" href="'+e(orderHref)+'">查看取餐進度</a>':"")+
       (services.queue&&services.calling?'<a class="btn secondary" href="'+boardHref+'">叫號看板</a>':"");
   }else{
-    primaryHref=services.reservation?reserveHref:services.queue?queueHref:services.pickup?orderHref:"";
-    actions=(services.reservation?'<a class="btn" href="'+e(reserveHref)+'">立即預約</a>':"")+
-      (services.queue?'<a class="btn'+(services.reservation?" secondary":"")+'" href="'+e(queueHref)+'">現場取號</a>':"")+
-      (services.pickup?'<a class="btn secondary" href="'+e(orderHref)+'">立即點餐</a>':"")+
-      (services.queue&&services.calling?'<a class="btn secondary" href="'+boardHref+'">叫號看板</a>':"");
+    const serviceUrls={
+      "預約":services.reservation?reserveHref:"",
+      "取號":services.queue?queueHref:"",
+      "點餐":services.pickup?orderHref:"",
+      "看板":services.queue&&services.calling?boardHref:""
+    };
+    // The whole card is the primary action: follow the service the customer searched for.
+    primaryHref=selectedService==="全部"?
+      serviceUrls["預約"]||serviceUrls["取號"]||serviceUrls["點餐"]:
+      serviceUrls[selectedService]||"";
+    actions=(serviceUrls["預約"]?'<a class="btn" href="'+e(serviceUrls["預約"])+'">立即預約</a>':"")+
+      (serviceUrls["取號"]?'<a class="btn'+(services.reservation?" secondary":"")+'" href="'+e(serviceUrls["取號"])+'">現場取號</a>':"")+
+      (serviceUrls["點餐"]?'<a class="btn secondary" href="'+e(serviceUrls["點餐"])+'">立即點餐</a>':"")+
+      (serviceUrls["看板"]?'<a class="btn secondary" href="'+e(serviceUrls["看板"])+'">叫號看板</a>':"");
   }
   const category=categoryBadge(t);
   const rank=!isHistorySection&&!searching&&Number(t.popularity_rank)>0?
