@@ -11,6 +11,8 @@ import {customerNoticeSuffix,sendOrderReply,lineReplyHandoff} from "./line-sessi
 import {normalizeTaiwanPhone,isValidTaiwanPhone,TW_LANDLINE_AREAS,getTaiwanLandlineHint,isValidTaiwanPhoneParts} from "./tw-phone.js";
 import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupGroupFromUrl,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder,pickupCatalogDate} from "./pickup-upgrades.js";
 import {couponState,renderCouponCustomer,renderCouponAdmin,loadCouponAdmin,handleCouponAction,initializeCouponInputs} from "./pickup-coupons.js";
+import {pickupStatusLabel} from "./customer-service-status.js";
+export {pickupStatusLabel};
 import {pickupChime} from "./pickup-alerts.js";
 
 // The existing store, LINE identity and so_menu_items catalogue remain the source of truth.
@@ -19,9 +21,6 @@ export const pickupState={
   customer:null,staff:null,customerSlug:"",staffSlug:"",
   day:"",slot:"",method:"scheduled",cart:{},note:"",requestId:"",history:null,historyPage:1,historyFilter:"closed",customerHistory:null,customerHistoryPage:1,phoneType:"mobile",phone:"",phoneArea:"02",phoneLocal:"",confirming:false,configuringItemId:"",groupId:"",groupData:null,soundOn:false,soundSeen:null,repeatCustomers:null,kitchenMode:false
 };
-const statusText={NEW:"待店家接單",ACCEPTED:"已接單・待製作",PREPARING:"製作中",
-  READY:"已完成待取",PICKED_UP:"已取餐",REJECTED:"店家已取消訂單",CANCELLED:"已取消"};
-export const pickupStatusLabel=status=>statusText[status]||status;
 const pickupContactPhone=()=>pickupState.phoneType==="landline"?pickupState.phoneArea+pickupState.phoneLocal:pickupState.phone;
 const validPickupContactPhone=()=>isValidTaiwanPhoneParts(pickupState.phoneType,pickupState.phone,pickupState.phoneArea,pickupState.phoneLocal);
 const money=n=>"NT$ "+Number(n||0).toLocaleString("zh-TW",{maximumFractionDigits:2});
@@ -182,7 +181,7 @@ export function renderCustomerPickup(){
   const deadline=Date.parse(o.created_at||"")+15000;
   const remaining=Number.isFinite(deadline)?Math.max(0,Math.ceil((deadline-Date.now())/1000)):0;
   const canCancel=o.status==="NEW"&&remaining>0;
-  return '<div class="inset" style="margin-top:10px"><div class="listline"><strong>'+esc(o.number)+'</strong><span>'+esc(canCancel?"可取消・倒數中":statusText[o.status]||o.status)+'</span></div>'+
+  return '<div class="inset" style="margin-top:10px"><div class="listline"><strong>'+esc(o.number)+'</strong><span>'+esc(canCancel?"可取消・倒數中":pickupStatusLabel(o.status))+'</span></div>'+
    '<p class="small">取餐：'+esc(o.pickup_at)+(o.scheduled?"（預約）":"（即時）")+'</p>'+
    '<p>'+lines(o)+'</p><p><strong>'+money(o.total)+'</strong></p>'+
     (o.status==='READY'?'<p class="notice" role="status"><strong>餐點已完成，可以到店取餐！</strong></p>':'')+
@@ -555,7 +554,7 @@ export async function handlePickupAction(ev,b,a,id){
    if(desired==="PICKED_UP"&&!confirm("確認顧客已領取這筆訂單？"))return true;
    await act(async()=>{
      await rpc("so_pickup_update",{p_slug:routeState.slug,p_order_id:id,p_expected:expected,p_status:desired});
-     return "訂單狀態已更新為："+(statusText[desired]||desired);
+     return "訂單狀態已更新為："+(pickupStatusLabel(desired));
    });return true;
  }
  if(a==="pickup-cancel"){

@@ -1,3 +1,4 @@
+import {customerServiceLabel,matchesCustomerScope} from "../../app/customer-service-status.js";
 import {customerEntryUrl,safeMerchantLogoUrl} from "../../shared-customer-links.js";
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from "../../public-config.js";
 
@@ -13,10 +14,6 @@ const isQueueSection=mode==="queue";
 const isFrequentSection=mode==="frequent";
 const isHistorySection=location.pathname.endsWith("/my-records.html")||mode==="mine"||mode==="last-board"||isFrequentSection;
 const historyScope=["active","history"].includes(params.get("scope"))?params.get("scope"):"all";
-const activeStatuses=new Set(["CONFIRMED","CHECKED_IN","WAITING","HOLD","CALLED","ARRIVED","ADMITTED","SERVING","NEW","ACCEPTED","READY"]);
-const isInHistoryScope=status=>historyScope==="all"||(historyScope==="active"
- ?activeStatuses.has(String(status||"").toUpperCase())
- :!activeStatuses.has(String(status||"").toUpperCase()));
 // LINE OA service links open the matching real-store filter, never a demo or blank search.
 const requestedService=isQueueSection?"取號":mode==="search"&&["預約","取號","點餐","看板"].includes(params.get("service"))?params.get("service"):"";
 if(requestedService)document.getElementById("explore-service").value=requestedService;
@@ -159,12 +156,11 @@ function renderMyRecords(){
   return;
  }
  const kw=els.keyword.value.trim().toLocaleLowerCase("zh-TW");
- const statusText={CONFIRMED:"已預約",CHECKED_IN:"已報到",WAITING:"等待中",HOLD:"暫停等候",CALLED:"已叫號",ARRIVED:"已報到",ADMITTED:"已入場",SERVING:"服務中",NO_SHOW:"過號",COMPLETED:"已完成",DONE:"已完成",CANCELLED:"已取消",CANCELED:"已取消",NEW:"待接單",ACCEPTED:"已接單",READY:"已完成待取",PICKED_UP:"已取餐",REJECTED:"店家已取消訂單"};
  const fmtTime=value=>{const date=new Date(value||"");return Number.isNaN(date.getTime())?"—":date.toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});};
  const kinds=[["reservation","預約紀錄"],["ticket","取號紀錄"],["order","訂單紀錄"]];
  let total=0;
  const html=kinds.map(([kind,label])=>{
-  const rows=(personalRecords[kind]||[]).filter(r=>isInHistoryScope(r.status)&&(!kw||((r.shop_name||"")+" "+(r.number||"")+" "+(r.status||"")).toLocaleLowerCase("zh-TW").includes(kw)));
+  const rows=(personalRecords[kind]||[]).filter(r=>matchesCustomerScope(historyScope,kind,r.status)&&(!kw||((r.shop_name||"")+" "+(r.number||"")+" "+(r.status||"")+" "+(customerServiceLabel(kind,r.status)||"")).toLocaleLowerCase("zh-TW").includes(kw)));
   total+=rows.length;
   const cards=rows.map(r=>{
    const slug=String(r.slug||""),uuid=/^[0-9a-f-]{36}$/i.test(String(r.id||""));
@@ -182,7 +178,7 @@ function renderMyRecords(){
    const extra=kind==="order"?'<p class="shop-desc">金額：NT$ '+e(Number(r.total||0).toLocaleString("zh-TW"))+'</p>':r.party_size?'<p class="shop-desc">人數：'+e(r.party_size)+' 人</p>':"";
    return '<article class="merchant-card"><div class="card-content">'+
     '<div class="card-top"><span class="shop-icon" aria-hidden="true">▤</span><div class="shop-details">'+
-    '<h4 class="shop-name">'+e(r.shop_name||"店家")+'</h4><div class="badges"><span class="badge">'+e(statusText[r.status]||r.status||"狀態待確認")+'</span></div></div></div>'+
+    '<h4 class="shop-name">'+e(r.shop_name||"店家")+'</h4><div class="badges"><span class="badge">'+e(customerServiceLabel(kind,r.status)||"狀態待確認")+'</span></div></div></div>'+
     '<p class="shop-desc"><strong>'+numberLabel+' '+e(r.number||"—")+'</strong></p>'+
     '<p class="shop-desc">'+eventLabel+e(r.event_time||"—")+'</p>'+
     '<p class="shop-desc">建立時間：'+e(fmtTime(r.created_at))+'</p>'+extra+

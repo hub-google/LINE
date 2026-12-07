@@ -86,7 +86,11 @@ function getOwn(){return current().tickets?.find(t=>t.id===lastOwn)||current().b
 function displayShop(){return names[scene];}
 function currentCalled(unit=null){return current().tickets?.find(t=>t.status==="CALLED"&&(!unit||t.unit===unit))?.id||"尚未叫號";}
 function getCurrent(){return currentCalled(scene==="clinic"?room:null);}
-function message(kind,title,lines){notes.unshift({kind,title,lines,shop:displayShop(),at:new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit"}).format(new Date())});notes=notes.slice(0,15);notifyOpen=true;}
+function message(kind,title,lines){notes.unshift({kind,title,lines,shop:displayShop(),at:new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit"}).format(new Date())});notes=notes.slice(0,15);
+ // On phones the notification panel is a fixed overlay. Keep the unread badge,
+ // but do not cover the next form action; the bell still opens every notice.
+ if(typeof window==="undefined"||!window.matchMedia?.("(max-width: 540px)").matches)notifyOpen=true;
+}
 function notifyFor(action,obj){
  const shop=displayShop();
  if(action==="order"){message("網站狀態示意","訂餐已送出",["店家："+shop,"訂單編號："+obj.id,"預約取餐："+obj.time,"品項："+obj.lines.map(x=>x.name+" × "+x.qty).join("、"),"金額："+money(obj.total),"請在「歷史紀錄」查看後續進度。"]);return;}

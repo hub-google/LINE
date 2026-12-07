@@ -71,7 +71,7 @@ export function bookingCalendarPanel(){
  const overview=totals?'<div class="grid3">'+stat("區間預約筆數",totals.count)+
   stat("已預約／報到人數",totals.people)+stat("已預約／報到筆數",totals.confirmed+totals.checked)+'</div>':"";
  let grid="";
- if(calendarState.calendarMode!=="day"){
+ if(data&&calendarState.calendarMode!=="day"){
   const weekNames=["一","二","三","四","五","六","日"];
   const activeMonth=calendarState.calendarAnchor.slice(0,7);
   grid='<div class="booking-calendar-scroll"><div class="booking-calendar-weekdays">'+
@@ -91,15 +91,15 @@ export function bookingCalendarPanel(){
        ?'<small>待處理 '+esc(Number(sum.confirmed||0)+Number(sum.checked_in||0))+'</small>':"")+
       '</button>';
     }).join("")+'</div></div>';
- }else{
+ }else if(data){
   const today=summary.get(calendarState.calendarAnchor);
   grid='<p class="small">當日 '+esc(today?.total||0)+' 筆預約，其中待處理 '+
     esc(Number(today?.confirmed||0)+Number(today?.checked_in||0))+' 筆。</p>';
  }
  let details="";
  if(calendarState.calendarLoading)details='<p role="status" class="muted">正在讀取預約日曆…</p>';
- else if(calendarState.calendarError)details='<p role="alert" class="alert">'+esc(calendarState.calendarError)+'</p>';
- else if(!data)details='<p class="muted">尚未取得本店日曆資料，請按重新查詢。</p>';
+ else if(calendarState.calendarError)details='<p role="alert" class="alert">'+esc(calendarState.calendarError)+'</p>'+btn("重新查詢","calendar-refresh","outline");
+ else if(!data)details='<p class="muted">尚未取得本店日曆資料，請按重新查詢。</p>'+btn("重新查詢","calendar-refresh","outline");
  else{
   const entries=(data.items||[]).map(x=>
    '<article class="staff-record"><div class="staff-record-head"><div>'+
@@ -124,32 +124,30 @@ export function bookingCalendarPanel(){
 export async function loadBookingCalendar(page=calendarState.calendarPage){
  const request=++calendarState.calendarRequestToken,merchant=routeState.slug;
  if(routeState.view!=="staff"||!staffState.staff?.tenant||!authReady()){
-  calendarState.calendarResult=null;calendarState.calendarError="請先完成店員驗證後再查看日曆";render();return;
+  calendarState.calendarResult=null;calendarState.pickupCalendarResult=null;
+  calendarState.calendarLoading=false;calendarState.calendarError="請先完成店員驗證後再查看日曆";calendarState.pickupCalendarError=calendarState.calendarError;render();return;
  }
  const period=calendarPeriod(calendarState.calendarMode,calendarState.calendarAnchor);
- const key=period.start+"/"+period.end+"/"+calendarState.calendarStatus;
+ const periodKey=period.start+"/"+period.end, key=periodKey+"/"+calendarState.calendarStatus;
+ if(calendarState.pickupCalendarTenant!==merchant||calendarState.pickupCalendarPeriod!==periodKey)calendarState.pickupCalendarPage=1;
  calendarState.calendarLoading=true;calendarState.calendarError="";calendarState.calendarResult=null;
- if(calendarState.pickupCalendarPeriod!==period.start+"/"+period.end){calendarState.pickupCalendarPage=1;calendarState.pickupCalendarResult=null;}
+ calendarState.pickupCalendarTenant=merchant;calendarState.pickupCalendarPeriod=periodKey;
+ calendarState.pickupCalendarResult=null;calendarState.pickupCalendarError="";
  render();
- try{
-  const [data,pickup] = await Promise.all([
+ const [bookings,pickup]=await Promise.allSettled([
   rpc("so_staff_reservation_calendar",{
    p_slug:merchant,p_start:period.start,p_end:period.end,
    p_status:calendarState.calendarStatus,p_page:page,p_page_size:100
   }),
   rpc("so_pickup_calendar",{p_slug:merchant,p_start:period.start,p_end:period.end,p_page:calendarState.pickupCalendarPage||1})
-    .then(data=>({data,error:""})).catch(e=>({data:null,error:e?.message||"無法讀取取餐日曆"}))
  ]);
-  if(request!==calendarState.calendarRequestToken||routeState.view!=="staff"||routeState.slug!==merchant||staffState.staffTab!=="calendar")return;
-  calendarState.pickupCalendarResult=pickup.data;calendarState.pickupCalendarError=pickup.error;calendarState.pickupCalendarPeriod=period.start+"/"+period.end;
-  calendarState.calendarResult=data;calendarState.calendarPage=page;calendarState.calendarTenant=merchant;calendarState.calendarDataKey=key;
- }catch(e){
-  if(request!==calendarState.calendarRequestToken||routeState.slug!==merchant)return;
-  calendarState.calendarResult=null;calendarState.calendarError=e?.message||"無法讀取預約日曆";
- }finally{
-  if(request===calendarState.calendarRequestToken&&routeState.slug===merchant){
-   calendarState.calendarLoading=false;
-   if(routeState.view==="staff"&&staffState.staffTab==="calendar")render();
-  }
- }
+ if(request!==calendarState.calendarRequestToken||routeState.slug!==merchant)return;
+ calendarState.calendarLoading=false;
+ if(routeState.view!=="staff"||staffState.staffTab!=="calendar"||!authReady())return;
+ if(bookings.status==="fulfilled"){
+  calendarState.calendarResult=bookings.value;calendarState.calendarPage=page;calendarState.calendarTenant=merchant;calendarState.calendarDataKey=key;
+ }else calendarState.calendarError=bookings.reason?.message||"無法讀取預約日曆";
+ if(pickup.status==="fulfilled")calendarState.pickupCalendarResult=pickup.value;
+ else calendarState.pickupCalendarError=pickup.reason?.message||"無法讀取取餐日曆";
+ render();
 }

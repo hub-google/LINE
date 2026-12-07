@@ -46,3 +46,23 @@ test("verified cross-store personal history is scoped to the logged-in LINE iden
  }
  assert.ok(!sql.includes("p_user_id")&&!sql.includes("p_line_sub"));
 });
+import {customerServiceLabel,matchesCustomerScope,pickupStatusLabel} from "../saas/app/customer-service-status.js";
+const live=["NEW","ACCEPTED","PREPARING","READY"],ended=["PICKED_UP","REJECTED","CANCELLED"];
+test("pickup advance and history partition the entire pickup lifecycle, including preparation",()=>{
+ for(const status of [...live,...ended]){
+  assert.equal(matchesCustomerScope("active","order",status),live.includes(status),status);
+  assert.equal(matchesCustomerScope("history","order",status),ended.includes(status),status);
+  assert.equal(matchesCustomerScope("all","order",status),true,status);
+  assert.equal(customerServiceLabel("order",status),pickupStatusLabel(status));
+  assert.notEqual(customerServiceLabel("order",status),status);
+ }
+ assert.equal(customerServiceLabel("order","PREPARING"),"製作中");
+});
+test("reservations and queues retain their own lifecycle and localized no-show/skip states",()=>{
+ for(const [kind,status,active] of [["reservation","CHECKED_IN",true],["reservation","COMPLETED",false],["ticket","HOLD",true],["ticket","SERVING",true],["ticket","PASSED",false]]){
+  assert.equal(matchesCustomerScope("active",kind,status),active);
+  assert.equal(matchesCustomerScope("history",kind,status),!active);
+ }
+ assert.equal(customerServiceLabel("ticket","PASSED"),"已過號");
+ assert.equal(customerServiceLabel("reservation","NO_SHOW"),"未到");
+});
