@@ -340,7 +340,11 @@ test("pickup regression: LINE group invitation, shared live socket and multi-var
    "pickup must not create a second Realtime socket");
  assert.match(source("saas/app/startup.js"),/createStoreLiveSync/,
    "existing store live-sync remains the only socket");
- assert.match(pickup,/pickupGroupFromUrl\(location\.href\)/);
+ const groupDraft=source("saas/app/pickup-group-draft.js");
+ assert.match(groupDraft,/pickupGroupFromUrl\(location\.href\)/);
+ assert.match(pickup,/await loadPickupGroupDraft\(pickupState\)/);
+ assert.match(groupDraft,/data\.participants\.filter\(row=>row\?\.mine===true\)/);
+ assert.match(groupDraft,/request===sequence&&scope===key&&keyFor\(groupIdFromPage\(\)\)===key/);
  assert.equal(pickupCatalogDate("immediate","2026-11-19","2026-11-17"),"2026-11-17",
    "immediate orders should show today's remaining inventory");
  assert.equal(pickupCatalogDate("scheduled","2026-11-19","2026-11-17"),"2026-11-19");

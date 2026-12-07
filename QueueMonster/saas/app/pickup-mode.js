@@ -9,13 +9,14 @@ import {render} from "./staff-layout.js";
 import {selectCustomerDetail} from "./customer-detail.js";
 import {customerNoticeSuffix,sendOrderReply,lineReplyHandoff} from "./line-session.js";
 import {normalizeTaiwanPhone,isValidTaiwanPhone,TW_LANDLINE_AREAS,getTaiwanLandlineHint,isValidTaiwanPhoneParts} from "./tw-phone.js";
-import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupGroupFromUrl,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder,pickupCatalogDate} from "./pickup-upgrades.js";
+import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder,pickupCatalogDate} from "./pickup-upgrades.js";
 import {couponState,renderCouponCustomer,renderCouponAdmin,loadCouponAdmin,handleCouponAction,initializeCouponInputs} from "./pickup-coupons.js";
 import {pickupStatusLabel} from "./customer-service-status.js";
 export {pickupStatusLabel};
 import {pickupChime} from "./pickup-alerts.js";
 import {loadPickupOrderHistory,pickupOrderHistory} from "./staff/pickup-order-history.js";
 import {pickupCancellation,pickupCancelButtonIsCurrent,syncPickupCancellationClock} from "./pickup-cancel-window.js";
+import {clearPickupGroupDraft,confirmSavedPickupGroupDraft,loadPickupGroupDraft,pickupGroupDraftReceipt,rememberCreatedGroupDraft} from "./pickup-group-draft.js";
 
 // The existing store, LINE identity and so_menu_items catalogue remain the source of truth.
 // This module owns only pickup-specific presentation and form state.
@@ -45,12 +46,7 @@ export async function loadPickupData(){
       try{pickupState.customerHistory=await rpc("so_pickup_my_orders",{p_slug:routeState.slug,p_page:pickupState.customerHistoryPage});}
       catch(e){console.warn("無法讀取訂餐完整歷史",e);pickupState.customerHistory=null;}
     }
-    const fromUrl=pickupGroupFromUrl(location.href);
-    if(fromUrl)pickupState.groupId=fromUrl;
-    if(pickupState.groupId&&pickupState.customer){
-      try{pickupState.groupData=await rpc("so_pickup_group_view",{p_slug:routeState.slug,p_group:pickupState.groupId});}
-      catch(error){pickupState.groupData=null;console.warn("團購資料暫時無法讀取",error);}
-    }
+    await loadPickupGroupDraft(pickupState);
     if(pickupState.customer?.settings?.schedule_mode==="DISABLED"){
       // A store can switch to immediate-only while the customer still has
       // a future reservation day selected; reload today's stock once.
@@ -125,7 +121,8 @@ function pickupGroupPanel(){
   return '<div class="inset"><strong>和朋友一起點餐？</strong><p class="small">建立團購連結後，朋友可各自選餐，主揪統一送出一筆訂單。</p>'+
     btn("建立團體訂餐","pickup-group-create","outline")+'</div>';
  }
- if(!group)return '<div class="inset"><p class="alert">團購連結無法使用。請確認已完成本店顧客身分綁定，或退出團購。</p>'+btn("退出團購","pickup-group-leave","outline")+'</div>';
+ if(!group)return '<div class="inset"><p class="alert">團購連結無法使用。請確認本店的顧客身分，或重新讀取團購。</p>'+
+   '<div class="staff-actionbar">'+btn("重新讀取團購","pickup-group-refresh","outline")+btn("退出團購","pickup-group-leave","outline")+'</div></div>';
  const link=pickupGroupShareUrl(location.href,pickupState.groupId);
  const catalog=pickupState.customer?.items||[];
  const participants=(group.participants||[]).map(p=>{
@@ -167,6 +164,8 @@ export function renderCustomerPickup(){
  const openNow=s.open_now!==false;
  const total=pickupCartAmount(pickupState.cart,d.items||[]);
  const count=pickupCartCount(pickupState.cart);
+ const groupDraft=pickupState.groupId?pickupGroupDraftReceipt(pickupState):null;
+ const groupCartLocked=!!pickupState.groupId&&!groupDraft;
  const customerOrders=pickupState.customerHistory?.orders||d.orders||[];
  const historyTotal=Number(pickupState.customerHistory?.total??customerOrders.length);
  const historyMax=Math.max(1,Math.ceil(historyTotal/25));
@@ -224,10 +223,10 @@ export function renderCustomerPickup(){
     return '<div class="listline" style="align-items:center;gap:10px"><div style="flex:1;min-width:0"><strong>'+esc(i.name)+'</strong>'+
       '<p class="small">'+esc(i.description||"")+'</p><strong>'+money(i.price)+'</strong>'+
       (left===null?'':'<p class="small">'+(soldOut?'今日已售完':'當日尚可預訂 '+esc(left)+' 份')+'</p>')+'</div>'+
-      '<div class="staff-actionbar">'+btn("－","pickup-qty","outline",'data-id="'+esc(i.id)+'" data-delta="-1" aria-label="減少 '+esc(i.name)+'"'+(qty? '':' disabled'))+
+      '<div class="staff-actionbar">'+btn("－","pickup-qty","outline",'data-id="'+esc(i.id)+'" data-delta="-1" aria-label="減少 '+esc(i.name)+'"'+(qty&&!groupCartLocked?'':' disabled'))+
       '<strong>'+esc(qty)+'</strong>'+
       btn(options?"選規格＋":"＋",options?"pickup-option-open":"pickup-qty","outline",
-       'data-id="'+esc(i.id)+'"'+(options?'':' data-delta="1"')+' aria-label="增加 '+esc(i.name)+'"'+(soldOut||left!==null&&qty>=left?' disabled':''))+
+       'data-id="'+esc(i.id)+'"'+(options?'':' data-delta="1"')+' aria-label="增加 '+esc(i.name)+'"'+(groupCartLocked||soldOut||left!==null&&qty>=left?' disabled':''))+
       '</div></div>';
   }).join("")+renderPickupOptionEditor()+
   '<div style="margin-top:12px"><label for="pickup-phone-type">聯絡電話類型</label><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+
@@ -245,8 +244,8 @@ export function renderCustomerPickup(){
   '<p class="small">到店付款。</p>'+
   (pickupState.groupId?(
     pickupState.groupData?.submitted?'<p class="notice">團購已完成下單。請到上方查看訂單狀態。</p>':
-    '<div class="staff-actionbar">'+btn("儲存我的餐點到團購","pickup-group-save","primary")+
-      (pickupState.groupData?.owner?btn("主揪送出整張訂單","pickup-group-submit","outline",((immediate&&!openNow)||(!immediate&&!pickupState.slot))?'disabled':''):'')+'</div>'
+    '<div class="staff-actionbar">'+btn("儲存我的餐點到團購","pickup-group-save","primary",groupDraft?"":"disabled")+
+      (pickupState.groupData?.owner?btn("主揪送出整張訂單","pickup-group-submit","outline",(!groupDraft||(immediate&&!openNow)||(!immediate&&!pickupState.slot))?'disabled':''):'')+'</div>'
    ):(pickupState.confirming?'<div class="inset" role="group" aria-label="確認訂餐內容"><strong>請核對送出前的訂餐內容</strong>'+
     '<p>聯絡電話：'+esc(normalizeTaiwanPhone(pickupContactPhone()))+'</p>'+
     '<p>預計取餐：'+(immediate?'立即取餐（以店家接單為準）':esc(pickupState.day)+' '+esc(pickupState.slot))+'</p>'+
@@ -340,6 +339,7 @@ export function renderPickupLoyalCustomers(){
 }
 export async function handlePickupAction(ev,b,a,id){
  if(!a.startsWith("pickup-"))return false;
+ if(pickupState.groupId&&["pickup-option-open","pickup-option-add","pickup-qty","pickup-repeat"].includes(a)&&!pickupGroupDraftReceipt(pickupState))return true;
  if(a.startsWith("pickup-coupon-"))return await handleCouponAction(a,b,pickupCartAmount(pickupState.cart,pickupState.customer?.items||[]));
  if(a==="pickup-line-reply"){
    if(!id)return true;
@@ -352,14 +352,14 @@ export async function handlePickupAction(ev,b,a,id){
  if(a==="pickup-group-create"){
    await act(async()=>{
      const g=await rpc("so_pickup_group_create",{p_slug:routeState.slug});
-     pickupState.groupId=g.id;
+     rememberCreatedGroupDraft(g.id,pickupState.cart);
      const url=pickupGroupShareUrl(location.href,g.id);
      history.replaceState(null,"",url.pathname+url.search+url.hash);
      return "團購已建立，請複製分享連結邀請朋友";
    });return true;
  }
  if(a==="pickup-group-leave"){
-   pickupState.groupId="";pickupState.groupData=null;pickupState.cart={};
+   clearPickupGroupDraft(pickupState);
    const url=pickupGroupLeaveUrl(location.href);history.replaceState(null,"",url.pathname+url.search+url.hash);
    render();return true;
  }
@@ -371,21 +371,25 @@ export async function handlePickupAction(ev,b,a,id){
  }
  if(a==="pickup-group-refresh"){await load();return true;}
  if(a==="pickup-group-save"){
-   if(!pickupState.groupId||pickupState.groupData?.submitted)return true;
+   const draft=pickupGroupDraftReceipt(pickupState);
+   if(!draft)return true;
    const items=pickupEntries(pickupState.cart).map(x=>({id:x.id,qty:x.qty,options:x.options||[]}));
    await act(async()=>{
-     await rpc("so_pickup_group_save",{p_slug:routeState.slug,p_group:pickupState.groupId,p_items:items});
+     const result=await rpc("so_pickup_group_save",{p_slug:draft.slug,p_group:draft.id,p_items:items});
+     if(result?.saved!==true)throw Error("無法確認本人餐點已儲存，請重新讀取團購。");
+     confirmSavedPickupGroupDraft(draft,items);
      return "你的團購餐點已儲存";
    });return true;
  }
  if(a==="pickup-group-submit"){
-   if(!pickupState.groupId||!pickupState.groupData?.owner||pickupState.groupData.submitted)return true;
+   const draft=pickupGroupDraftReceipt(pickupState);
+   if(!draft||!pickupState.groupData?.owner)return true;
    if(!validPickupContactPhone()){window.alert("主揪請先填寫有效的聯絡電話");return true;}
    if(pickupState.method!=="immediate"&&!pickupState.slot){window.alert("請先選取餐時間");return true;}
    if(!window.confirm("確定統一送出團體訂單？送出後其他人不能再修改。"))return true;
    await act(async()=>{
      const result=await rpc("so_pickup_group_submit",{
-       p_slug:routeState.slug,p_group:pickupState.groupId,
+       p_slug:draft.slug,p_group:draft.id,
        p_date:pickupState.method==="immediate"?null:pickupState.day,
        p_time:pickupState.method==="immediate"?null:pickupState.slot,
        p_note:pickupState.note,p_immediate:pickupState.method==="immediate",
