@@ -280,6 +280,21 @@ def check_detail_refresh(browser, role, width, mode):
     go(page,"reports")
     mode_field=page.locator("#detailMode");mode_field.select_option(mode)
     page.locator("#detailMember").select_option(member)
+    page.locator("#detailBranch").select_option(B)
+    start=(TODAY-timedelta(days=3)).isoformat()
+    page.locator("#detailFrom").fill(start)
+    if mode=="leave":page.locator("#detailLeaveKind").fill("annual")
+    weekly_date=page.locator("#reportDate")
+    weekly_date.fill((TODAY-timedelta(days=2)).isoformat());weekly_date.dispatch_event("change")
+    assert mode_field.input_value()==mode and page.locator("#detailMember").input_value()==member,         "Changing the weekly report must not reset the detail filter draft"
+    assert page.locator("#detailFrom").input_value()==start and page.locator("#detailBranch").input_value()==B
+    if mode=="leave":assert page.locator("#detailLeaveKind").input_value()=="annual"
+    page.locator('[data-action="refreshReport"]').click()
+    page.wait_for_function("document.querySelector('[data-action=exportCsv]')?.disabled===false",timeout=6000)
+    assert mode_field.input_value()==mode and page.locator("#detailMember").input_value()==member
+    assert page.locator("#detailFrom").input_value()==start and page.locator("#detailBranch").input_value()==B
+    if mode=="leave":assert page.locator("#detailLeaveKind").input_value()=="annual"
+    assert page.locator('[data-extra="exportAttendanceDetail"]').is_disabled()
     search=page.locator('[data-extra="runAttendanceDetail"]')
     csv_button=page.locator('[data-extra="exportAttendanceDetail"]')
     xlsx_button=page.locator('[data-extra="exportAttendanceXlsx"]')
@@ -308,9 +323,14 @@ def check_detail_refresh(browser, role, width, mode):
     page.locator("#detailMember").select_option(member)
     assert csv_button.is_disabled() and xlsx_button.is_disabled()
     assert person not in report_rows.inner_text()
+    # A deliberate tab departure clears only the draft; the last submitted form criteria remain.
+    page.locator("#detailBranch").select_option("")
+    go(page,"overview");go(page,"reports")
+    assert page.locator("#detailBranch").input_value()==B
+    assert csv_button.is_disabled()
     assert not f.errors and not f.writes,(f.errors,f.writes)
     context.close()
-    print("PASS: detail reports",role,width,"px",mode,"fresh→503 blocked→retry→A/B/A blocked")
+    print("PASS: detail reports",role,width,"px",mode,"draft kept across weekly renders→503 blocked→retry→A/B/A blocked→draft discarded on clear scope")
 
 def main(evidence):
     f=Fixture()
