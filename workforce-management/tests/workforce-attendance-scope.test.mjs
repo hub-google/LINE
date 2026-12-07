@@ -23,7 +23,7 @@ function fixture(){
  vm.runInContext(between("$('tenantPicker').onchange=","$('appContent').addEventListener('change'")+
   between('let wfWorkspaceGeneration=0;','async function call(')+
   between('app.attendanceDetail=null;\n','const beforeAttendanceReport=reports;'),ctx);
- return {app,ctx,change:tenant=>dom.tenantPicker.onchange({target:{value:tenant}}),
+ return {app,ctx,dom,change:tenant=>dom.tenantPicker.onchange({target:{value:tenant}}),
   respond:rows=>resolvePage(rows),calls:()=>calls};
 }
 
@@ -71,6 +71,30 @@ test('a former non-raw detail response cannot repopulate after filter X to Y to 
  await assert.rejects(pending,/篩選條件或登入身分已變更/);
  assert.equal(ctx.wfCurrentAttendanceDetail(),null);
  assert.throws(()=>ctx.reportDownload(),/請先查詢/);
+});
+
+test('attendance filter draft is scoped to the verified role and cleared on an enterprise switch',async()=>{
+ const {app,ctx,change}=fixture();
+ let acting='hr';ctx.role=()=>acting;
+ const values={memberId:'fixture-member',mode:'leave'};
+ app.attendanceDetailDraft={scope:ctx.wfWorkspaceScope(),role:acting,values};
+ assert.equal(ctx.wfAttendanceDetailDraftInScope(),values);
+ acting='employee';
+ assert.equal(ctx.wfAttendanceDetailDraftInScope(),null);
+ acting='hr';
+ await change('fixture-b');
+ assert.equal(app.attendanceDetailDraft,null);
+ await change('fixture-a');
+ assert.equal(ctx.wfAttendanceDetailDraftInScope(),null);
+});
+test('unavailable report selection stays distinct from all and prevents a broader query',async()=>{
+ const {ctx,dom,calls}=fixture();
+ ctx.esc=String;ctx.options=()=>'<option value="different">可使用</option>';
+ const out=ctx.wfDetailFilterOptions([{id:'different'}],String,'former-member');
+ assert.match(out,/<option value="former-member" selected disabled>/);
+ dom.detailMember={value:'former-member',selectedOptions:[{disabled:true}]};
+ await assert.rejects(ctx.runAttendanceDetail(),/原篩選條件已不可用/);
+ assert.equal(calls(),0);
 });
 
 const reportTenant='fixture-a';
