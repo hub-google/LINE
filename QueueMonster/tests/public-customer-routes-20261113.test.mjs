@@ -61,6 +61,7 @@ test("LINE OAuth, official account and publishing all recognize the standalone h
  assert.match(menu,/"我的進度".*"my-records\.html\?scope=active"/);
  assert.match(bot,/my-records\.html/);
  assert.match(build,/"my-records\.html"/);
- assert.match(deploy,/directory\.html my-records\.html merchant-register\.html/);
+ for(const page of ["directory.html","my-records.html","merchant-register.html"])assert.ok(build.includes(JSON.stringify(page)));
+ assert.ok(deploy.includes('cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"'));
  assert.match(sitemap,/booking\/my-records\.html/);
 });

@@ -48,6 +48,17 @@ try{
   for(const [tab,section,label] of [['bookings','','預約'],['orders','','取餐'],['members','','fixture@example.invalid'],['analytics','','營運統計區間'],['customers','','顧客管理'],['settings','profile','店家基本資料'],['settings','operations','預設營業時段'],['settings','catalog','顧客服務開放設定'],['settings','public','顧客專屬網址']]){
    await page.evaluate(([t,s])=>window.qa.open(t,s),[tab,section]);assert.ok((await main.textContent()).includes(label),tab+':'+label);
   }
+  await page.evaluate(()=>window.qa.open('settings','public'));
+  const pickupQR=main.locator('[data-act="show-service-qr"][data-url*="pickup-board.html?merchant=fixture-shop"]');
+  await pickupQR.click();
+  const qr=page.getByRole('dialog',{name:'店家專屬 QR Code'});
+  const canvas=qr.locator('canvas');await canvas.waitFor({state:'attached'});
+  assert.match(await qr.innerText(),/https:\/\/merchant-fixture\.invalid\/pickup-board\.html\?merchant=fixture-shop/);
+  assert.ok(await canvas.evaluate(c=>c.width===256&&c.height===256&&
+    c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((value,index)=>index%4===0&&value<20)),
+    'the vendored library generates a real nonblank QR code');
+  await qr.getByRole('button',{name:'關閉'}).click();
+  await qr.waitFor({state:'detached'});
   await page.evaluate(()=>window.qa.open('settings','profile'));
   const row=main.getByRole('row').filter({hasText:'QA 分店'});assert.equal(await row.locator('td').count(),7,'branch data must align with seven headings');
   assert.equal(await row.locator('td').nth(4).innerText(),'2');assert.equal(await row.locator('td').nth(5).innerText(),'NT$ 358');
@@ -59,6 +70,6 @@ try{
   assert.ok(await main.locator('[role="alert"]').count()>0);
   await main.locator('[data-act="calendar-refresh"]').first().click();await main.locator('[role="alert"]').waitFor({state:'detached'});
   assert.match(await main.innerText(),/QA-0179/);assert.equal(errors.length,0,errors.join('; '));
-  console.log(width+'x'+height+' PASS: dashboard→queue, role panels, four settings sections, staff visibility, partial calendar error→retry');await ctx.close();
+  console.log(width+'x'+height+' PASS: dashboard→queue, role panels, four settings sections, staff visibility, pickup QR rendered, partial calendar error→retry');await ctx.close();
  }
 }finally{await browser.close()}

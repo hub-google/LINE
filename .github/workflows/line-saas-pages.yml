@@ -60,6 +60,9 @@ jobs:
           grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/my-records.html"
           grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/demo.html"
           grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/board.html"
+          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/pickup-board.html"
+          test -s "$RUNNER_TEMP/line-saas-dist/vendor/qrcode.min.js"
+          test -s "$RUNNER_TEMP/line-saas-dist/vendor/QR-CODE-LICENSE"
           test ! -e "$RUNNER_TEMP/line-saas-dist/poster.html"
           grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/release.json"
           grep -q "booking-theme.css" "$RUNNER_TEMP/line-saas-dist/index.html"
@@ -111,10 +114,9 @@ jobs:
             rm -f "$pubdir/$product/industry-breakfast.html" "$pubdir/$product/industry-salon.html" "$pubdir/$product/industry-clinic.html" "$pubdir/$product/industry-repair.html"
             rm -f "$pubdir/$product/explore-game.css" "$pubdir/$product/explore-game.js"
             rm -rf "$pubdir/$product/assets/poster"
-            cp -R "$RUNNER_TEMP/line-saas-dist/assets" "$pubdir/$product/"
-            for f in index.html template.html home.html video.html for-merchants.html for-customers.html merchant.html customer.html demo.html board.html queue-preview.html directory.html my-records.html merchant-register.html password-reset.html platform-login.html merchant-center.html privacy.html terms.html version-watch.js release.json booking-theme.css monster-world.css monster-mascot.svg line-app-icon.svg site-auth.css site-auth.js public-config.js manifest.webmanifest sitemap.xml pwa-sw.js offline.html pwa-icon-192.png pwa-icon-512.png; do
-              cp "$RUNNER_TEMP/line-saas-dist/$f" "$pubdir/$product/$f"
-            done
+            # Stage the tested build, rather than maintaining a second page/asset list.
+            # Preserve existing compatibility files not targeted by the cleanup above.
+            cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"
           done
           # Only touch booking/ and legacy saas/; all other LINE projects are preserved.
           git -C "$pubdir" add -- booking/ saas/

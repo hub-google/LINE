@@ -39,10 +39,9 @@ test("all normal site pages reference the exact same header, account script and 
  assert.match(style,/@media\(max-width:420px\)/);
  assert.match(build,/copyFile\(path\.join\(src, "site-auth\.js"/);
  assert.match(build,/copyFile\(path\.join\(src, "public-config\.js"/);
- assert.match(workflow,/site-auth\.css site-auth\.js public-config\.js/);
+ assert.ok(workflow.includes('cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"'));
  assert.match(build,/copyFile\(path\.join\(src, "site-auth\.css"/);
  assert.match(workflow,/site-auth-contract\.test\.mjs/);
- assert.match(workflow,/site-auth\.css site-auth\.js/);
  assert.match(workflow,/node --check QueueMonster\/saas\/site-auth\.js/);
  const res=spawnSync(process.execPath,["--check"],{input:code,encoding:"utf8"});
  assert.equal(res.status,0,res.stderr);
