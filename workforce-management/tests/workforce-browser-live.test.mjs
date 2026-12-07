@@ -104,7 +104,11 @@ test('Real Chrome Work E2E checks all core tabs, three request forms, login dial
  const c=await startBrowser();
  try{
   await navigate(c,BASE+'workforce/');
+  await waitFor(c,"document.documentElement.dataset.wmEntry==='home' && !!document.querySelector('#wmPublic a[href=\"./?view=trial\"]')");
+  assert.equal(await evaluate(c,"getComputedStyle(document.querySelector('.shell')).display"),'none');
+  await navigate(c,BASE+'workforce/?view=trial&tab=requests');
   await waitFor(c,"!!document.querySelector('#appContent') && !!document.querySelector('[data-tab=\"requests\"]')");
+  await waitFor(c,"document.querySelector('#nav [data-tab=\"requests\"]')?.classList.contains('active')");
   await evaluate(c,"document.querySelector('[data-tab=\"requests\"]').click()");
   await waitFor(c,"!!document.querySelector('[data-action=\"newLeaveRequest\"]')",30000);
   for(const [trigger,kind] of [

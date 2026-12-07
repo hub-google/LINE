@@ -20,7 +20,8 @@ async function swapFetch(path,method='GET',body=null,token=null){
  return response.json();
 }
 async function freshPublishedShifts(){
- const isDemo=(document.getElementById('modePill')?.textContent||'').includes('DEMO');
+ const mode=document.getElementById('modePill');
+ const isDemo=!!mode?.classList?.contains('demo-pill')||(mode?.textContent||'').includes('DEMO');
  if(isDemo){
   const snapshot=await swapFetch('/rest/v1/rpc/wm_demo_api','POST',
    {p_action:'snapshot',p_data:{}});
