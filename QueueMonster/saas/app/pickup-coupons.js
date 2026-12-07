@@ -5,20 +5,25 @@ import {box,btn,esc,field} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 
 export const couponState={code:"",preview:null,admin:[],edit:null};
-const money=x=>"NT$ "+Number(x||0).toLocaleString("zh-TW");
+const money=x=>"NT$ "+Number(x||0).toLocaleString("zh-TW",{maximumFractionDigits:2});
+export const pickupCouponCode=()=>couponState.code.trim().toUpperCase();
+export function currentPickupCoupon(total){
+ const quote=couponState.preview;
+ return quote&&quote.slug===routeState.slug&&quote.cartAmount===total&&quote.code===pickupCouponCode()?quote:null;
+}
 export async function loadCouponAdmin(){
  try{couponState.admin=await rpc("so_pickup_coupon_admin",{p_slug:routeState.slug});}
  catch(error){couponState.admin=[];console.warn("優惠碼管理暫時無法讀取",error);}
 }
 export function renderCouponCustomer(total,groupId=""){
  if(groupId)return '<p class="small">團體訂餐由主揪統一結帳，目前優惠碼僅適用個人訂餐。</p>';
- const valid=couponState.preview&&couponState.preview.cartAmount===total&&couponState.preview.code===couponState.code.trim().toUpperCase();
+ const quote=currentPickupCoupon(total);
  return '<div class="inset" style="margin:12px 0">'+
  '<strong>店家優惠碼（選填）</strong>'+
  '<div class="staff-actionbar"><input class="field" id="pickup-coupon-code" aria-label="優惠碼" maxlength="24" placeholder="輸入店家優惠碼" value="'+esc(couponState.code)+'">'+
  btn("套用優惠碼","pickup-coupon-preview","outline")+'</div>'+
- (valid?'<p class="notice">優惠折抵 '+money(couponState.preview.discount)+'，預計應付 '+money(couponState.preview.estimated_payable)+'</p>':
- (couponState.code?'<p class="small">確認優惠碼後才會套用折抵；修改餐點需要重新確認。</p>':''))+
+ (quote?'<p class="notice">優惠折抵 '+money(quote.discount)+'，預計應付 '+money(quote.estimated_payable)+'</p>':
+ (couponState.code?'<p class="small">確認優惠碼後才會套用折抵；餐點小計變更後需重新套用。</p>':''))+
  '<p class="small">優惠金額由店家設定，下單時重新確認是否符合門檻、次數與有效期限；實際付款仍依店家現場方式。</p></div>';
 }
 export function renderCouponAdmin(){
@@ -45,7 +50,16 @@ export function initializeCouponInputs(onChange=()=>{}){
   if(event.target?.id==="pickup-coupon-code"){
    couponState.code=event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g,"").slice(0,24);
    event.target.value=couponState.code;
-   couponState.preview=null;onChange();
+   const hadQuote=!!couponState.preview;
+   couponState.preview=null;
+   const leftReview=onChange();
+   if(hadQuote||leftReview){
+    const caret=event.target.selectionStart;
+    render();
+    const next=document.getElementById("pickup-coupon-code");
+    next?.focus({preventScroll:true});
+    if(caret!=null)next?.setSelectionRange(caret,caret);
+   }
   }
  });
 }
@@ -58,12 +72,18 @@ export async function handleCouponAction(action,button,total){
    render();return true;
  }
  if(action==="pickup-coupon-preview"){
-   const code=(couponState.code||"").trim().toUpperCase();
+   const code=pickupCouponCode(),slug=routeState.slug;
    if(!code){window.alert("請先輸入店家優惠碼");return true;}
    await act(async()=>{
-     const result=await rpc("so_pickup_coupon_preview",{p_slug:routeState.slug,p_code:code,p_estimated_total:total});
-     couponState.preview={...result,cartAmount:total};
-     return "優惠碼已確認：折抵 "+money(result.discount);
+     couponState.preview=null;
+     const result=await rpc("so_pickup_coupon_preview",{p_slug:slug,p_code:code,p_estimated_total:total});
+     if(slug!==routeState.slug||pickupCouponCode()!==code)throw Error("優惠碼已變更，請重新套用。");
+     const discount=result?.discount,payable=result?.estimated_payable;
+     if(result?.code!==code||!Number.isFinite(discount)||!Number.isFinite(payable)||
+        discount<0||payable<0||Math.abs(discount+payable-total)>0.01)
+       throw Error("優惠碼金額無法確認，請重新套用。");
+     couponState.preview={code,discount,estimated_payable:payable,cartAmount:total,slug};
+     return "優惠碼已確認：折抵 "+money(discount);
    });return true;
  }
  if(action==="pickup-coupon-save"){
