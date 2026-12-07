@@ -28,33 +28,18 @@ import {stopCrossQueueRealtime,syncCrossQueueRealtime} from "./cross-store.js";
 import {loadPickupData} from "./pickup-mode.js";
 import {refreshQueueProgress,stopQueueRealtime} from "./queue-progress.js";
 
-export function customerBookingRequestId(details){
- const fingerprint=JSON.stringify(details);
- const now=Date.now();
- let previous=dataLoadingState.pendingCustomerBookingRequest;
- try{
-  const saved=sessionStorage.getItem(dataLoadingState.CUSTOMER_BOOKING_REQUEST_KEY);
-  if(saved)previous=JSON.parse(saved);
- }catch(_error){/* Private browsing may block sessionStorage. */}
- if(previous&&previous.fingerprint===fingerprint
-    &&/^[0-9a-f-]{36}$/i.test(previous.id||"")
-    &&now-previous.createdAt>=0&&now-previous.createdAt<24*60*60*1000){
-   dataLoadingState.pendingCustomerBookingRequest=previous;
-   return previous.id;
- }
- if(!globalThis.crypto?.randomUUID)throw Error("瀏覽器不支援安全預約識別，請更新瀏覽器");
- const next={id:crypto.randomUUID(),fingerprint,createdAt:now};
- dataLoadingState.pendingCustomerBookingRequest=next;
- try{sessionStorage.setItem(dataLoadingState.CUSTOMER_BOOKING_REQUEST_KEY,JSON.stringify(next));}catch(_error){}
- return next.id;
+import {createBookingRequestTracker} from "./booking-request-tracker.js";
+
+export async function customerBookingRequestId(details){
+ const identity=authState.session?.user?.id;
+ const id=await dataLoadingState.bookingRequests.idFor(details,identity);
+ if(authState.session?.user?.id!==identity||lineState.lineLinkStatus!=="linked")
+  throw Error("登入身分已變更，請重新確認預約資料。");
+ return id;
 }
 
 export function clearCustomerBookingRequest(id){
- if(dataLoadingState.pendingCustomerBookingRequest?.id===id)dataLoadingState.pendingCustomerBookingRequest=null;
- try{
-  const saved=JSON.parse(sessionStorage.getItem(dataLoadingState.CUSTOMER_BOOKING_REQUEST_KEY)||"null");
-  if(saved?.id===id)sessionStorage.removeItem(dataLoadingState.CUSTOMER_BOOKING_REQUEST_KEY);
- }catch(_error){}
+ dataLoadingState.bookingRequests.clear(id);
 }
 
 export async function rpc(name,arg={}){const r=await lineState.supa.rpc(name,arg);if(r.error)throw Error(customerFacingError(r.error));return r.data}
@@ -256,6 +241,5 @@ export async function urlFor(v,s){
 }
 
 export function initializeDataLoading(){
-dataLoadingState.CUSTOMER_BOOKING_REQUEST_KEY="line-saas-customer-booking-submission-v1";
-dataLoadingState.pendingCustomerBookingRequest=null;
+dataLoadingState.bookingRequests=createBookingRequestTracker();
 }

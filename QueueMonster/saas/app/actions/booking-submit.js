@@ -6,7 +6,7 @@ import {routeState} from "../state/routeState.js";
 
 import {render} from "./../staff-layout.js";
 import {act,clearCustomerBookingRequest,customerBookingRequestId,rpc,val} from "./../data-loading.js";
-import {availableForParty,bookingConfirmationFingerprint,bookingRequestDetails,currentBookingSlots,normalizeBookingPhone,validBookingContact} from "./../customer-booking.js";
+import {availableForParty,bookingConfirmationFingerprint,bookingRequestDetails,currentBookingSlots,validBookingContact} from "./../customer-booking.js";
 import {jsStatus,menuChoiceReady,showActionFeedback} from "./../shared-ui.js";
 import {customerNoticeSuffix,sendBookingReply} from "./../line-session.js";
 import {selectCustomerDetail} from "../customer-detail.js";
@@ -35,17 +35,19 @@ if(a==="book-back"){bookingState.bookingConfirmationKey="";render();return true;
   const selected=currentBookingSlots().find(x=>x.time===time);
   if(!availableForParty(selected,party))throw Error("此時段已沒有足夠名額，請重新選擇時間。");
   const items=bookingState.bookingChosenItems.slice();
-  const requestId=customerBookingRequestId(bookingRequestDetails(time,party,items));
-  const result=await rpc("so_book_with_contact_once",{p_slug:routeState.slug,p_date:routeState.day,p_time:time,p_name:bookingState.bookingContactName.trim(),p_phone:normalizeBookingPhone(bookingState.bookingContactPhone),p_party:party,p_items:items,p_request_id:requestId});
+  const details=bookingRequestDetails(time,party,items);
+  const requestId=await customerBookingRequestId(details);
+  const result=await rpc("so_book_with_contact_once",{p_slug:details.merchant,p_date:details.date,p_time:details.time,p_name:details.name,p_phone:details.phone,p_party:details.party,p_items:details.items,p_request_id:requestId});
+  if(typeof result?.id!=="string"||!result.id)throw Error("沒有收到可核對的預約回執，請以相同資料重試。");
   // Clear only AFTER the database has acknowledged this ID. A lost response
   // leaves the same ID ready for a safe retry.
   clearCustomerBookingRequest(requestId);
   bookingState.chosenSlot="";bookingState.bookingChosenItems=[];bookingState.bookingConfirmationKey="";
   if(!selectCustomerDetail("reservation",result.id))routeState.customerTab="mine";
   if(result.status!=="CONFIRMED")return "先前送出的預約已找到，最新狀態："+jsStatus(result.status)+"。請在此查看預約詳情。";
-  if(result.replayed)return "已查到先前成立的預約："+routeState.day+" "+time+"，"+party+" 位；系統沒有重複建立第二筆。";
+  if(result.replayed)return "已查到先前成立的預約："+details.date+" "+time+"，"+party+" 位；系統沒有重複建立第二筆。";
   const notice=await sendBookingReply(result.id);
-  return "預約已成立："+routeState.day+" "+time+"，"+party+" 位"+customerNoticeSuffix(notice);
+  return "預約已成立："+details.date+" "+time+"，"+party+" 位"+customerNoticeSuffix(notice);
  });return true;}
 return false;
 }

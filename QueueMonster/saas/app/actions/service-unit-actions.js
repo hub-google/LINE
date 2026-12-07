@@ -10,7 +10,7 @@ import {act,clearCustomerBookingRequest,customerBookingRequestId,rpc,val} from "
 import {render} from "./../staff-layout.js";
 import {customerNoticeSuffix,notifyLineCalled,sendLineNotice,sendBookingReply,sendTicketReply} from "./../line-session.js";
 import {selectedUnitSession,unitBookingFingerprint,unitNameForSession,unitSessionAvailable} from "./../service-units.js";
-import {bookingRequestDetails,normalizeBookingPhone,validBookingContact} from "./../customer-booking.js";
+import {bookingRequestDetails,validBookingContact} from "./../customer-booking.js";
 import {showActionFeedback} from "./../shared-ui.js";
 import {handleScheduleAction} from "../schedule-settings.js";
 import {selectCustomerDetail} from "../customer-detail.js";
@@ -102,10 +102,11 @@ if(a==="save-unit-mode"){
     if(!validBookingContact())throw Error("請填寫姓名及有效手機號碼");
     const party=Number(val("customer-party")),items=bookingState.bookingChosenItems.slice();
     if(!Number.isInteger(party)||party<1||party>20)throw Error("請填寫正確人數");
-    const requestId=customerBookingRequestId(bookingRequestDetails(s.id,party,items));
-    const result=await rpc("so_unit_book_once",{p_slug:routeState.slug,p_session_id:s.id,
-      p_name:bookingState.bookingContactName.trim(),p_phone:normalizeBookingPhone(bookingState.bookingContactPhone),
-      p_party:party,p_items:items,p_request_id:requestId});
+    const details=bookingRequestDetails(s.id,party,items);
+    const requestId=await customerBookingRequestId(details);
+    const result=await rpc("so_unit_book_once",{p_slug:details.merchant,p_session_id:details.time,
+      p_name:details.name,p_phone:details.phone,p_party:details.party,p_items:details.items,p_request_id:requestId});
+    if(typeof result?.id!=="string"||!result.id)throw Error("沒有收到可核對的預約回執，請以相同資料重試。");
     clearCustomerBookingRequest(requestId);
     if(!selectCustomerDetail("reservation",result.id))routeState.customerTab="mine";serviceUnitsState.unitSessionChoice="";bookingState.bookingChosenItems=[];serviceUnitsState.unitConfirmKey="";
     const notice=result.replayed?"":await sendBookingReply(result.id);

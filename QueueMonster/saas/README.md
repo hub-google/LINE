@@ -46,6 +46,8 @@
 
 **追加驗收：查看今天候位不改明天的預約（基準 `4429e9f`）**。在同一家門市，客人先選明天 15:00、輸入聯絡資料並進到確認，切去「現場取號」再回預約。本輪在 390×844 和 1366×768 的 Chromium 都重現原程式把明天誤改為今天。修後候位仍按台灣今天查詢，回預約保留日期、聯絡資料和時段，並重新查名額；等查詢或出錯時不能送出，若重查仍有位會恢復原草稿，若已滿則撤下原確認。滿額後即使回補名額，再選同時段也要重新確認。用實際網站前端、虛構 RPC 回應測試，未送出真實預約，也未發 LINE。
 
+**追加驗收：回應遺失後改選，再送原時段（基準 `0950ce0`）**。A 已成立、回應遺失，客人改送 B，再回來送 A。舊前端只記最後一次送出的識別，會把 A 改成新請求；一般預約／服務場次在桌機、手機共四種都重現。修後在同一分頁、同一已驗證身分、相同預約內容 24 小時內，A 和 B 各自保留請求識別，A 重試只找回原回執，獨立的 B 不會覆蓋 A。只保留請求摘要、隨機識別及時間，不新增明文姓名或電話儲存；缺少可核對的回執時不清掉原識別。隔離瀏覽器以虛構回應驗收四種皆通過，未送出真預約、未發 LINE。跨分頁、跨裝置及正式實單未驗收。
+
 **跨角色閉環（未全部驗收）：** 客人取得預約／號碼／訂單 → 店家以同一編號處理 → 客人重新開啟看見新狀態 → 看板不洩漏私人聯絡資料。以兩家測試店重做一次，再切帳號檢查隔離。瀏覽器虛構回應只證明前端行為；實際 RPC 授權、共用資料、LINE 送達必須另外測試。
 
 ### 本輪執行證據及重跑方式
@@ -71,6 +73,7 @@ node --test QueueMonster/tests/*.test.mjs QueueMonster/tests/domain-logic.test.j
 # 使用已安裝的 Playwright Chromium；或傳 CHROMIUM_BIN=/path/to/chromium
 node QueueMonster/tests/browser/merchant-role-smoke.mjs
 node QueueMonster/tests/browser/booking-queue-draft-smoke.mjs
+node QueueMonster/tests/browser/booking-retry-draft-smoke.mjs
 # 客方另需 Python Playwright；也可用 --site 指向打包目錄、--chrome 指定 Chromium
 python QueueMonster/tests/browser/customer-role-smoke.py
 ```

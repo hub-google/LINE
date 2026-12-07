@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "./helpers/source-fs.mjs";
 import path from "node:path";
+import {bookingRetryStorageKey,createBookingRequestTracker} from "../saas/app/booking-request-tracker.js";
 import {fileURLToPath} from "node:url";
 import {spawnSync} from "node:child_process";
 
@@ -32,15 +33,64 @@ test("booking retry is server-authorized, serialized, and reuses the exact booki
 });
 
 test("LINE first customer UI retries the same request without repeating side effects",()=>{
- assert.match(ui,/CUSTOMER_BOOKING_REQUEST_KEY/);
+ assert.match(ui,/createBookingRequestTracker\(\)/);
  assert.match(ui,/customerBookingRequestId\(/);
- assert.match(ui,/sessionStorage\.setItem\(CUSTOMER_BOOKING_REQUEST_KEY/);
+ assert.match(ui,/await customerBookingRequestId\(details\)/);
  assert.match(ui,/rpc\("so_book_with_contact_once"/);
  assert.match(ui,/p_request_id:requestId/);
- assert.match(ui,/clearCustomerBookingRequest\(requestId\)/);
+ assert.match(ui,/if\(typeof result\?\.id!=="string"\|\|!result\.id\)throw Error\([^\n]+\);[\s\S]*?clearCustomerBookingRequest\(requestId\)/);
  assert.match(ui,/if\(result\.replayed\)return/);
  const scripts=[...ui.matchAll(/<script\b[^>]*type=["']module["'][^>]*>([\s\S]*?)<\/script>/g)];
  assert.equal(scripts.length,1);
  const parsed=spawnSync(process.execPath,["--input-type=module","--check"],{input:scripts[0][1],encoding:"utf8"});
  assert.equal(parsed.status,0,parsed.stderr);
+});
+
+
+const sample={merchant:"qa-shop",date:"2026-12-08",time:"15:00",party:2,name:"測試姓名",phone:"0912345678",items:[]};
+const identity="qa-verified-guest";
+function memoryStorage(){
+ const entries=new Map();
+ return {entries,getItem:key=>entries.get(key)||null,setItem:(key,value)=>entries.set(key,value),removeItem:key=>entries.delete(key)};
+}
+
+test("a pending booking survives another draft and a tab reload, without storing name or phone",async()=>{
+ const storage=memoryStorage();
+ const a=createBookingRequestTracker(()=>storage);
+ const changed={...sample,time:"16:00"};
+ const id=await a.idFor(sample,identity);
+ const other=await a.idFor(changed,identity);
+ assert.notEqual(id,other);
+ const b=createBookingRequestTracker(()=>storage);
+ assert.equal(await b.idFor(sample,identity),id);
+ assert.equal(await b.idFor(changed,identity),other);
+ assert.notEqual(await b.idFor(sample,"another-guest"),id);
+ const saved=storage.getItem(bookingRetryStorageKey);
+ for(const sensitive of [sample.name,sample.phone,sample.merchant,identity])assert.ok(!saved.includes(sensitive),sensitive);
+ b.clear(other);
+ assert.equal(await b.idFor(sample,identity),id);
+ assert.notEqual(await b.idFor(changed,identity),other);
+});
+
+test("matching previous release ID migrates without retaining its raw contact data",async()=>{
+ const storage=memoryStorage(),legacyKey="line-saas-customer-booking-submission-v1";
+ const id="00000000-0000-4000-8000-000000000011";
+ storage.setItem(legacyKey,JSON.stringify({createdAt:100,fingerprint:JSON.stringify(sample),id}));
+ const tracker=createBookingRequestTracker(()=>storage,{now:()=>200});
+ await tracker.idFor({...sample,party:3},identity);
+ assert.ok(storage.getItem(legacyKey), "another draft must not erase the pending legacy record");
+ assert.equal(await tracker.idFor(sample,identity),id);
+ assert.equal(storage.getItem(legacyKey),null);
+ assert.ok(!storage.getItem(bookingRetryStorageKey).includes(sample.phone));
+});
+
+test("memory-only storage failure remains deduplicated in the current tab; old IDs expire",async()=>{
+ let time=100;
+ const tracker=createBookingRequestTracker(()=>{throw Error("fixture blocked");},{now:()=>time});
+ const a=await tracker.idFor(sample,identity);
+ await tracker.idFor({...sample,party:3},identity);
+ assert.equal(await tracker.idFor(sample,identity),a);
+ time+=86400000;
+ assert.notEqual(await tracker.idFor(sample,identity),a);
+ await assert.rejects(tracker.idFor(sample,""),/LINE 身分驗證/);
 });
