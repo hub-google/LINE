@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){app.scheduleMonthDay=null;wfPeriodCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){app.scheduleMonthDay=null;wfPeriodCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -4226,7 +4226,7 @@ document.addEventListener('click',async e=>{
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
-let wfRawReportGeneration=0;
+let wfAttendanceDetailGeneration=0;
 const wfRawReportMaxRows=5000;
 function wfAttendanceDetailInScope(){
  const detail=app.attendanceDetail;
@@ -4236,18 +4236,17 @@ function wfAttendanceDetailInScope(){
 }
 function wfCurrentAttendanceDetail(){
  const detail=wfAttendanceDetailInScope();
- return detail?.mode==='events'&&detail.rawGeneration!==wfRawReportGeneration?null:detail;
+ return detail?.generation===wfAttendanceDetailGeneration?detail:null;
 }
-function wfInvalidateRawAttendanceDetail(message){
- const generation=++wfRawReportGeneration,detail=app.attendanceDetail;
- if(detail?.mode!=='events')return generation;
- // Keep the last form choices, but remove data and revoke access to its exports.
- app.attendanceDetail={...detail,rows:[],eventCount:0};
+function wfInvalidateAttendanceDetail(message,mode){
+ const generation=++wfAttendanceDetailGeneration,detail=app.attendanceDetail;
+ // Keep the last completed filter choices, not its personal data or downloadable snapshot.
+ if(detail)app.attendanceDetail={...detail,rows:[],eventCount:0};
  if(message){
   $('appContent')?.querySelectorAll('[data-extra="exportAttendanceDetail"],[data-extra="exportAttendanceXlsx"]')
    .forEach(button=>{button.disabled=true;});
   const rows=$('detailResultRows'),label=$('detailResultStatus');
-  if(rows)rows.innerHTML=table(wfDetailEventHeaders,[]);
+  if(rows)rows.innerHTML=table(wfDetailHeaders(mode||detail?.mode),[]);
   if(label)label.textContent=message;
  }
  return generation;
@@ -4513,17 +4512,29 @@ function wfRawPunchRows(events,permitted){
    displayAt:taiStamp(r.punched_at),rawAt:r.punched_at,event:kind(r.kind),source:wfDetailEventSources.get(r.source)};
  }).sort((a,b)=>a.time-b.time||a.rawAt.localeCompare(b.rawAt)||String(a.id).localeCompare(String(b.id)));
 }
-async function runAttendanceDetail(){return wfRunAttendanceQuery();}
+async function runAttendanceDetail(){
+ const expected=wfAttendanceDetailGeneration+1;
+ try{return await wfRunAttendanceQuery();}
+ catch(error){
+  if(expected===wfAttendanceDetailGeneration&&app.tab==='reports'){
+   const status=$('detailResultStatus');
+   if(status)status.textContent='查詢失敗。未顯示或匯出舊資料，請重試。';
+  }
+  throw error;
+ }
+}
 async function wfRunAttendanceQuery(weekly=null){
  const scope=wfWorkspaceScope(),tenant=app.tenantId,userId=app.user?.id,mode=app.mode;
  const criteria=weekly?{from:weekly.from,to:weekly.to,branchId:'',departmentId:'',memberId:'',jobTitle:'',mode:'weekly',leaveKind:''}:wfReportDetailCriteria(),
   criteriaKey=JSON.stringify(criteria);
  const {from,to,branchId,departmentId,memberId,jobTitle,mode:reportMode,leaveKind}=criteria;
  const isRaw=reportMode==='events',previewData=app.data;
- const rawGeneration=isRaw?wfInvalidateRawAttendanceDetail('正在重新核對原始打卡；查詢完成前不能下載。'):null,rawRole=isRaw?role():null;
+ const generation=weekly?null:wfInvalidateAttendanceDetail('正在查詢明細；查詢完成前不能下載。',reportMode),
+  rawRole=isRaw?role():null;
  const assertScope=()=>{
-  if(scope!==wfWorkspaceScope()||(isRaw&&(app.tab!=='reports'||previewData!==app.data||
-     rawGeneration!==wfRawReportGeneration||rawRole!==role())))throw Error('企業、報表頁或登入身分已變更，取消明細查詢');
+  if(scope!==wfWorkspaceScope()||(!weekly&&generation!==wfAttendanceDetailGeneration)||
+     (isRaw&&(app.tab!=='reports'||previewData!==app.data||rawRole!==role())))
+   throw Error('企業、報表頁、篩選條件或登入身分已變更，取消明細查詢');
  };
  const assertCriteria=()=>{if(weekly)return weekly.check();if(JSON.stringify(wfReportDetailCriteria())!==criteriaKey)
   throw Error('篩選條件已變更，請重新查詢');};
@@ -4634,8 +4645,8 @@ async function wfRunAttendanceQuery(weekly=null){
  }):isRaw?wfRawPunchRows(entries,permitted):extended?wfCompareReportRows(entries,published,from,to,permitted):attendanceRows(entries,from,to,id=>permitted.get(id));
  assertScope();assertCriteria();
  if(weekly)return {people,entries,rows};
- app.attendanceDetail={...criteria,scope,criteriaKey,rows,eventCount:entries.length,
-  ...(isRaw?{rawRole,rawGeneration,rawSnapshot:previewData}:{})};
+ app.attendanceDetail={...criteria,scope,criteriaKey,rows,eventCount:entries.length,generation,
+  ...(isRaw?{rawRole,rawSnapshot:previewData}:{})};
  render();
 }
 const beforeAttendanceReport=reports;
@@ -4675,22 +4686,17 @@ reports=function(){
   '範圍內打卡事件 '+(d?.eventCount||0)+' 筆，配對 '+rows.length+' 筆。休息時段從工作分鐘扣除；不代表正式法定薪資工時。';
  $('appContent').insertAdjacentHTML('beforeend',
   panel('可篩選的出勤原始明細',dates+
-  (d||isRaw?'<p class="muted" id="detailResultStatus">'+esc(d?countLabel:'請重新查詢原始打卡，再查看或下載。')+'</p>':'')+
+  '<p class="muted" id="detailResultStatus" role="status">'+
+   esc(d?countLabel:'請先查詢目前篩選條件，再查看或下載明細。')+'</p>'+
   '<div id="detailResultRows">'+table(wfDetailHeaders(saved?.mode),tableRows)+'</div>'+
   '<p class="muted">'+(isRaw?'分店／部門依員工歸屬篩選，不表示打卡地點。正式員工僅可查詢與下載本人資料。':
    '跨日班依實際上班打卡日期歸類；跨店打卡的分店須另與班表核對。正式員工僅可下載 RLS 授權的本人資料。')+'</p>'));
 };
 for(const event of ['input','change'])$('appContent').addEventListener(event,e=>{
  if(!['detailFrom','detailTo','detailBranch','detailDepartment','detailMember','detailJobTitle','detailMode','detailLeaveKind'].includes(e.target.id))return;
- const invalidRaw=app.attendanceDetail?.mode==='events';
- wfInvalidateRawAttendanceDetail('條件已變更，請重新查詢原始打卡，再查看或下載。');
- const c=wfReportDetailCriteria(),d=wfCurrentAttendanceDetail(),leave=$('detailLeaveField');
+ const c=wfReportDetailCriteria(),leave=$('detailLeaveField');
  if(leave)leave.hidden=c.mode!=='leave';
- const disabled=!d||JSON.stringify(c)!==d.criteriaKey;
- $('appContent').querySelectorAll('[data-extra="exportAttendanceDetail"],[data-extra="exportAttendanceXlsx"]')
-  .forEach(button=>{button.disabled=disabled;});
- const label=$('detailResultStatus');
- if(label&&disabled&&!invalidRaw)label.textContent='下方為上次查詢結果；條件已變更，請先重新查詢再下載。';
+ wfInvalidateAttendanceDetail('條件已變更，請重新查詢，再查看或下載明細。',c.mode);
 });
 document.addEventListener('click',async e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;
