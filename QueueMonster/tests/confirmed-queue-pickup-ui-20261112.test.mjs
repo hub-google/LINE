@@ -6,8 +6,9 @@ const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
 test("calling the next person remains available and only auto-passes a previous call in the same queue",()=>{
  const ui=read("saas/app/staff/queue.js");
  const sql=read("supabase/migrations/20261112_queue_next_call_auto_pass.sql");
- assert.match(ui,/const canCall=!!waiting\.length&&\(unitMode\?!!selected:!!t\.modules\.calling\)/);
- assert.doesNotMatch(ui,/!!waiting\.length&&!active/);
+ assert.match(ui,/const callingEnabled=!!t\.modules\.calling&&\(!unitMode\|\|!!selected\)/);
+ assert.match(ui,/const callableScope=unitMode\?openTickets:openTickets\.filter\(x=>!x\.service_session_id\)/);
+ assert.match(ui,/const canCall=callingEnabled&&callAvailability\.hasEligible\s*;/);
  assert.match(sql,/IF NOT FOUND THEN[\s\S]*?INSERT INTO public\.qm_audit\(tenant_id,actor,action,info\)/);
  assert.match(sql,/auto_pass_before_next_call/);
  assert.match(sql,/UPDATE public\.qm_tickets x SET status='PASSED'/);

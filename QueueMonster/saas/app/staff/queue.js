@@ -7,6 +7,7 @@ import {box,btn,esc,formatTaipeiCreated,queueSessionName,selectedItemsHtml,staff
 import {numberSettingsPanel} from "../number-settings.js";
 import {staffListPage} from "../staff-list.js";
 import {unitNameForSession} from "../service-units.js";
+import {queueCallAvailability} from "./queue-eligibility.js";
 
 // Single queue-management view for ordinary and session-based shops.
 // The selected session changes only which open queue is operated; histories and status controls stay shared.
@@ -25,6 +26,10 @@ export function renderStaffQueue({isManager,t,html}){
  const waiting=openTickets.filter(x=>x.status==="WAITING");
  const passed=openTickets.filter(x=>x.status==="PASSED");
  const held=openTickets.filter(x=>x.status==="HOLD");
+ const callingEnabled=!!t.modules.calling&&(!unitMode||!!selected);
+ const callableScope=unitMode?openTickets:openTickets.filter(x=>!x.service_session_id);
+ const callAvailability=queueCallAvailability(callableScope);
+
  const card=x=>'<article class="staff-record '+(x.deleted_at?'staff-deleted-record':'')+'">'+
    '<div class="staff-record-head"><div><div class="staff-record-title">'+esc(x.number||"—")+'　'+esc(x.name||"顧客")+'</div>'+
    '<div class="small">'+esc(x.day||"")+
@@ -32,7 +37,8 @@ export function renderStaffQueue({isManager,t,html}){
    ' ・ '+esc(x.party||1)+' 人／組 ・ '+esc(x.source==="RESERVATION"?"預約報到":"現場取號")+
    (x.reservation_id?" ・ 已連動預約":"")+'</div>'+
    '<div class="small">取號時間：'+esc(formatTaipeiCreated(x.created_at))+'</div>'+
-   selectedItemsHtml(x.selected_items)+'</div>'+tag(x.status)+'</div>'+
+   selectedItemsHtml(x.selected_items)+
+   (callingEnabled&&callAvailability.due.has(x.id)?'<div class="small">保留已到期，下次叫號時依店家規則回到隊列。</div>':"")+'</div>'+tag(x.status)+'</div>'+
    (x.deleted_at?'<p class="staff-help">此號碼已從顧客端隱藏；取消勾選刪除即可恢復。</p>':staffStatusPicker("ticket",x,true))+
    (isManager&&!unitMode&&!x.deleted_at&&x.status==="WAITING"?
      '<div class="staff-actionbar">'+btn("指定叫號","call-selected","secondary",'data-id="'+esc(x.id)+'"')+'</div>':"")+
@@ -42,7 +48,9 @@ export function renderStaffQueue({isManager,t,html}){
    (unitMode&&selected?'&session='+encodeURIComponent(selected.id):"");
  const callExtra=unitMode?' data-session="'+esc(selected?.id||"")+'"':"";
  const recallExtra=callExtra+' data-id="'+esc(active?.id||"")+'"';
- const canCall=!!waiting.length&&(unitMode?!!selected:!!t.modules.calling);
+ const canCall=callingEnabled&&callAvailability.hasEligible;
+ const holdRefresh=callingEnabled&&callAvailability.nextExpiry!==null?
+   ' data-queue-hold-refresh="'+callAvailability.nextExpiry+'"':"";
  const canRecall=!!active&&active.status==="CALLED"&&(!unitMode||!!selected);
  if(unitMode){
    html+=box("按場次獨立叫號",
@@ -60,7 +68,7 @@ export function renderStaffQueue({isManager,t,html}){
      '<p class="muted">'+(unitMode?"目前操作選取的場次；": "仍在候位的跨日號碼會繼續排隊。")+
      '號碼狀態可直接勾選與更正。叫下一位時，前一位若仍是「已叫號」，才會自動轉成「已過號」；已完成或其他狀態不會被自動更動。</p>'+
      '<div class="staff-actionbar">'+
-     btn("叫下一位",unitMode?"unit-call":"call","primary",(canCall?"":"disabled")+callExtra)+
+     btn("叫下一位",unitMode?"unit-call":"call","primary",(canCall?"":"disabled")+callExtra+holdRefresh)+
      btn("再叫一次",unitMode?"unit-recall":"recall","outline",(canRecall?"":"disabled")+recallExtra)+
      (sharedUiState.lastStaffChange&&sharedUiState.lastStaffChange.slug===routeState.slug?
        btn("還原上一步","undo-staff","secondary"):"")+

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {queueCallAvailability} from "../saas/app/staff/queue-eligibility.js";
 import {readFileSync} from "./helpers/source-fs.mjs";
 
 const ui=readFileSync(new URL("../saas/index.html",import.meta.url),"utf8");
@@ -66,4 +67,17 @@ test("existing tickets remain visible on public board after new number issuance 
  assert.ok(pausedQueueMigration.includes("so_public_queue_order(text,integer)"));
  assert.ok(pausedQueueMigration.includes("execute replace(v_definition,v_old_board,'')"));
  assert.ok(pausedQueueMigration.includes("so_set_merchant_services"));
+});
+
+
+test("staff can call an expired hold but not an unexpired, unknown, or other-state ticket",()=>{
+  const now=Date.parse("2026-12-07T03:00:00Z"),time=delta=>new Date(now+delta).toISOString();
+  const ticket=(id,status,hold_until)=>({id,status,hold_until});
+  const baseline=[ticket("invalid","HOLD","?"),ticket("none","HOLD",null),
+    ticket("past","PASSED",time(-5)),ticket("held","HOLD",time(100)),ticket("later","HOLD",time(400))];
+  assert.deepEqual(queueCallAvailability(baseline,now),{hasEligible:false,due:new Set(),nextExpiry:now+100});
+  assert.deepEqual(queueCallAvailability(baseline,now+100),{hasEligible:true,due:new Set(["held"]),nextExpiry:now+400});
+  const waiting=queueCallAvailability([ticket("next","WAITING",null)],now);
+  assert.deepEqual(waiting,{hasEligible:true,due:new Set(),nextExpiry:null});
+  assert.equal(baseline[3].status,"HOLD","display readiness cannot change the persisted status");
 });

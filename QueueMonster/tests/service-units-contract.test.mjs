@@ -1,3 +1,4 @@
+import {queueCallAvailability} from "../saas/app/staff/queue-eligibility.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "./helpers/source-fs.mjs";
@@ -185,18 +186,19 @@ test("one renderer powers ordinary queues and independent sessions without losin
    .replace("export function renderStaffQueue","function renderStaffQueue");
  const dependencies=["routeState","sharedUiState","staffHistoryState","staffState","serviceUnitsState",
    "box","btn","esc","formatTaipeiCreated","queueSessionName","selectedItemsHtml",
-   "staffDeletePicker","staffStatusPicker","stat","tag","numberSettingsPanel","staffListPage","unitNameForSession"];
+   "staffDeletePicker","staffStatusPicker","stat","tag","numberSettingsPanel","staffListPage","unitNameForSession","queueCallAvailability"];
  const factory=new Function(...dependencies,source+";return renderStaffQueue;");
  const c=(id,status,session,name)=>({id,status,service_session_id:session,number:id,name,
    day:"2026-11-11",party:1,created_at:"2026-11-11T02:00:00Z"});
  const working=c("w1","WAITING","session-a","等待客戶");
  const older=c("old","PASSED","session-previous","跨場次客戶");
+ const currentlyCalled=c("current","CALLED","session-a","已叫號客戶");
  const finished=c("d1","COMPLETED","session-a","已完成客戶");
  const cancelled=c("c1","CANCELLED","session-previous","已取消客戶");
  const deleted={...c("x1","COMPLETED","session-a","已刪除客戶"),deleted_at:"2026-11-11T02:00:00Z"};
  const state={mode:false,unitStaffSession:"session-a",unitConfig:{sessions:[
    {id:"session-a",name:"上午場",start:"09:00",active:true}]}};
- const data={staff:{active_tickets:[working,older],processed_tickets:[finished,cancelled],
+ const data={staff:{active_tickets:[{...working,service_session_id:null},older,{...currentlyCalled,service_session_id:null}],processed_tickets:[finished,cancelled],
    deleted_tickets:[deleted],queue_session:{code:"MORNING"}}};
  const ui=factory({slug:"test-store"},{
    route:()=>"?view=staff&merchant=test-store",lastStaffChange:{slug:"test-store"}
@@ -211,19 +213,20 @@ test("one renderer powers ordinary queues and independent sessions without losin
    status=>"<tag>"+status+"</tag>",
    ()=>"NUMBER SETTINGS",
    (items,key,render)=>items.map(render).join(""),
-   ()=>"一般場次");
+   ()=>"一般場次",queueCallAvailability);
  const plain=ui({isManager:true,t:{modules:{calling:true}},html:""});
  assert.match(plain,/取號場次管理/);
  assert.match(plain,/NUMBER SETTINGS/);
- assert.match(plain,/data-act="call"/);
+ assert.match(plain,/<button data-act="call" (?!disabled)/);
  assert.match(plain,/已處理號碼牌/);
  assert.match(plain,/已完成客戶/);
  assert.match(plain,/已取消客戶/);
  assert.match(plain,/已刪除客戶/);
  state.mode=true;
+ data.staff.active_tickets=[working,older,currentlyCalled];
  const multi=ui({isManager:true,t:{modules:{calling:true}},html:""});
  assert.match(multi,/按場次獨立叫號/);
- assert.match(multi,/data-act="unit-call"/);
+ assert.match(multi,/<button data-act="unit-call" (?!disabled)/);
  assert.match(multi,/data-act="unit-recall"/);
  assert.match(multi,/本隊列看板/);
  assert.match(multi,/已處理號碼牌/);
