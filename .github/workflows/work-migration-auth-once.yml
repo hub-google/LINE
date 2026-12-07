@@ -1,0 +1,17 @@
+name: 工作怪獸｜搬移後一次性 Auth 網域設定
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/work-migration-auth-once.yml']
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: 新增 Work Pages Auth 回跳網址，保留既有設定
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: python3 .github/scripts/work-migration-auth-once.py
