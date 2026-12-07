@@ -12,7 +12,7 @@ import {merchantProfileFields,merchantOperatingFields} from "../merchant-brand.j
 import {unitSettingsPanel} from "../service-units.js";
 import {renderStaffMenu} from "./menu.js";
 import {renderStaffCustomerBookTable} from "./customer-book.js";
-import {renderPickupSettings,pickupState} from "../pickup-mode.js";
+import {renderPickupSettings,pickupState,currentStaffPickupEnabled} from "../pickup-mode.js";
 import {renderStaffBranches} from "./branches.js";
 import {renderOaSettings} from "./oa-settings.js";
 import {customerUrl} from "../line-session.js";
@@ -50,17 +50,20 @@ export function renderStaffSettings({t,isManager,html,customersOnly=false}){
   const selectedFlag=staffState.staffCustomerBook.find(x=>x.id===staffState.customerFlagSelected)||staffState.staffCustomerBook[0]||null;
   if(selectedFlag)staffState.customerFlagSelected=selectedFlag.id;
   const serviceModules=t.modules||{};
+  const pickupEnabled=currentStaffPickupEnabled();
   const cards=[
 ["public",renderOaSettings({isManager})],
 ["catalog",box("顧客服務開放設定",
     '<p class="muted">店家可自行決定開放線上預約、現場取號與線上點餐；可單獨啟用或任意組合。關閉後顧客不再能建立新預約／新號碼，原有紀錄與已發出的號碼仍保留。</p>'+
-    (isManager?
+    (isManager?(pickupEnabled===null?
+      '<p class="alert" role="alert">暫時無法確認線上點餐狀態，為避免意外關閉服務，請先重新讀取再調整。</p>'+
+      '<div class="staff-actionbar">'+btn("重新讀取服務狀態","reload-service-modes","outline")+'</div>':
       '<div class="grid"><label class="checklist"><input id="set-service-reservation" type="checkbox" '+(serviceModules.reservation?'checked':'')+'> 開放線上預約</label>'+
       '<label class="checklist"><input id="set-service-queue" type="checkbox" '+(serviceModules.queue?'checked':'')+'> 開放現場取號</label>'+
-       '<label class="checklist"><input id="set-service-pickup" type="checkbox" '+(pickupState.staff?.settings?.enabled?'checked':'')+'> 開放線上點餐</label></div>'+
+       '<label class="checklist"><input id="set-service-pickup" type="checkbox" '+(pickupEnabled?'checked':'')+'> 開放線上點餐</label></div>'+
       '<p class="small">三項服務獨立控制；全部關閉將暫停新預約、新取號與新訂單，既有紀錄保留。細部規則請在下方設定。</p>'+
-      '<div class="staff-actionbar">'+btn("儲存服務開關","save-service-modes","primary")+'</div>':
-      '<p class="small">目前：預約 '+(serviceModules.reservation?'已開放':'未開放')+'，現場取號 '+(serviceModules.queue?'已開放':'未開放')+'，線上點餐 '+(pickupState.staff?.settings?.enabled?'已開放':'未開放')+'。只有店家管理者可以修改。</p>'))],
+      '<div class="staff-actionbar">'+btn("儲存服務開關","save-service-modes","primary")+'</div>'):
+      '<p class="small">目前：預約 '+(serviceModules.reservation?'已開放':'未開放')+'，現場取號 '+(serviceModules.queue?'已開放':'未開放')+'，線上點餐：'+(pickupEnabled===null?'暫時無法確認':pickupEnabled?'已開放':'未開放')+'。只有店家管理者可以修改。</p>'))],
 ["profile",box("店家基本資料",!isManager?'<p class="muted">只有管理者可以修改設定。</p>':
    merchantProfileFields("set",t)+
    '<div class="merchant-profile-actions">'+btn("儲存企業設定","update-settings","primary")+'</div>')],

@@ -4,11 +4,21 @@ import {lineState} from "../state/lineState.js";
 import {showActionFeedback} from "../shared-ui.js";
 import {staffState} from "../state/staffState.js";
 
-import {act,rpc,val} from "./../data-loading.js";
+import {act,load,rpc,val} from "./../data-loading.js";
+import {currentStaffPickupEnabled} from "../pickup-mode.js";
 import {merchantLogoSaved,merchantProfilePatch,merchantUploadLogo} from "./../merchant-brand.js";
 
 export async function handleMerchantAdmin(ev,b,a,id){
+if(a==="reload-service-modes"){
+ if(routeState.view==="staff"&&staffState.staffTab==="settings"&&staffState.settingsSection==="catalog"&&
+    ["OWNER","MANAGER","PLATFORM"].includes(staffState.staff?.role)){
+  b.disabled=true;
+  await load();
+ }
+ return true;
+}
 if(a==="save-service-modes"){await act(async()=>{
+  if(currentStaffPickupEnabled()===null)throw Error("暫時無法確認線上點餐狀態，請重新讀取服務狀態再儲存。");
   const reservation=document.getElementById("set-service-reservation")?.checked;
   const queue=document.getElementById("set-service-queue")?.checked;
    const pickup=document.getElementById("set-service-pickup")?.checked;

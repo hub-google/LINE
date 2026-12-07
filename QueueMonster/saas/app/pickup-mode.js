@@ -34,6 +34,13 @@ const pickupOrderRequests=createPickupOrderRequestTracker();
 const pickupOrderId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const lines=o=>(o.items||[]).map(i=>esc(i.name)+esc(pickupSpecsLabel(i))+" × "+esc(i.qty)).join("、");
 
+let staffPickupRead=0,staffPickupActor=null;
+export function currentStaffPickupEnabled(){
+ const actor=authState.session?.user?.id,value=pickupState.staff?.settings?.enabled;
+ return routeState.view==="staff"&&actor&&staffPickupActor===actor&&pickupState.staffSlug===routeState.slug&&
+   typeof value==="boolean"?value:null;
+}
+
 export async function loadPickupData(){
   if(routeState.view==="customer"&&customerState.customer){
     if(!pickupState.day)pickupState.day=taipei();
@@ -63,9 +70,18 @@ export async function loadPickupData(){
     if(!pickupState.customer?.slots?.some(x=>x.time===pickupState.slot&&x.left>0))pickupState.slot="";
   }else if(routeState.view==="customer"){pickupState.customer=null;}
   if(routeState.view==="staff"&&staffState.staff&&["orders","settings","dashboard","calendar","customers"].includes(staffState.staffTab)){
-    if(pickupState.staffSlug!==routeState.slug){pickupState.staff=null;pickupState.staffSlug=routeState.slug;pickupState.soundSeen=null;pickupState.repeatCustomers=null;}
-    try{pickupState.staff=await rpc("so_pickup_staff",{p_slug:routeState.slug});}
-    catch(err){console.warn("取餐店家資料不可用",err);pickupState.staff=null;}
+    const merchant=routeState.slug,actor=authState.session?.user?.id,read=++staffPickupRead;
+    const isCurrent=()=>read===staffPickupRead&&routeState.view==="staff"&&routeState.slug===merchant&&authState.session?.user?.id===actor;
+    if(pickupState.staffSlug!==merchant){pickupState.staff=null;pickupState.staffSlug=merchant;pickupState.soundSeen=null;pickupState.repeatCustomers=null;}
+    staffPickupActor=null;
+    try{
+      const snapshot=await rpc("so_pickup_staff",{p_slug:merchant});
+      if(!isCurrent())return;
+      pickupState.staff=snapshot;staffPickupActor=actor;
+    }catch(err){
+      if(!isCurrent())return;
+      console.warn("取餐店家資料不可用",err);pickupState.staff=null;
+    }
     if(staffState.staffTab==="orders"){
       const current=new Set((pickupState.staff?.orders||[]).filter(o=>o.status==="NEW").map(o=>o.id));
       if(pickupState.soundSeen instanceof Set){
