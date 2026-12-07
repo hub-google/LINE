@@ -1,5 +1,6 @@
 
 import {routeState} from "./state/routeState.js";
+import {authState} from "./state/authState.js";
 import {customerState} from "./state/customerState.js";
 import {staffState} from "./state/staffState.js";
 import {lineState} from "./state/lineState.js";
@@ -9,8 +10,9 @@ import {render} from "./staff-layout.js";
 import {selectCustomerDetail} from "./customer-detail.js";
 import {customerNoticeSuffix,sendOrderReply,lineReplyHandoff} from "./line-session.js";
 import {normalizeTaiwanPhone,isValidTaiwanPhone,TW_LANDLINE_AREAS,getTaiwanLandlineHint,isValidTaiwanPhoneParts} from "./tw-phone.js";
-import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder,pickupCatalogDate} from "./pickup-upgrades.js";
+import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupCartKey,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder,pickupCatalogDate} from "./pickup-upgrades.js";
 import {couponState,renderCouponCustomer,renderCouponAdmin,loadCouponAdmin,handleCouponAction,initializeCouponInputs,currentPickupCoupon,pickupCouponCode} from "./pickup-coupons.js";
+import {createPickupOrderRequestTracker} from "./booking-request-tracker.js";
 import {pickupStatusLabel} from "./customer-service-status.js";
 export {pickupStatusLabel};
 import {pickupChime} from "./pickup-alerts.js";
@@ -22,13 +24,14 @@ import {clearPickupGroupDraft,confirmSavedPickupGroupDraft,loadPickupGroupDraft,
 // This module owns only pickup-specific presentation and form state.
 export const pickupState={
   customer:null,staff:null,customerSlug:"",staffSlug:"",
-  day:"",slot:"",method:"scheduled",cart:{},note:"",requestId:"",customerHistory:null,customerHistoryPage:1,phoneType:"mobile",phone:"",phoneArea:"02",phoneLocal:"",confirming:false,configuringItemId:"",groupId:"",groupData:null,soundOn:false,soundSeen:null,repeatCustomers:null,kitchenMode:false
+  day:"",slot:"",method:"scheduled",cart:{},note:"",customerHistory:null,customerHistoryPage:1,phoneType:"mobile",phone:"",phoneArea:"02",phoneLocal:"",confirming:false,configuringItemId:"",groupId:"",groupData:null,soundOn:false,soundSeen:null,repeatCustomers:null,kitchenMode:false
 };
 const pickupContactPhone=()=>pickupState.phoneType==="landline"?pickupState.phoneArea+pickupState.phoneLocal:pickupState.phone;
 const validPickupContactPhone=()=>isValidTaiwanPhoneParts(pickupState.phoneType,pickupState.phone,pickupState.phoneArea,pickupState.phoneLocal);
 const money=n=>"NT$ "+Number(n||0).toLocaleString("zh-TW",{maximumFractionDigits:2});
 const modeName={DISABLED:"僅立即取餐",OPTIONAL:"顧客可選立即或預約取餐",REQUIRED:"必須選擇取餐時間"};
-const uuid=()=>{if(!globalThis.crypto?.randomUUID)throw Error("瀏覽器不支援安全訂單識別");return crypto.randomUUID();};
+const pickupOrderRequests=createPickupOrderRequestTracker();
+const pickupOrderId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const lines=o=>(o.items||[]).map(i=>esc(i.name)+esc(pickupSpecsLabel(i))+" × "+esc(i.qty)).join("、");
 
 export async function loadPickupData(){
@@ -36,7 +39,7 @@ export async function loadPickupData(){
     if(!pickupState.day)pickupState.day=taipei();
     if(pickupState.customerSlug!==routeState.slug){
       pickupState.customer=null;pickupState.customerSlug=routeState.slug;pickupState.groupId="";pickupState.groupData=null;couponState.code="";couponState.preview=null;
-      pickupState.cart={};pickupState.slot="";pickupState.requestId="";pickupState.method="scheduled";pickupState.confirming=false;pickupState.phoneType="mobile";pickupState.phone="";pickupState.phoneArea="02";pickupState.phoneLocal="";pickupState.customerHistory=null;pickupState.customerHistoryPage=1
+      pickupState.cart={};pickupState.slot="";pickupState.method="scheduled";pickupState.confirming=false;pickupState.phoneType="mobile";pickupState.phone="";pickupState.phoneArea="02";pickupState.phoneLocal="";pickupState.customerHistory=null;pickupState.customerHistoryPage=1
     }
     if(!pickupState.customer||routeState.customerTab==="order"){
       try{pickupState.customer=await rpc("so_pickup_public",{p_slug:routeState.slug,p_date:pickupCatalogDate(pickupState.method,pickupState.day,taipei())});}
@@ -459,7 +462,7 @@ export async function handlePickupAction(ev,b,a,id){
        pickupState.customer=catalog;pickupState.method=next;
      }catch(error){window.alert("切換取餐方式失敗："+error.message);return true;}
    }
-   pickupState.confirming=false;pickupState.requestId="";render();return true;
+   pickupState.confirming=false;render();return true;
  }
  if(a==="pickup-option-open"){pickupState.configuringItemId=id;pickupState.confirming=false;render();return true;}
  if(a==="pickup-option-close"){pickupState.configuringItemId="";render();return true;}
@@ -480,7 +483,7 @@ export async function handlePickupAction(ev,b,a,id){
    const existing=pickupEntries(pickupState.cart).filter(x=>x.id===id).reduce((s,x)=>s+x.qty,0);
    if(existing>=remaining){window.alert("此餐點今日剩餘數量不足");return true;}
    pickupAdd(pickupState.cart,id,selections,1);
-   pickupState.configuringItemId="";pickupState.requestId="";pickupState.confirming=false;render();return true;
+   pickupState.configuringItemId="";pickupState.confirming=false;render();return true;
  }
  if(a==="pickup-qty"){
    const item=(pickupState.customer?.items||[]).find(x=>x.id===id);
@@ -492,14 +495,14 @@ export async function handlePickupAction(ev,b,a,id){
      if((item.pickup_options||[]).length){pickupState.configuringItemId=id;render();return true;}
      pickupAdd(pickupState.cart,id,[],1);
    }else pickupRemove(pickupState.cart,id);
-   pickupState.requestId="";pickupState.confirming=false;render();return true;
+   pickupState.confirming=false;render();return true;
  }
  if(a==="pickup-repeat"){
    const order=(pickupState.customerHistory?.orders||pickupState.customer?.orders||[]).find(x=>x.id===id);
    if(!order)return true;
    const {cart:next,skipped}=pickupRestoreOrder(order.items||[],pickupState.customer?.items||[]);
    if(!pickupCartCount(next)){window.alert("原訂單餐點已停售、缺貨或規格變更，請重新選擇");return true;}
-   pickupState.cart=next;pickupState.confirming=false;pickupState.requestId="";render();
+   pickupState.cart=next;pickupState.confirming=false;render();
    if(skipped)window.alert("已加入仍可訂購餐點；有 "+skipped+" 項因停售、缺貨或規格變動未加入。");
    window.scrollTo({top:0,behavior:"smooth"});return true;
  }
@@ -546,19 +549,27 @@ export async function handlePickupAction(ev,b,a,id){
    if(pickupState.method!=="immediate"&&!pickupState.slot)return true;
    const couponCode=pickupCouponCode(),usingCoupon=!!couponCode;
    if(usingCoupon&&!currentPickupCoupon(pickupCartAmount(pickupState.cart,pickupState.customer?.items||[]))){window.alert("請先按「套用優惠碼」，確認訂單符合折抵條件");return true;}
-   try{if(!pickupState.requestId)pickupState.requestId=uuid();}catch(e){window.alert(e.message);return true;}
+   const identity=authState.session?.user?.id,slug=routeState.slug;
+   const staysOnOrder=()=>identity===authState.session?.user?.id&&lineState.lineLinkStatus==="linked"&&
+      routeState.view==="customer"&&routeState.customerTab==="order"&&routeState.slug===slug&&!pickupState.groupId;
+   const immediate=pickupState.method==="immediate";
+   const args={p_slug:slug,p_date:immediate?null:pickupState.day,p_time:immediate?null:pickupState.slot,
+     p_items:items,p_note:pickupState.note,p_immediate:immediate,p_customer_phone:normalizeTaiwanPhone(pickupContactPhone())};
+   if(usingCoupon)args.p_coupon_code=couponCode;
+   // Hash an order-independent item list, while preserving the customer's original display/RPC ordering.
+   const intent={...args,p_items:items.slice().sort((a,b)=>pickupCartKey(a.id,a.options).localeCompare(pickupCartKey(b.id,b.options)))};
    let placed=false;
    await act(async()=>{
-     const args={p_slug:routeState.slug,
-       p_date:pickupState.method==="immediate"?null:pickupState.day,
-       p_time:pickupState.method==="immediate"?null:pickupState.slot,
-       p_items:items,p_note:pickupState.note,p_request_id:pickupState.requestId,
-       p_immediate:pickupState.method==="immediate",
-       p_customer_phone:normalizeTaiwanPhone(pickupContactPhone())};
-     if(usingCoupon)args.p_coupon_code=couponCode;
-     const res=await rpc(usingCoupon?"so_pickup_place_with_coupon":"so_pickup_place_phone",args);
-     pickupState.cart={};pickupState.note="";pickupState.requestId="";pickupState.confirming=false;couponState.code="";couponState.preview=null;placed=true;
+     const requestId=await pickupOrderRequests.idFor(intent,identity);
+     if(!staysOnOrder())throw Error("登入身分或店家已變更，請重新確認訂單。");
+     const res=await rpc(usingCoupon?"so_pickup_place_with_coupon":"so_pickup_place_phone",{...args,p_request_id:requestId});
+     if(!pickupOrderId.test(res?.id||"")||typeof res?.number!=="string"||!res.number.trim())
+       throw Error("沒有收到可核對的訂單回執，請以相同內容重試，或到歷史紀錄查看。");
+     pickupOrderRequests.clear(requestId);
+     if(!staysOnOrder())return "已收到店家回執，可回到原門市的歷史紀錄查看訂單。";
+     pickupState.cart={};pickupState.note="";pickupState.confirming=false;couponState.code="";couponState.preview=null;placed=true;
      if(!selectCustomerDetail("order",res.id))routeState.customerTab="order";
+     if(res.existing===true)return "已找到先前的取餐訂單："+res.number+"，未重複下單。";
      const notice=await sendOrderReply(res.id);
       return "訂單 "+res.number+" 已送出。15 秒內可取消，倒數後交給店家接單"+customerNoticeSuffix(notice);
    });
@@ -592,24 +603,24 @@ export async function handlePickupAction(ev,b,a,id){
 export function initializePickupMode(){
  pickupState.day=taipei();initializeCouponInputs(()=>{
   const leftReview=pickupState.confirming;
-  pickupState.requestId="";pickupState.confirming=false;
+  pickupState.confirming=false;
   return leftReview;
  });
  document.addEventListener("input",ev=>{
-  if(ev.target?.id==="pickup-note"){pickupState.note=ev.target.value;pickupState.requestId="";pickupState.confirming=false;}
-  if(ev.target?.id==="pickup-customer-phone"){pickupState.phone=ev.target.value.replace(/\D/g,"").slice(0,10);ev.target.value=pickupState.phone;pickupState.requestId="";pickupState.confirming=false;}
-  if(ev.target?.id==="pickup-customer-local"){pickupState.phoneLocal=ev.target.value.replace(/\D/g,"").slice(0,8);ev.target.value=pickupState.phoneLocal;pickupState.requestId="";pickupState.confirming=false;}
+  if(ev.target?.id==="pickup-note"){pickupState.note=ev.target.value;pickupState.confirming=false;}
+  if(ev.target?.id==="pickup-customer-phone"){pickupState.phone=ev.target.value.replace(/\D/g,"").slice(0,10);ev.target.value=pickupState.phone;pickupState.confirming=false;}
+  if(ev.target?.id==="pickup-customer-local"){pickupState.phoneLocal=ev.target.value.replace(/\D/g,"").slice(0,8);ev.target.value=pickupState.phoneLocal;pickupState.confirming=false;}
  });
  document.addEventListener("change",async ev=>{
-  if(ev.target?.id==="pickup-phone-type"){pickupState.phoneType=ev.target.value==="landline"?"landline":"mobile";pickupState.requestId="";pickupState.confirming=false;render();return;}
-  if(ev.target?.id==="pickup-customer-area"){pickupState.phoneArea=TW_LANDLINE_AREAS.includes(ev.target.value)?ev.target.value:"02";pickupState.requestId="";pickupState.confirming=false;render();return;}
+  if(ev.target?.id==="pickup-phone-type"){pickupState.phoneType=ev.target.value==="landline"?"landline":"mobile";pickupState.confirming=false;render();return;}
+  if(ev.target?.id==="pickup-customer-area"){pickupState.phoneArea=TW_LANDLINE_AREAS.includes(ev.target.value)?ev.target.value:"02";pickupState.confirming=false;render();return;}
   if(ev.target?.id==="pickup-day"){
-   pickupState.day=ev.target.value;pickupState.slot="";pickupState.requestId="";pickupState.confirming=false;
+   pickupState.day=ev.target.value;pickupState.slot="";pickupState.confirming=false;
    try{
      pickupState.customer=await rpc("so_pickup_public",{p_slug:routeState.slug,p_date:pickupState.day});
      render();
    }catch(err){window.alert(err.message);}
   }
-  if(ev.target?.id==="pickup-slot"){pickupState.slot=ev.target.value;pickupState.requestId="";pickupState.confirming=false;render();}
+  if(ev.target?.id==="pickup-slot"){pickupState.slot=ev.target.value;pickupState.confirming=false;render();}
  });
 }

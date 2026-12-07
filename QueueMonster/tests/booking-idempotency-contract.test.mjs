@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "./helpers/source-fs.mjs";
 import path from "node:path";
-import {bookingRetryStorageKey,createBookingRequestTracker} from "../saas/app/booking-request-tracker.js";
+import {bookingRetryStorageKey,createBookingRequestTracker,pickupOrderRetryStorageKey,createPickupOrderRequestTracker} from "../saas/app/booking-request-tracker.js";
 import {fileURLToPath} from "node:url";
 import {spawnSync} from "node:child_process";
 
@@ -93,4 +93,30 @@ test("memory-only storage failure remains deduplicated in the current tab; old I
  time+=86400000;
  assert.notEqual(await tracker.idFor(sample,identity),a);
  await assert.rejects(tracker.idFor(sample,""),/LINE 身分驗證/);
+});
+
+test("pending pickup order retries are distinct from bookings, other stores, identities and coupons",async()=>{
+ const storage=memoryStorage();
+ const intent={p_slug:"qa-order-shop",p_immediate:true,p_items:[{id:"qa-order-item",qty:2,options:[]}],
+  p_note:"測試不要加辣",p_customer_phone:"0912345678",p_coupon_code:"SAVE20"};
+ const order=createPickupOrderRequestTracker(()=>storage);
+ const id=await order.idFor(intent,identity);
+ const changedNote={...intent,p_note:"不同草稿"};
+ const sku=await order.idFor(changedNote,identity);
+ assert.notEqual(id,sku);
+ assert.notEqual(id,await order.idFor({...intent,p_slug:"other-shop"},identity));
+ assert.notEqual(id,await order.idFor({...intent,p_coupon_code:"SAVE99"},identity));
+ assert.notEqual(id,await order.idFor(intent,"another-guest"));
+ const booking=createBookingRequestTracker(()=>storage);
+ assert.notEqual(await booking.idFor(intent,identity),id);
+ const reopened=createPickupOrderRequestTracker(()=>storage);
+ assert.equal(await reopened.idFor(intent,identity),id);
+ assert.equal(await reopened.idFor(changedNote,identity),sku);
+ const saved=storage.getItem(pickupOrderRetryStorageKey);
+ for(const sensitive of [intent.p_slug,intent.p_note,intent.p_customer_phone,intent.p_coupon_code,identity])assert.ok(!saved.includes(sensitive),sensitive);
+ assert.ok(storage.getItem(bookingRetryStorageKey),"clearing an order must never clear a booking");
+ reopened.clear(id);
+ assert.notEqual(await reopened.idFor(intent,identity),id);
+ assert.equal(await reopened.idFor(changedNote,identity),sku);
+ assert.ok(storage.getItem(bookingRetryStorageKey));
 });
