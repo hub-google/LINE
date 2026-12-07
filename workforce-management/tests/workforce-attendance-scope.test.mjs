@@ -11,7 +11,7 @@ function between(start,end){
 }
 function fixture(){
  const app={mode:'real',tenantId:'fixture-a',user:{id:'fixture-user'},data:{members:[]}};
- const dom={tenantPicker:{},appContent:{},pageActions:{},
+ const dom={tenantPicker:{},appContent:{querySelectorAll:()=>[]},pageActions:{},
   detailFrom:{value:'2026-12-01'},detailTo:{value:'2026-12-04'}};
  let resolvePage,calls=0;
  const ctx=vm.createContext({
@@ -47,7 +47,7 @@ test('late response cannot republish old report after leaving and returning',asy
 
 test('new login context cannot use a previous cached report',()=>{
  const {ctx,app}=fixture();
- app.attendanceDetail={scope:ctx.wfWorkspaceScope(),rows:[]};
+ app.attendanceDetail={scope:ctx.wfWorkspaceScope(),rows:[],generation:vm.runInContext('wfAttendanceDetailGeneration',ctx)};
  assert.equal(ctx.wfCurrentAttendanceDetail(),app.attendanceDetail);
  ctx.wfAuthGeneration++;
  assert.equal(ctx.wfCurrentAttendanceDetail(),null);
@@ -59,6 +59,18 @@ test('same-context request still completes and caches a valid result',async()=>{
  respond([]);
  await pending;
  assert.equal(ctx.wfCurrentAttendanceDetail().eventCount,0);
+});
+
+test('a former non-raw detail response cannot repopulate after filter X to Y to X',async()=>{
+ const {ctx,respond,calls}=fixture();
+ const pending=ctx.runAttendanceDetail();
+ assert.equal(calls(),1);
+ ctx.wfInvalidateAttendanceDetail('條件已變更','punch');
+ ctx.wfInvalidateAttendanceDetail('條件已變更','punch');
+ respond([]);
+ await assert.rejects(pending,/篩選條件或登入身分已變更/);
+ assert.equal(ctx.wfCurrentAttendanceDetail(),null);
+ assert.throws(()=>ctx.reportDownload(),/請先查詢/);
 });
 
 const reportTenant='fixture-a';
@@ -537,7 +549,7 @@ test('raw history a failed refresh cancels the previous export and a response fr
  let release,ready;const blocked=new Promise(r=>{release=r;}),started=new Promise(r=>{ready=r;});
  const stale=rawPunchReport({eventRows:[{}],waitFor:async table=>{if(table==='wm_punches'){ready();await blocked;}}});
  const previous=stale.ctx.runAttendanceDetail();await started;
- stale.app.tab='schedule';vm.runInContext('wfRawReportGeneration++',stale.ctx);stale.app.tab='reports';release();
+ stale.app.tab='schedule';vm.runInContext('wfAttendanceDetailGeneration++',stale.ctx);stale.app.tab='reports';release();
  await assert.rejects(previous,/登入身分已變更/);assert.equal(stale.ctx.wfCurrentAttendanceDetail(),null);
 });
 test('raw history discards cached export on role changes, data reloads and modified criteria',async()=>{
@@ -545,15 +557,15 @@ test('raw history discards cached export on role changes, data reloads and modif
  await f.ctx.runAttendanceDetail();
  f.dom.detailTo.value='2026-12-04';
  assert.throws(()=>f.ctx.reportDownload(),/篩選條件已變更/);
- f.ctx.wfInvalidateRawAttendanceDetail('條件已變更');
+ f.ctx.wfInvalidateAttendanceDetail('條件已變更');
  f.dom.detailTo.value='2026-12-03';
- f.ctx.wfInvalidateRawAttendanceDetail('條件已變更');
+ f.ctx.wfInvalidateAttendanceDetail('條件已變更');
  assert.equal(f.ctx.wfCurrentAttendanceDetail(),null);
  assert.equal(f.app.attendanceDetail.rows.length,0);
  assert.throws(()=>f.ctx.reportDownload(),/請先查詢/);
  await f.ctx.runAttendanceDetail();
  assert.equal(f.ctx.wfCurrentAttendanceDetail().rows.length,1);
- f.ctx.wfInvalidateRawAttendanceDetail(); // The actual reports tab departure path.
+ f.ctx.wfInvalidateAttendanceDetail(); // The actual reports tab departure path.
  assert.throws(()=>f.ctx.reportDownload(),/請先查詢/);
  await f.ctx.runAttendanceDetail();
  f.actor.role='employee';

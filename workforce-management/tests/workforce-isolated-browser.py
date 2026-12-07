@@ -54,6 +54,7 @@ class Fixture:
         self.punches, self.requests, self.notes, self.decisions, self.trace = [], [], [], [], []
         self.errors, self.writes = [], []
         self.receipt_lost = True
+        self.fail_detail_reads = False
         self.headers = {"access-control-allow-origin":"*", "access-control-allow-methods":"GET,POST,PATCH,HEAD,OPTIONS",
                         "access-control-allow-headers":"*", "access-control-expose-headers":"content-range",
                         "content-type":"application/json"}
@@ -135,6 +136,8 @@ class Fixture:
         if role not in MEMBERS:
             self.errors.append((method,endpoint,"unexpected identity"));return r.abort()
         if "/rest/v1/" in u.path and method in ("GET","HEAD"):
+            if self.fail_detail_reads and endpoint=="wm_members" and "offset" in q:
+                return response({"message":"隔離測試：明細查詢服務暫時不可用"},503)
             data=self.select(endpoint,role,q)
             if method=="HEAD": return r.fulfill(headers={**self.headers,"content-range":"*/"+str(len(data))},body="")
             return response(data[:int(q.get("limit",[10000])[0])])
@@ -265,10 +268,56 @@ def download(page, selector):
     with page.expect_download() as value: page.locator(selector).click()
     return Path(value.value.path()).read_bytes()
 
+def check_detail_refresh(browser, role, width, mode):
+    f=Fixture()
+    member=MEMBERS["employee"]["id"]
+    f.requests.append(dict(id=uid(95),member_id=member,tenant_id=T,kind="leave",status="approved",
+                           leave_kind="annual",starts_at=at(TODAY,9),ends_at=at(TODAY,11),created_at=NOW.isoformat()))
+    for i, kind in enumerate(("IN","OUT")):
+        f.punches.append(dict(id=uid(96+i),member_id=member,tenant_id=T,branch_id=B,kind=kind,
+                             punched_at=at(TODAY,9+2*i),source="web"))
+    context,page=sign_in(browser,f,role,width)
+    go(page,"reports")
+    mode_field=page.locator("#detailMode");mode_field.select_option(mode)
+    page.locator("#detailMember").select_option(member)
+    search=page.locator('[data-extra="runAttendanceDetail"]')
+    csv_button=page.locator('[data-extra="exportAttendanceDetail"]')
+    xlsx_button=page.locator('[data-extra="exportAttendanceXlsx"]')
+    report_rows=page.locator('#detailResultRows')
+    person=MEMBERS['employee']['display_name']
+    search.click()
+    report_rows.get_by_text(person,exact=True).first.wait_for()
+    assert csv_button.is_enabled() and xlsx_button.is_enabled()
+    confirmed=download(page,'[data-extra="exportAttendanceDetail"]')
+    assert person in confirmed.decode("utf-8-sig")
+    f.fail_detail_reads=True
+    search.click()
+    page.locator('#toast').get_by_text(re.compile("明細查詢服務暫時不可用")).wait_for()
+    assert csv_button.is_disabled() and xlsx_button.is_disabled(), "Failed report refresh must not leave a previous report downloadable"
+    assert person not in report_rows.inner_text()
+    assert "查詢失敗" in page.locator("#detailResultStatus").inner_text()
+    assert mode_field.input_value()==mode and page.locator("#detailMember").input_value()==member
+    assert search.is_enabled()
+    f.fail_detail_reads=False
+    search.click()
+    report_rows.get_by_text(person,exact=True).first.wait_for()
+    assert csv_button.is_enabled() and xlsx_button.is_enabled()
+    assert page.locator("#detailMode").input_value()==mode
+    # A→B→A must not bring back results that were invalidated by the edit.
+    page.locator("#detailMember").select_option("")
+    page.locator("#detailMember").select_option(member)
+    assert csv_button.is_disabled() and xlsx_button.is_disabled()
+    assert person not in report_rows.inner_text()
+    assert not f.errors and not f.writes,(f.errors,f.writes)
+    context.close()
+    print("PASS: detail reports",role,width,"px",mode,"fresh→503 blocked→retry→A/B/A blocked")
+
 def main(evidence):
     f=Fixture()
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.getenv("WM_CHROME") or None,args=["--no-sandbox"])
+        for role,width,mode in (("hr",1366,"leave"),("hr",390,"compare"),("owner",1366,"punch")):
+            check_detail_refresh(browser,role,width,mode)
         mgr, manager=sign_in(browser,f,"manager",1366)
         assert manager.locator('[data-tab="backup"]').is_hidden()
         check_new_shift_date(manager,f)
