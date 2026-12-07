@@ -6,7 +6,7 @@ import {routeState} from "../state/routeState.js";
 
 import {act,rpc,val} from "./../data-loading.js";
 import {showActionFeedback} from "./../shared-ui.js";
-import {refreshQueueProgress,stopQueueRealtime} from "./../queue-progress.js";
+import {refreshQueueProgress,resetQueueProgress,stopQueueRealtime} from "./../queue-progress.js";
 import {render} from "./../staff-layout.js";
 import {connectLineSession,customerNoticeSuffix,sendLineNotice,lineReplyHandoff} from "./../line-session.js";
 import {finishManageLink} from "./../booking-edit.js";
@@ -58,11 +58,16 @@ if(a==="save-queue-near-alert"){
  if(a==="hold-my-number"||a==="resume-my-number"){
    const resume=a==="resume-my-number";
    if(!id||!confirm(resume?"確定恢復候位？順位會依門市設定重新計算。":"確定保留候位？保留期間不會被叫號，且恢復可能返回隊尾。"))return true;
+   // Discard a pre-action read, then let the normal success load fetch once.
+   resetQueueProgress();
+   let updated=false;
    await act(async()=>{
      await rpc("so_customer_hold_ticket",{p_ticket_id:id,p_resume:resume});
+     updated=true;
      return resume?"已恢復候位；最新前方組數請以即時進度為準。":"號碼已保留，請在期限內恢復候位。";
    });
-   queueState.queueLive=null;queueState.queueLiveShop="";void refreshQueueProgress();return true;
+   if(!updated)void refreshQueueProgress();
+   return true;
   }
   if(a==="cancel-my-number"){
   if(!confirm("確定取消排隊號碼嗎？"))return true;

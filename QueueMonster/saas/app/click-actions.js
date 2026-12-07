@@ -31,7 +31,7 @@ import {dismissActionFeedback,showActionFeedback} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 import {availableUnits} from "./service-units.js";
 import {load,rpc} from "./data-loading.js";
-import {refreshQueueProgress,stopQueueRealtime} from "./queue-progress.js";
+import {refreshQueueProgress,resetQueueProgress,stopQueueRealtime} from "./queue-progress.js";
 import {returnToCustomerHistory} from "./customer-detail.js";
 import {refreshCrossStoreOverview,stopCrossQueueRealtime} from "./cross-store.js";
 import {availableForParty,currentBookingSlots,refreshServiceSlots} from "./customer-booking.js";
@@ -149,7 +149,7 @@ document.addEventListener("click",async ev=>{
    const ticket=b.dataset.ticket||"";
    if(!/^[0-9a-f-]{36}$/i.test(ticket))return;
    queueState.progressTicketId=ticket;
-   queueState.queueLive=null;queueState.queueLiveShop="";
+   resetQueueProgress();
    crossStoreState.crossCurrentStore=false;routeState.customerTab="progress";
    const u=new URL(location.href);u.searchParams.set("tab","progress");u.searchParams.set("ticket",ticket);
    for(const key of ["kind","item","mode","manage"])u.searchParams.delete(key);

@@ -52,7 +52,8 @@ test("OSS-N03: LINE worker rechecks preference and sends via existing deduped pa
 });
 
 test("OSS-N03: customer page exposes saved choice and not an untrusted local preference",()=>{
-  assert.match(ui,/queueNearAlertControls\(own\|\|fallbackTicket,ownStatus\)/);
+  assert.match(ui,/queueNearAlertControls\(own,ownStatus\)/);
+  assert.doesNotMatch(ui,/queueNearAlertControls\(own\|\|/);
   assert.match(ui,/so_customer_get_queue_near_alert/);
   assert.match(ui,/so_customer_set_queue_near_alert/);
   assert.match(ui,/save-queue-near-alert/);

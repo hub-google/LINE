@@ -7,25 +7,26 @@ import path from "node:path";
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const app=readFileSync(path.join(root,"saas/index.html"),"utf8");
 
-test("UX-11 remembers last successful queue sync per merchant, not on failure",()=>{
- assert.match(app,/queueLastSuccessAt="";\s*queueLastSuccessShop="";/);
- const start=app.indexOf("async function refreshQueueProgress()");
- const end=app.indexOf("function queueProgressBoard(){",start);
- const source=app.slice(start,end);
- assert.match(source,/queueLive=data;queueLiveShop=shop;queueLiveError="";/);
- assert.match(source,/queueLastSuccessAt=new Date\(\)\.toISOString\(\);queueLastSuccessShop=shop/);
- const index=source.indexOf("queueLastSuccessAt=new Date()");
+const progress=readFileSync(path.join(root,"saas/app/queue-progress.js"),"utf8");
+
+test("UX-11 remembers last successful queue sync for the exact shop, account and requested ticket",()=>{
+ assert.match(progress,/key:JSON.stringify\(\[shop,actor,explicit,ticket\]\)/);
+ const start=progress.indexOf("async function refreshQueueProgress()");
+ const end=progress.indexOf("function queueNearAlertControls",start);
+ const source=progress.slice(start,end);
+ assert.match(source,/if\(!current\(\)\)return;/);
+ assert.match(source,/if\(data\.mine&&\(!scope\.ticket\|\|data\.mine\.id!==scope\.ticket\)\)throw/);
+ assert.match(source,/queueProgressSnapshot=\{key:scope.key,data:\{\.\.\.data,mine\},at:new Date\(\)\.toISOString\(\)\};/);
+ const index=source.indexOf("at:new Date()");
  assert.ok(index>source.indexOf("const data=await rpc"),"save timestamp only after successful RPC");
  assert.ok(index<source.indexOf("}catch(e)"),"error handler must not replace last success");
 });
 
 test("UX-11 queue displays cached snapshot warning, actual Taipei timestamp and manual reload",()=>{
- const start=app.indexOf("function queueProgressBoard(){");
- const end=app.indexOf("function stopCrossQueueRealtime()",start);
- const source=app.slice(start,end);
- assert.match(source,/const fresh=queueLiveShop===slug\?queueLive:null/);
- assert.match(source,/const lastSync=queueLastSuccessShop===slug\?queueLastSuccessAt:""/);
- assert.match(source,/const notLive=!!queueLiveError\|\|navigator\.onLine===false/);
+ const source=progress.slice(progress.indexOf("function queueProgressBoard(){"));
+ assert.match(source,/const snapshot=scope&&queueProgressSnapshot\?\.key===scope.key\?queueProgressSnapshot:null/);
+ assert.match(source,/const lastSync=snapshot\?\.at\|\|""/);
+ assert.match(source,/const notLive=failed\|\|navigator\.onLine===false/);
  assert.match(source,/最新進度無法確認/);
  assert.match(source,/以下為最後取得的資料/);
  assert.match(source,/最後成功更新/);

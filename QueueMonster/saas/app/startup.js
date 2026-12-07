@@ -1,5 +1,5 @@
 import {load} from "./data-loading.js";
-import {refreshQueueProgress} from "./queue-progress.js";
+import {refreshQueueProgress,resetQueueProgress} from "./queue-progress.js";
 import {refreshCrossStoreOverview} from "./cross-store.js";
 import {createStoreLiveSync} from "../store-live-sync.js";
 import {routeState} from "./state/routeState.js";
@@ -42,6 +42,7 @@ export function initializeStartup(){
   // Restore the correct per-record screen when browser Back/Forward is pressed.
   window.addEventListener("popstate",()=>{
     if(routeState.view!=="customer")return;
+    resetQueueProgress();
     const params=new URLSearchParams(location.search);
     const tab=params.get("tab")||"home";
     routeState.customerTab=["home","reserve","queue","order","mine","progress","detail"].includes(tab)?tab:"home";

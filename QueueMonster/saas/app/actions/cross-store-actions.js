@@ -11,7 +11,7 @@ import {act,rpc,val} from "./../data-loading.js";
 import {customerNoticeSuffix,sendLineNotice,sendTicketReply} from "./../line-session.js";
 import {render} from "./../staff-layout.js";
 import {refreshCrossStoreOverview,stopCrossQueueRealtime,syncCrossQueueRealtime} from "./../cross-store.js";
-import {refreshQueueProgress,stopQueueRealtime} from "./../queue-progress.js";
+import {refreshQueueProgress,resetQueueProgress,stopQueueRealtime} from "./../queue-progress.js";
 import {isSafeMerchant} from "./../route-state.js";
 import {showActionFeedback} from "./../shared-ui.js";
 import {selectCustomerDetail} from "../customer-detail.js";
@@ -26,7 +26,7 @@ if(a==="take"){await act(async()=>{
   queueState.queuePartySize=party;
   const result=await rpc("so_take_number_with_party",{p_slug:routeState.slug,p_name:lineState.lineDisplayName,p_items:queueState.queueChosenItems.slice(),p_party_size:party});
   queueState.queueChosenItems=[];
-  queueState.progressTicketId=result.id;crossStoreState.crossCurrentStore=false;routeState.customerTab="progress";queueState.queueLive=null;queueState.queueLiveShop="";
+  queueState.progressTicketId=result.id;crossStoreState.crossCurrentStore=false;routeState.customerTab="progress";resetQueueProgress();
   const resultUrl=new URL(location.href);resultUrl.searchParams.set("merchant",routeState.slug);
   resultUrl.searchParams.set("view","customer");resultUrl.searchParams.set("tab","progress");
   resultUrl.searchParams.set("ticket",result.id);resultUrl.searchParams.delete("kind");resultUrl.searchParams.delete("item");
@@ -40,11 +40,11 @@ if(a==="take"){await act(async()=>{
  if(a==="cross-more"){crossStoreState.crossPageSize+=12;render();return true;}
  if(a==="cross-refresh"){void refreshCrossStoreOverview();return true;}
  if(a==="cross-current-store"){
-   crossStoreState.crossCurrentStore=true;queueState.queueLive=null;queueState.queueLiveShop="";
+   crossStoreState.crossCurrentStore=true;resetQueueProgress();
    stopCrossQueueRealtime();render();void refreshQueueProgress();return true;
  }
  if(a==="cross-back"){
-   queueState.progressTicketId="";crossStoreState.crossCurrentStore=false;queueState.queueLive=null;queueState.queueLiveShop="";stopQueueRealtime();
+   queueState.progressTicketId="";crossStoreState.crossCurrentStore=false;stopQueueRealtime();
    routeState.customerTab="mine";
    const u=new URL(location.href);u.searchParams.delete("ticket");u.searchParams.set("tab","mine");
    history.pushState(null,"",u.pathname+u.search+u.hash);
@@ -60,7 +60,7 @@ if(a==="take"){await act(async()=>{
      const u=new URL(location.href);u.searchParams.set("merchant",routeState.slug);
      u.searchParams.set("tab","progress");u.searchParams.set("ticket",ticket);
      history.pushState(null,"",u.pathname+u.search+u.hash);
-     queueState.queueLive=null;queueState.queueLiveShop="";render();void refreshQueueProgress();
+     resetQueueProgress();render();void refreshQueueProgress();
    }else{
      location.assign(sharedUiState.route("customer",merchant,"progress")+"&ticket="+encodeURIComponent(ticket));
    }

@@ -48,7 +48,8 @@ test("customer chooses party before queueing, staff and customer see group size"
  assert.match(app,/if\(el\.id==="customer-queue-party"\)/);
  assert.match(app,/!Number\.isInteger\(party\)\|\|party<1\|\|party>20/);
  assert.match(app,/rpc\("so_take_number_with_party",\{p_slug:slug,p_name:lineDisplayName,p_items:queueChosenItems\.slice\(\),p_party_size:party\}\)/);
- assert.match(app,/const ownParty=own\?\.party\|\|fallbackTicket\?\.party\|\|1/);
+ assert.match(app,/const ownParty=own\?\.party\|\|1/);
+ assert.match(app,/\(own\?'<p class="small">我的候位人數：/);
  assert.match(app,/我的候位人數：/);
  assert.match(app,/候位人數：/);
  assert.match(app,/esc\(x\.party\|\|1\)\+' 人／組/);
