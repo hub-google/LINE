@@ -65,3 +65,13 @@ test("LINE OAuth, official account and publishing all recognize the standalone h
  assert.ok(deploy.includes('cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"'));
  assert.match(sitemap,/booking\/my-records\.html/);
 });
+
+test("customer reservation edit links and the record button share the verified booking editor",()=>{
+ const loader=read("../saas/app/data-loading.js");
+ const recordActions=read("../saas/app/actions/booking-record-actions.js");
+ const editor=read("../saas/app/booking-edit.js");
+ assert.match(loader,/bookingState\.manageKind==="reservation"&&bookingState\.manageMode==="edit"[\s\S]*?\.find\(x=>x\.id===bookingState\.manageItem&&x\.status==="CONFIRMED"\);[\s\S]*?if\(rec\)await beginBookingEdit\(rec\.id\);/);
+ assert.match(recordActions,/a==="edit-book"\)\{await beginBookingEdit\(id\);/);
+ assert.match(editor,/String\(record\.session_id\|\|record\.time\)/);
+ assert.match(editor,/rpc\(sessionMode\?"so_unit_config":"so_public_state"/);
+});

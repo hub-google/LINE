@@ -20,6 +20,7 @@ import {staffState} from "./state/staffState.js";
 import {authReady,platformReady,showActionFeedback,taipei,customerFacingError} from "./shared-ui.js";
 import {bridgeConfig,connectLineSession,customerUrl,finishPublicHeaderLogin} from "./line-session.js";
 import {refreshServiceSlots} from "./customer-booking.js";
+import {beginBookingEdit} from "./booking-edit.js";
 import {availableUnits,sessionsOf,unitList} from "./service-units.js";
 import {render} from "./staff-layout.js";
 import {searchHistoricalBookings} from "./staff-history.js";
@@ -120,12 +121,8 @@ export async function load(){feedbackState.err="";try{
    if(customerState.customer&&routeState.customerTab==="queue"&&!customerState.customer.tenant.modules?.queue)routeState.customerTab="home";
    if(customerState.customer&&bookingState.manageKind==="reservation"&&bookingState.manageMode==="edit"&&bookingState.manageItem&&bookingState.editingBookingId!==bookingState.manageItem){
      const rec=(customerState.customer.my_reservations||[]).find(x=>x.id===bookingState.manageItem&&x.status==="CONFIRMED");
-     if(rec){
-       bookingState.editingBookingId=rec.id;bookingState.editDate=String(rec.day);bookingState.editTime=String(rec.time);bookingState.editParty=Number(rec.party);
-       bookingState.editChosenItems=Array.isArray(rec.selected_items)?rec.selected_items.map(x=>x.id):[];
-       const data=await rpc("so_public_state",{p_slug:routeState.slug,p_date:bookingState.editDate});
-       bookingState.editSlots=data.slots||[];
-     }
+     // A management link must use the same edit flow as the record's own button.
+     if(rec)await beginBookingEdit(rec.id);
    }
  }
  if(routeState.view==="platform"&&platformReady()){
