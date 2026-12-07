@@ -752,6 +752,8 @@ function noTenant(){
  $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'WF｜LINE MINI App 員工入口':'歡迎使用 LINE Workforce')+'</h2><p class="muted">'+(app.token?'目前帳號尚未加入任何企業，你可以建立自己的測試企業。':wfMiniMode?'請先登入 WF 企業帳號；LINE 身分不會自動取得企業權限。':'請登入企業帳號，或使用上方公開 DEMO 直接試用。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">使用公開 DEMO</button>')+'</div>';
 }
 function render(){
+ // A print sheet is valid only for the view that produced it.
+ document.getElementById('wfSchedulePrintSheet')?.wfDispose?.();
  $('modePill').textContent=app.mode==='demo'?'公開 DEMO':'企業模式';
  $('modePill').className='pill '+(app.mode==='demo'?'demo-pill':'real-pill');
  $('demoBanner').hidden=app.mode!=='demo';
@@ -3395,6 +3397,25 @@ function wfStaffingPanel(){
    '<p class="muted" role="status">此分店於所選期間沒有已設定的最低人力班段。</p>'):''));
 }
 function exportCalendar(){return wfExportScopedSchedule('csv');}
+function wfPrintScheduleRows(rows,context){
+ const days=wfStaffingDays(context.date,context.view);
+ const sheet=document.createElement('section');
+ sheet.id='wfSchedulePrintSheet';
+ const range=days[0]===days.at(-1)?days[0]:days[0]+' ～ '+days.at(-1);
+ const scope=context.mode==='demo'?'示範快照（非完整歷史）':'依目前企業與角色權限';
+ const lines=rows.slice(1).map(row=>tr(row.map((value,i)=>
+  esc(i!==5?value:value==='draft'?'草稿':value==='published'?'已發布':value))));
+ sheet.innerHTML='<h1>排班明細</h1><p>'+esc(range)+'（台灣起班日） · '+scope+' · '+lines.length+' 筆班次</p>'+
+  table(rows[0],lines);
+ const dispose=()=>{
+  sheet.remove();window.removeEventListener('afterprint',dispose);window.removeEventListener('pagehide',dispose);
+ };
+ document.getElementById(sheet.id)?.wfDispose?.();
+ sheet.wfDispose=dispose;
+ document.body.appendChild(sheet);
+ window.addEventListener('afterprint',dispose);window.addEventListener('pagehide',dispose);
+ try{window.print();}catch(error){dispose();throw error;}
+}
 let wfScheduleExportFlight=null;
 function wfScheduleExportKey(){
  return [wfWorkspaceScope(),app.tab,app.date,app.scheduleView,role()].join('|');
@@ -3470,6 +3491,7 @@ async function wfExportScopedSchedule(format){
  wfScheduleExportFlight=context;
  try{
   const rows=await wfScheduleExportRows(context,check);check();
+  if(format==='print'){wfPrintScheduleRows(rows,context);return;}
   const excel=format==='xlsx';
   const blob=excel?wfDetailXlsxBlob(rows,'schedule'):
    new Blob(['\uFEFF'+rows.map(row=>row.map(reportCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
@@ -3554,8 +3576,8 @@ schedule=function(){
   '<button class="btn" data-extra="exportScheduleXlsx">匯出 Excel (.xlsx)</button>'+
   '<button class="btn" data-extra="printSchedule">列印</button>'+
   (wfCanBatchPublish()?'<button class="btn" data-extra="batchPublishDrafts" '+(wfBatchDrafts().length?'':'disabled')+'>批次發布草稿</button>':'')+
-  '</div><p class="muted">'+(app.mode==='demo'?'僅匯出示範快照，不是完整歷史。':
-   '按班次開始的台灣日期匯出當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
+  '</div><p class="muted">'+(app.mode==='demo'?'列印與匯出僅使用示範快照，不是完整歷史。':
+   '列印與匯出按班次開始的台灣日期取得當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  main.insertAdjacentHTML('beforeend',wfCancelledPanel());
 };
@@ -3604,12 +3626,11 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-extra]');if(!b)return;
  try{
   if(b.dataset.extra==='scheduleView'){app.scheduleView=b.dataset.view;render();}
-  else if(['exportSchedule','exportScheduleXlsx'].includes(b.dataset.extra)){
+  else if(['exportSchedule','exportScheduleXlsx','printSchedule'].includes(b.dataset.extra)){
    const key=wfScheduleExportKey();
-   void (b.dataset.extra==='exportSchedule'?exportCalendar():wfExportScopedSchedule('xlsx'))
+   void (b.dataset.extra==='exportSchedule'?exportCalendar():wfExportScopedSchedule(b.dataset.extra==='printSchedule'?'print':'xlsx'))
     .catch(err=>{if(key===wfScheduleExportKey())banner(err.message,true);});
   }
-  else if(b.dataset.extra==='printSchedule')window.print();
   else if(b.dataset.extra==='readCancelledShifts')void wfReadCancelledHistory().catch(err=>banner(err.message,true));
   else if(b.dataset.extra==='queryRequestHistory'||b.dataset.extra==='priorRequestHistory'||b.dataset.extra==='nextRequestHistory'){
    const dir=b.dataset.extra==='priorRequestHistory'?'prior':b.dataset.extra==='nextRequestHistory'?'next':'first';

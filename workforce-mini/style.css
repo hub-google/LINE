@@ -442,3 +442,19 @@ main{max-width:1470px;margin:auto;padding:41px 42px 100px}
 @media(max-width:760px){.mini-entry{margin:12px 0}.mini-entry #wfMiniOpen{width:100%;text-align:center}}
 
 @media print { .wf-cancelled-history { display: none !important; } }
+
+/* The calendar optimizes for screen density. The print document instead uses
+   the same complete, role-scoped rows as schedule CSV/Excel. */
+#wfSchedulePrintSheet {display:none}
+@media print {
+ body:has(> #wfSchedulePrintSheet) {display:block!important;background:white!important;color:black}
+ body:has(> #wfSchedulePrintSheet) > :not(#wfSchedulePrintSheet) {display:none!important}
+ #wfSchedulePrintSheet {display:block;font:10pt/1.45 sans-serif;color:black}
+ #wfSchedulePrintSheet h1 {font-size:16pt;margin:0}
+ #wfSchedulePrintSheet p {margin:4pt 0 12pt}
+ #wfSchedulePrintSheet .table-wrap {display:block;max-height:none;overflow:visible}
+ #wfSchedulePrintSheet .data-table {display:table;table-layout:fixed;width:100%;white-space:normal;border-collapse:collapse}
+ #wfSchedulePrintSheet .data-table thead {display:table-header-group}
+ #wfSchedulePrintSheet tr {break-inside:avoid}
+ #wfSchedulePrintSheet th,#wfSchedulePrintSheet td {padding:4pt;border:1px solid #888;color:black;font-size:9pt;overflow-wrap:anywhere}
+}
