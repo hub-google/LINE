@@ -195,8 +195,19 @@ def sign_in(browser, f, role, width):
     page.on("dialog",lambda dialog:dialog.accept())
     page.goto(ORIGIN+"/")
     page.locator("#authBtn").click()
-    page.locator('[name="email"]').fill(role+"@fixture.invalid")
-    page.locator('[name="password"]').fill("test-only-password")
+    email=page.get_by_label("電子郵件",exact=True)
+    password=page.get_by_label("密碼",exact=True)
+    assert email.count()==1 and password.count()==1, "Sign-in inputs need programmatic labels"
+    assert email.evaluate("(e)=>e===document.activeElement")
+    if role=="owner":
+        page.locator("#registerTab").press("Space")
+        assert page.locator("#registerTab").get_attribute("aria-pressed")=="true"
+        assert password.get_attribute("autocomplete")=="new-password"
+        page.locator("#loginTab").press("Enter")
+        assert page.locator("#loginTab").get_attribute("aria-pressed")=="true"
+        assert password.get_attribute("autocomplete")=="current-password"
+    email.fill(role+"@fixture.invalid")
+    password.fill("test-only-password")
     page.locator("#authSubmit").click()
     page.wait_for_function("document.querySelector('#connectionLabel')?.textContent.includes('資料已同步') && sessionStorage.getItem('wm_auth')",timeout=8000)
     return c,page
