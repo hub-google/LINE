@@ -2,7 +2,7 @@
 // Updating this small region must not replace the editor or interrupt typing.
 import {btn,esc} from "./shared-ui.js";
 import {normalizeTaiwanPhone} from "./tw-phone.js";
-import {pickupCartAmount,pickupCartCount,pickupChosen,pickupEntries} from "./pickup-upgrades.js";
+import {pickupCartAmount,pickupCartCount,pickupCartKey,pickupChosen,pickupEntries} from "./pickup-upgrades.js";
 import {currentPickupCoupon,pickupCouponCode} from "./pickup-coupons.js";
 
 const money=n=>"NT$ "+Number(n||0).toLocaleString("zh-TW",{maximumFractionDigits:2});
@@ -16,14 +16,41 @@ export function pickupContactPhone(state){
  return state.phoneType==="landline"?state.phoneArea+state.phoneLocal:state.phone;
 }
 
+export function pickupSelectedSlotOpen(state){
+ return state.method==="immediate"||!!state.customer?.slots?.some(slot=>slot.time===state.slot&&Number(slot.left)>0);
+}
+
+export function pickupCapacityProblem(state){
+ if(state.method==="immediate"||!state.slot)return "";
+ if(!pickupSelectedSlotOpen(state))return "這個取餐時段目前無法接新單，請另選時間。";
+ const remaining=Number(state.customer.slots.find(slot=>slot.time===state.slot).left);
+ const count=pickupCartCount(state.cart);
+ return state.customer.settings?.capacity_basis==="ITEMS"&&count>remaining?
+  "這個時段剩 "+remaining+" 份／已選 "+count+" 份；請減少份數或另選時間。":"";
+}
+
+export function individualPickupOrderDraft(state,slug){
+ const immediate=state.method==="immediate";
+ const items=pickupEntries(state.cart).map(x=>({id:x.id,qty:x.qty,options:x.options||[]}));
+ const args={p_slug:slug,p_date:immediate?null:state.day,p_time:immediate?null:state.slot,
+   p_items:items,p_note:state.note,p_immediate:immediate,p_customer_phone:normalizeTaiwanPhone(pickupContactPhone(state))};
+ const couponCode=pickupCouponCode();
+ if(couponCode)args.p_coupon_code=couponCode;
+ // Keep exactly the existing intent format and preserve display/RPC order.
+ const intent={...args,p_items:items.slice().sort((a,b)=>pickupCartKey(a.id,a.options).localeCompare(pickupCartKey(b.id,b.options)))};
+ return {args,intent};
+}
+
 export function renderIndividualPickupCheckout(state){
  const data=state.customer,items=data?.items||[];
- const immediate=state.method==="immediate";
- if(!state.confirming)return btn("下一步：確認訂單內容","pickup-review","primary full",
+ const immediate=state.method==="immediate",problem=pickupCapacityProblem(state);
+ const availability=problem?'<p class="alert" role="status">'+esc(problem)+
+   ' 若已送出但未收到回覆，可用完全相同的內容重試原單。</p>':"";
+ if(!state.confirming)return availability+btn("下一步：確認訂單內容","pickup-review","primary full",
    (!pickupCartCount(state.cart)||(immediate&&data?.settings?.open_now===false)||(!immediate&&!state.slot))?"disabled":"");
  const total=pickupCartAmount(state.cart,items);
  const coupon=currentPickupCoupon(total),couponNeedsReview=!!pickupCouponCode()&&!coupon;
- return '<div class="inset" role="group" aria-label="確認訂餐內容"><strong>請核對送出前的訂餐內容</strong>'+
+ return '<div class="inset" role="group" aria-label="確認訂餐內容"><strong>請核對送出前的訂餐內容</strong>'+availability+
    '<p>聯絡電話：'+esc(normalizeTaiwanPhone(pickupContactPhone(state)))+'</p>'+
    '<p>預計取餐：'+(immediate?'立即取餐（以店家接單為準）':esc(state.day)+' '+esc(state.slot))+'</p>'+
    '<p>餐點：'+pickupEntries(state.cart).map(line=>{

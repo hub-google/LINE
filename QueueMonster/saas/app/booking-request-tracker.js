@@ -31,16 +31,21 @@ function createCustomerRequestTracker(storage,{now=()=>Date.now(),crypt=globalTh
   try{storage().setItem(key,JSON.stringify(entries));return true;}
   catch(_){return false;}
  }
- return {
-  async idFor(details,identity){
-   if(!identity)throw Error("請先完成 LINE 身分驗證。");
-   if(!crypt?.randomUUID||!crypt.subtle)throw Error("瀏覽器不支援安全"+label+"識別，請更新瀏覽器。");
-   const old=JSON.stringify(details);
-   const data=new TextEncoder().encode(JSON.stringify([identity,old]));
-   const digest=await crypt.subtle.digest("SHA-256",data);
-   const hash=Array.from(new globalThis.Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
+ async function intentKey(serialized,identity){
+  if(!identity)throw Error("請先完成 LINE 身分驗證。");
+  if(!crypt?.randomUUID||!crypt.subtle)throw Error("瀏覽器不支援安全"+label+"識別，請更新瀏覽器。");
+  const data=new TextEncoder().encode(JSON.stringify([identity,serialized]));
+  const digest=await crypt.subtle.digest("SHA-256",data);
+  return Array.from(new globalThis.Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
+ }
+ // Hash first; decide synchronously whether to reserve a new ID immediately before dispatch.
+ async function prepare(details,identity){
+  const old=JSON.stringify(details);
+  const hash=await intentKey(old,identity);
+  return (allowNew=true)=>{
    const t=now(),entries=current(t);
    if(entries[hash])return entries[hash].id;
+   if(!allowNew)return null;
    const legacy=legacyKey?read(legacyKey):null;
    const compatible=isCurrent(legacy,t)&&legacy.fingerprint===old;
    if(legacy&&!isCurrent(legacy,t))remove(legacyKey);
@@ -51,7 +56,18 @@ function createCustomerRequestTracker(storage,{now=()=>Date.now(),crypt=globalTh
    // Never persist new raw names or contact numbers. Remove legacy data only when its ID is safe.
    if(persist(entries)&&compatible)remove(legacyKey);
    return entry.id;
+  };
+ }
+ return {
+  async existingIdFor(details,identity){
+   const hash=await intentKey(JSON.stringify(details),identity);
+   // Read only; never mint a request ID merely because checkout is blocked.
+   return current(now())[hash]?.id||null;
   },
+  async idFor(details,identity){
+   return (await prepare(details,identity))();
+  },
+  prepareIdForDispatch:prepare,
   clear(id){
    const entries=current(now());
    persist(Object.fromEntries(Object.entries(entries).filter(([,entry])=>entry.id!==id)));

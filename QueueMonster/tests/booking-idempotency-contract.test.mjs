@@ -120,3 +120,34 @@ test("pending pickup order retries are distinct from bookings, other stores, ide
  assert.equal(await reopened.idFor(changedNote,identity),sku);
  assert.ok(storage.getItem(bookingRetryStorageKey));
 });
+
+
+test("looking up a capacity-blocked pickup retry creates no ID and accepts only the exact pending intent",async()=>{
+ const storage=memoryStorage();
+ let time=Date.parse("2026-12-07T03:00:00Z");
+ const tracker=createPickupOrderRequestTracker(()=>storage,{now:()=>time});
+ const draft={p_slug:"qa-order-shop",p_date:"2026-12-07",p_time:"11:00",p_items:[{id:"qa-item",qty:2,options:[]}],p_note:"原草稿"};
+ assert.equal(await tracker.existingIdFor(draft,identity),null);
+ assert.equal(storage.getItem(pickupOrderRetryStorageKey),null,"checking capacity cannot mint an order request ID");
+ const original=await tracker.idFor(draft,identity);
+ const snapshot=storage.getItem(pickupOrderRetryStorageKey);
+ assert.equal(await tracker.existingIdFor(draft,identity),original);
+ for(const other of [{...draft,p_slug:"different-shop"},{...draft,p_time:"13:00"},
+  {...draft,p_note:"不同備註"},{...draft,p_items:[{id:"qa-item",qty:1,options:[]}]}])
+  assert.equal(await tracker.existingIdFor(other,identity),null);
+ assert.equal(await tracker.existingIdFor(draft,"other-guest"),null);
+ time+=86400000;
+ assert.equal(await tracker.existingIdFor(draft,identity),null);
+ assert.equal(storage.getItem(pickupOrderRetryStorageKey),snapshot,"lookup never changes stored receipt IDs");
+});
+
+test("pickup dispatch reserves only after the final capacity check, and only sent IDs can be recovered",async()=>{
+ const storage=memoryStorage(),tracker=createPickupOrderRequestTracker(()=>storage);
+ const claim=await tracker.prepareIdForDispatch(sample,identity);
+ assert.equal(storage.getItem(pickupOrderRetryStorageKey),null);
+ assert.equal(claim(false),null);
+ assert.equal(await tracker.existingIdFor(sample,identity),null);
+ const id=claim(true);
+ assert.equal((await tracker.prepareIdForDispatch(sample,identity))(false),id);
+ assert.equal((await tracker.prepareIdForDispatch({...sample,party:17},identity))(false),null);
+});

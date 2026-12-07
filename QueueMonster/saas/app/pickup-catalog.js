@@ -59,7 +59,7 @@ export function readPickupCatalog(state,read,{reuse=false}={}){
     if(pickupCatalogDate(method,state.day,taipei())!==day)throw Error("取餐方式已更新，請重新讀取");
    }
    state.method=method;state.customer=data;
-   if(method==="scheduled"&&!data.slots?.some(x=>x.time===state.slot&&x.left>0))state.slot="";
+   // Keep the selected time for exact lost-receipt recovery; a full slot cannot create a new order.
    const latest=catalogScope(state);
    last={key:latest.key,owner:latest.owner,data};
    return true;
@@ -82,6 +82,8 @@ export function renderPickupTiming(state,settings,data){
   (immediate?(data?'<p class="notice">預估製作時間約 '+esc(settings.prep_minutes)+' 分鐘，實際以店家接單進度為準。</p>':""):
    '<div class="grid"><div>'+field("取餐日期","pickup-day",state.day||taipei(),"date",'min="'+taipei()+'"')+
    '</div><div><label for="pickup-slot">取餐時間</label><select class="field" id="pickup-slot"'+(data?"":" disabled")+'><option value="">請選擇取餐時間</option>'+
+   (data&&state.slot&&!available.some(x=>x.time===state.slot)?
+    '<option value="'+esc(state.slot)+'" selected disabled>'+esc(state.slot)+'（目前無法接新單）</option>':"")+
    available.map(x=>'<option value="'+esc(x.time)+'" '+(state.slot===x.time?"selected":"")+'>'+esc(x.time)+'（可接 '+esc(x.left)+(settings?.capacity_basis==='ITEMS'?' 份':' 單')+'）</option>').join("")+
    '</select></div></div>'+
    (data&&!available.length?'<p class="alert">本日沒有可預約時段，請更換日期或稍後再試。</p>':""));

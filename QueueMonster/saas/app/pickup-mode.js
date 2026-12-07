@@ -4,13 +4,13 @@ import {authState} from "./state/authState.js";
 import {customerState} from "./state/customerState.js";
 import {staffState} from "./state/staffState.js";
 import {lineState} from "./state/lineState.js";
-import {box,btn,esc,field,taipei} from "./shared-ui.js";
+import {box,btn,esc,field,showActionFeedback,taipei} from "./shared-ui.js";
 import {rpc,act,load} from "./data-loading.js";
 import {render} from "./staff-layout.js";
 import {selectCustomerDetail} from "./customer-detail.js";
 import {customerNoticeSuffix,sendOrderReply,lineReplyHandoff} from "./line-session.js";
 import {normalizeTaiwanPhone,isValidTaiwanPhone,TW_LANDLINE_AREAS,getTaiwanLandlineHint,isValidTaiwanPhoneParts} from "./tw-phone.js";
-import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupCartKey,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder} from "./pickup-upgrades.js";
+import {pickupEntries,pickupCartAmount,pickupCartCount,pickupAdd,pickupRemove,pickupChosen,pickupSpecsLabel,parsePickupOptions,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder} from "./pickup-upgrades.js";
 import {couponState,renderCouponCustomer,renderCouponAdmin,loadCouponAdmin,handleCouponAction,initializeCouponInputs,currentPickupCoupon,pickupCouponCode} from "./pickup-coupons.js";
 import {createPickupOrderRequestTracker} from "./booking-request-tracker.js";
 import {pickupStatusLabel} from "./customer-service-status.js";
@@ -19,7 +19,7 @@ import {pickupChime} from "./pickup-alerts.js";
 import {loadPickupOrderHistory,pickupOrderHistory} from "./staff/pickup-order-history.js";
 import {updateStaffPickupOrder} from "./staff/pickup-order-status.js";
 import {pickupCancellation,pickupCancelButtonIsCurrent,syncPickupCancellationClock} from "./pickup-cancel-window.js";
-import {pickupContactPhone,renderIndividualPickupCheckout,updatePickupCheckoutField} from "./pickup-checkout-review.js";
+import {individualPickupOrderDraft,pickupCapacityProblem,pickupContactPhone,pickupSelectedSlotOpen,renderIndividualPickupCheckout,updatePickupCheckoutField} from "./pickup-checkout-review.js";
 import {invalidatePickupCatalog,readPickupCatalog,renderPickupTiming,visiblePickupCatalog} from "./pickup-catalog.js";
 import {clearPickupGroupDraft,confirmSavedPickupGroupDraft,loadPickupGroupDraft,pickupGroupDraftReceipt,rememberCreatedGroupDraft} from "./pickup-group-draft.js";
 
@@ -247,7 +247,7 @@ export function renderCustomerPickup(){
   (pickupState.groupId?(
     pickupState.groupData?.submitted?'<p class="notice">團購已完成下單。請到上方查看訂單狀態。</p>':
     '<div class="staff-actionbar">'+btn("儲存我的餐點到團購","pickup-group-save","primary",groupDraft?"":"disabled")+
-      (pickupState.groupData?.owner?btn("主揪送出整張訂單","pickup-group-submit","outline",(!groupDraft||(immediate&&!openNow)||(!immediate&&!pickupState.slot))?'disabled':''):'')+'</div>'
+      (pickupState.groupData?.owner?btn("主揪送出整張訂單","pickup-group-submit","outline",(!groupDraft||(immediate&&!openNow)||!pickupSelectedSlotOpen(pickupState))?'disabled':''):'')+'</div>'
    ):'<div data-pickup-review-controls>'+renderIndividualPickupCheckout(pickupState)+'</div>')+
   history);
 }
@@ -379,7 +379,7 @@ export async function handlePickupAction(ev,b,a,id){
    const draft=pickupGroupDraftReceipt(pickupState);
    if(!draft||!pickupState.groupData?.owner)return true;
    if(!validPickupContactPhone()){window.alert("主揪請先填寫有效的聯絡電話");return true;}
-   if(pickupState.method!=="immediate"&&!pickupState.slot){window.alert("請先選取餐時間");return true;}
+   if(!pickupSelectedSlotOpen(pickupState)){window.alert("請先選可用的取餐時間");return true;}
    if(!window.confirm("確定統一送出團體訂單？送出後其他人不能再修改。"))return true;
    await act(async()=>{
      const result=await rpc("so_pickup_group_submit",{
@@ -436,6 +436,18 @@ export async function handlePickupAction(ev,b,a,id){
    if(!pickupCartCount(pickupState.cart)){window.alert("請先選擇餐點");return true;}
    if(pickupCouponCode()&&!currentPickupCoupon(pickupCartAmount(pickupState.cart,pickupState.customer?.items||[]))){
      window.alert("請先按「套用優惠碼」，確認訂單符合折抵條件");return true;
+   }
+   const issue=pickupCapacityProblem(pickupState);
+   if(issue){
+    const slug=routeState.slug,identity=authState.session?.user?.id;
+    const {intent}=individualPickupOrderDraft(pickupState,slug),unchanged=JSON.stringify(intent);
+    let existing;
+    try{existing=await pickupOrderRequests.existingIdFor(intent,identity);}catch{/* No safe retry ID. */}
+    if(identity!==authState.session?.user?.id||routeState.view!=="customer"||routeState.customerTab!=="order"||
+       slug!==routeState.slug||pickupState.groupId||!visiblePickupCatalog(pickupState).data||
+       unchanged!==JSON.stringify(individualPickupOrderDraft(pickupState,slug).intent))return true;
+    const latestIssue=pickupCapacityProblem(pickupState);
+    if(latestIssue&&!existing){showActionFeedback(latestIssue,"error");return true;}
    }
    pickupState.confirming=true;render();return true;
  }
@@ -529,24 +541,21 @@ export async function handlePickupAction(ev,b,a,id){
    if(!validPickupContactPhone()){
      pickupState.confirming=false;window.alert("請填寫有效的台灣手機或市話");render();return true;
    }
-   const items=pickupEntries(pickupState.cart).map(x=>({id:x.id,qty:x.qty,options:x.options||[]}));
-   if(!items.length)return true;
-   if(pickupState.method!=="immediate"&&!pickupState.slot)return true;
-   const couponCode=pickupCouponCode(),usingCoupon=!!couponCode;
-   if(usingCoupon&&!currentPickupCoupon(pickupCartAmount(pickupState.cart,pickupState.customer?.items||[]))){window.alert("請先按「套用優惠碼」，確認訂單符合折抵條件");return true;}
    const identity=authState.session?.user?.id,slug=routeState.slug;
+   const {args,intent}=individualPickupOrderDraft(pickupState,slug);
+   if(!args.p_items.length||(!args.p_immediate&&!args.p_time))return true;
+   const usingCoupon=!!args.p_coupon_code;
+   if(usingCoupon&&!currentPickupCoupon(pickupCartAmount(pickupState.cart,pickupState.customer?.items||[]))){window.alert("請先按「套用優惠碼」，確認訂單符合折抵條件");return true;}
    const staysOnOrder=()=>identity===authState.session?.user?.id&&lineState.lineLinkStatus==="linked"&&
       routeState.view==="customer"&&routeState.customerTab==="order"&&routeState.slug===slug&&!pickupState.groupId;
-   const immediate=pickupState.method==="immediate";
-   const args={p_slug:slug,p_date:immediate?null:pickupState.day,p_time:immediate?null:pickupState.slot,
-     p_items:items,p_note:pickupState.note,p_immediate:immediate,p_customer_phone:normalizeTaiwanPhone(pickupContactPhone(pickupState))};
-   if(usingCoupon)args.p_coupon_code=couponCode;
-   // Hash an order-independent item list, while preserving the customer's original display/RPC ordering.
-   const intent={...args,p_items:items.slice().sort((a,b)=>pickupCartKey(a.id,a.options).localeCompare(pickupCartKey(b.id,b.options)))};
    let placed=false;
    await act(async()=>{
-     const requestId=await pickupOrderRequests.idFor(intent,identity);
-     if(!staysOnOrder())throw Error("登入身分或店家已變更，請重新確認訂單。");
+     const claim=await pickupOrderRequests.prepareIdForDispatch(intent,identity);
+     if(!staysOnOrder()||!pickupState.confirming||!visiblePickupCatalog(pickupState).data||
+        JSON.stringify(intent)!==JSON.stringify(individualPickupOrderDraft(pickupState,slug).intent))
+       throw Error("訂餐內容或登入狀態已變更，請重新確認訂單。");
+     const issue=pickupCapacityProblem(pickupState),requestId=claim(!issue);
+     if(!requestId){pickupState.confirming=false;throw Error(issue);}
      const res=await rpc(usingCoupon?"so_pickup_place_with_coupon":"so_pickup_place_phone",{...args,p_request_id:requestId});
      if(!pickupOrderId.test(res?.id||"")||typeof res?.number!=="string"||!res.number.trim())
        throw Error("沒有收到可核對的訂單回執，請以相同內容重試，或到歷史紀錄查看。");
