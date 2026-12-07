@@ -218,7 +218,7 @@ async function action(name,data){
   return result;
  }catch(e){app.busy=false;banner(e.message,true);throw e;}
 }
-function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){wfPeriodCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
+function setTab(tab){if(!TABS[tab])return;if(tab==='punch'&&app.tab!==tab)wfLatestPunchState=null;if(tab!==app.tab&&(tab==='anomalies'||app.tab==='anomalies')){wfMissingCorrectionPending=null;wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}if(tab!==app.tab&&(tab==='requests'||app.tab==='requests')){wfResetRequestHistory(wfHistoryEdited);wfLeaveBalanceView=null;}if(app.tab==='schedule'&&tab!==app.tab){app.scheduleMonthDay=null;wfPeriodCalendarState=null;wfCancelledHistory=null;wfPendingAvailability=null;wfPendingForm=null;wfAutoWork=null;app.autoSuggestions=null;}if(app.tab==='inbox'&&tab!==app.tab){wfUnreadInbox=null;wfInboxMark=null;}if(app.tab==='reports'&&tab!==app.tab){wfWeeklyRequest=null;wfWeeklyReport=null;wfInvalidateRawAttendanceDetail();}if(tab!==app.tab&&(tab==='periods'||app.tab==='periods'))wfPeriodRequest=null;app.tab=tab;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));document.querySelector('.sidebar').classList.remove('open');render();}
 function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[0];$('pageName').textContent=d[0];$('pageDescription').textContent=d[1];$('pageActions').innerHTML=actions;}
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
@@ -255,7 +255,7 @@ function overview(){
 function schedule(){
  const date=app.date,view=app.scheduleView||'week',signedScope=wfPeriodCalendarContext();
  const current=signedScope?wfPeriodCalendarCurrent():null,calendarReady=!signedScope||current?.status==='ready';
- const visible=calendarRows();
+ const visible=calendarRows(),focus=wfScheduleMonthFocus();
  const d=new Date(date+'T12:00:00Z'),mon=dayAdd(date,-((d.getUTCDay()+6)%7));
  const byDay=new Map();
  for(const shift of visible){
@@ -270,21 +270,55 @@ function schedule(){
   days=Array.from({length:42},(_,i)=>dayAdd(first,i-dow));
  }else days=Array.from({length:7},(_,i)=>dayAdd(mon,i));
  heading(manager()?'<button class="btn primary" data-action="newShift">＋ 新增班次</button>':'');
- const cards=days.map((day,index)=>dateCard(day,view,byDay.get(day)||[],index)).join('');
- const grid=view==='week'?'<div class="schedule-week">'+cards+'</div>':
-  '<div style="overflow-x:auto"><div class="schedule-week" style="min-width:'+
-  (view==='day'?'250px':'760px')+';grid-template-columns:repeat('+(view==='day'?1:7)+',minmax(0,1fr)">'+cards+'</div></div>';
- const rows=visible.map(x=>tr([personLabel(x.member_id),esc(branch(x.branch_id)?.name||''),taiStamp(x.starts_at),
-  taiStamp(x.ends_at),status(x.status),rowButtons(x.id,x.status==='draft'?'draft':'shift')]));
- const details=(view==='day'?'當日':view==='month'?'本月':'本週')+'班表明細';
+ const cards=days.map((day,index)=>dateCard(day,view,byDay.get(day)||[],index,focus)).join('');
+ const grid=view==='week'?'<div class="schedule-week">'+cards+'</div>':view==='month'?
+  '<p class="muted wf-month-guide">選一天可查看該日起班的完整明細。列印與匯出仍包含整月可見班次。</p>'+
+  '<div class="schedule-week wf-month-grid">'+Array.from('一二三四五六日',label=>'<span class="wf-month-weekday">'+label+'</span>').join('')+cards+'</div>':
+  '<div style="overflow-x:auto"><div class="schedule-week" style="min-width:250px;grid-template-columns:1fr">'+cards+'</div></div>';
+ const shown=focus?byDay.get(focus)||[]:visible;
+ const rows=shown.map(x=>[personLabel(x.member_id),esc(branch(x.branch_id)?.name||''),taiStamp(x.starts_at),
+  taiStamp(x.ends_at),status(x.status),rowButtons(x.id,x.status==='draft'?'draft':'shift')]);
+ const details=focus?focus+' 班表明細':(view==='day'?'當日':view==='month'?'本月':'本週')+'班表明細';
+ const header=focus?'<button type="button" class="btn small" data-extra="allMonthSchedule">顯示整月</button>':'';
  const stepLabel=view==='day'?'一天':view==='month'?'個月':'一週';
  $('appContent').innerHTML='<div class="panel"><div class="toolbar"><div class="field"><label>'+
   (view==='week'?'查看週次':'查看日期')+'</label><input id="weekPicker" class="filter" type="date" value="'+esc(date)+'"></div>'+
   '<button class="btn" data-action="prevWeek">上'+stepLabel+'</button>'+
   '<button class="btn" data-action="nextWeek">下'+stepLabel+'</button><button class="btn" data-action="todayWeek">今天</button></div>'+
   (calendarReady?grid:wfPeriodCalendarNotice(current))+'</div>'+
-  (calendarReady?panel(details,table(['員工','分店','開始','結束','狀態','操作'],rows)):'');
+  (calendarReady?'<div id="wfScheduleDetails">'+panel(details,
+   (view==='month'?'<p class="muted" role="status">'+(focus?'該日 ':'本月 ')+shown.length+' 筆班次</p>':'')+
+   (view==='month'?wfScheduleMonthTable(rows):table(['員工','分店','開始','結束','狀態','操作'],rows.map(tr))),header)+'</div>':'');
  if(signedScope&&!current)void wfLoadPeriodCalendar();
+}
+// A selected month day filters display only; export, batching and drag/drop still use the full verified period.
+function wfScheduleMonthFocus(){
+ const state=app.scheduleMonthDay;
+ if(!state)return '';
+ if(app.scheduleView!=='month'||app.date!==state.anchor||state.scope!==wfWorkspaceScope()){
+  app.scheduleMonthDay=null;return '';
+ }
+ return state.day;
+}
+function wfSelectScheduleMonthDay(day){
+ if(app.tab!=='schedule'||app.scheduleView!=='month')return;
+ if(day&&(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.slice(0,7)!==app.date.slice(0,7)||
+  !Number.isFinite(Date.parse(day))||dayAdd(day,0)!==day))return;
+ const previous=wfScheduleMonthFocus();
+ app.scheduleMonthDay=day&&day!==previous?{day,anchor:app.date,scope:wfWorkspaceScope()}:null;
+ render();
+ const restore=day||previous;
+ const button=restore?document.querySelector('[data-extra="monthScheduleDay"][data-day="'+restore+'"]'):null;
+ if(button){
+  button.focus({preventScroll:true});
+  if(!day)button.scrollIntoView?.({block:'center',behavior:'instant'});
+ }
+}
+function wfScheduleMonthTable(rows){
+ const labels=['員工','分店','開始','結束','狀態','操作'];
+ if(!rows.length)return '<p class="muted">無班次</p>';
+ return table(labels,rows.map(r=>'<tr>'+r.map((cell,i)=>
+  '<td data-label="'+labels[i]+'">'+cell+'</td>').join('')+'</tr>'));
 }
 // The status is inferred only from the latest confirmed *raw* server event, not the device clock.
 let wfLatestPunchState=null;
@@ -3590,17 +3624,22 @@ function wfCancelledPanel(){
  return '<div class="wf-cancelled-history">'+panel('已取消班次',body,'<button type="button" class="btn small" data-extra="readCancelledShifts" '+
   (result?.status==='loading'?'disabled':'')+'>查詢已取消班次</button>')+'</div>';
 }
-function dateCard(day,view,shifts,weekday){
+function dateCard(day,view,shifts,weekday,focus){
  const compact=view==='month',limit=compact?3:view==='day'?50:shifts.length;
  const padding=compact&&day.slice(0,7)!==app.date.slice(0,7);
- return '<div class="day '+(day===today()?'today':'')+'" data-schedule-day="'+esc(day)+'"><strong>'+
-  esc(day.slice(5))+(view==='week'?'　'+esc('一二三四五六日'[weekday]):'')+'</strong>'+
+ const head=compact&&!padding?'<button type="button" class="wf-month-day" data-extra="monthScheduleDay" data-day="'+esc(day)+
+  '" aria-controls="wfScheduleDetails" aria-pressed="'+(focus===day)+'" aria-label="'+esc(day+'：'+shifts.length+' 筆班次')+'">'+
+  '<strong>'+esc(day.slice(-2))+'</strong><small>'+shifts.length+' 班</small></button>':
+  '<strong'+(padding?' aria-hidden="true"':'')+'>'+esc(compact?day.slice(-2):day.slice(5))+
+  (view==='week'?'　'+esc('一二三四五六日'[weekday]):'')+'</strong>';
+ return '<div class="day '+(day===today()?'today ':'')+(padding?'month-padding':'')+'" data-schedule-day="'+esc(day)+'">'+head+
+  (compact?'<div class="wf-month-card-list">':'')+
   shifts.slice(0,limit).map(x=>'<div class="shift-card '+esc(x.status)+'" '+(manager()?'draggable="true"':'')+
    ' data-shift-id="'+esc(x.id)+'"><b>'+personLabel(x.member_id)+'</b><span>'+taiTime(x.starts_at)+'–'+taiTime(x.ends_at)+'</span>'+
    '<div class="muted">'+(view==='week'?esc(branch(x.branch_id)?.name||'')+' · ':'')+
    esc(x.status==='draft'?'草稿':'已發布')+'</div></div>').join('')+
   (shifts.length>limit?'<small>另 '+(shifts.length-limit)+' 筆</small>':'')+
-  (!shifts.length&&!padding?'<small class="muted">無班次</small>':'')+'</div>';
+  (!shifts.length&&!padding?'<small class="muted">無班次</small>':'')+(compact?'</div>':'')+'</div>';
 }
 $('appContent').addEventListener('change',e=>{
  if(e.target.id==='wfStaffingBranch'){app.coverageBranch=e.target.value;render();}
@@ -3732,6 +3771,8 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-extra]');if(!b)return;
  try{
   if(b.dataset.extra==='scheduleView'){app.scheduleView=b.dataset.view;render();}
+  else if(b.dataset.extra==='monthScheduleDay')wfSelectScheduleMonthDay(b.dataset.day);
+  else if(b.dataset.extra==='allMonthSchedule')wfSelectScheduleMonthDay('');
   else if(['exportSchedule','exportScheduleXlsx','printSchedule'].includes(b.dataset.extra)){
    const key=wfScheduleExportKey();
    void (b.dataset.extra==='exportSchedule'?exportCalendar():wfExportScopedSchedule(b.dataset.extra==='printSchedule'?'print':'xlsx'))
