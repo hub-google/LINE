@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/workforce-real-acceptance-20261207.yml']
+# Retry after aligning the real browser scenario with the current dated pending queue.
 permissions:
   contents: read
 concurrency:

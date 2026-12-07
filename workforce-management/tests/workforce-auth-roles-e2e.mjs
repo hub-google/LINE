@@ -164,14 +164,14 @@ try{
   assert.equal(await employeePage.locator('#appContent [data-action="approve"]').count(),0);
   await screenshot(employeePage,'03-employee-no-approval-controls');
  });
- let availabilityId;
+ let availabilityId,availabilityDay;
  await step('Employee submits unavailable preference; requires supervisor approval',async()=>{
   await employeePage.locator('#nav [data-tab="schedule"]').click();
   await employeePage.locator('#appContent [data-action="newAvailability"]').click();
   const form=employeePage.locator('#overlay form[data-form="availability"]');
   await form.waitFor({state:'visible'});
   assert.equal(await form.locator('[name="member_id"]').inputValue(),member);
-  const day=new Date(Date.now()+40*86400000).toISOString().slice(0,10);
+  const day=availabilityDay=new Date(Date.now()+40*86400000).toISOString().slice(0,10);
   await form.locator('[name="starts_at"]').fill(day+'T09:00');
   await form.locator('[name="ends_at"]').fill(day+'T18:00');
   await form.locator('[name="available"]').selectOption('false');
@@ -189,9 +189,15 @@ try{
    {p_availability:availabilityId,p_approved:true,p_note:'self'},header(publicKey,users[1].token),false);
   assert.ok(denied.status>=400);
   await managerPage.locator('#refreshBtn').click();
+  await managerPage.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});
   await managerPage.locator('#nav [data-tab="schedule"]').click();
+  // The live queue now requires an explicit Taiwan date range, rather than a broad snapshot.
+  await managerPage.locator('#pendingAvailabilityFrom').fill(availabilityDay);
+  await managerPage.locator('#pendingAvailabilityThrough').fill(availabilityDay);
+  await managerPage.locator('#appContent [data-wf-availability="lookup"]').click();
   const button=managerPage.locator('#appContent [data-wf-availability="review"][data-ok="true"][data-id="'+availabilityId+'"]');
   await button.waitFor({state:'visible'});
+  await screenshot(managerPage,'08a-availability-pending');
   await button.click();
   const form=managerPage.locator('#overlay form[data-form="wf_availability_review"]');
   await form.locator('[name="p_note"]').fill('主管核准排休');
