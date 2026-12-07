@@ -61,6 +61,7 @@ syncCustomerTabs();
 
 let all=[],popular=[],searchResults=[],searchTotal=0,searchPage=1;
 let searchLoading=false,searchError="",searchRequest=0,searchTimer=null;
+let popularState="loading",browseDirectoryState="loading",deferredCategorySearch=null;
 let liffId="";
 let mineIdentityState="loading";
 let personalRecords={reservation:[],ticket:[],order:[]};
@@ -251,6 +252,8 @@ function render(){
  heading.textContent=isHistorySection?"我的預約／取號紀錄":searching?"搜尋結果":"熱門店家排行";
  document.getElementById("result-count").textContent=searchLoading&&searching?"搜尋中…":
    searchError&&searching?"搜尋失敗":
+   !searching&&popularState==="loading"?"載入排行中…":
+   !searching&&popularState==="error"?"排行暫時無法載入":
    !searching&&!isHistorySection?"近 30 天預約＋取號＋訂餐 · 前 "+count+" 名":
    searching?count+" 個結果":count+" 個店家";
  const paging=document.getElementById("result-pages");
@@ -265,6 +268,12 @@ function render(){
  }
  if(searching&&searchError){
    els.results.innerHTML='<div class="empty"><strong>搜尋暫時失敗</strong><p>請稍後重試，或改用其他搜尋條件。</p></div>';
+   return;
+ }
+ if(!searching&&popularState!=="ready"){
+   els.results.innerHTML=popularState==="loading"?
+    '<div class="empty" role="status"><strong>正在載入熱門排行</strong><p>你仍可直接搜尋店家。</p></div>':
+    '<div class="empty" role="alert"><strong>熱門排行暫時無法載入</strong><p>你仍可用店名、地點或服務篩選搜尋店家。</p></div>';
    return;
  }
  if(!filtered.length){
@@ -324,6 +333,20 @@ function render(){
  }).join("");
 }
 function safeLogo(src){return safeMerchantLogoUrl(src,{directory:true});}
+async function requestStoreSearch(query){
+ try{return await sb.rpc("so_public_store_search",query);}
+ catch(error){return {error};}
+}
+function categoryFallbackQuery(query){
+ const keyword=query.p_query.toLocaleLowerCase("zh-TW");
+ const match=[...document.getElementById("explore-category").options].slice(1)
+   .map(o=>o.value).filter(c=>c.toLocaleLowerCase("zh-TW").includes(keyword));
+ return match.length===1?{...query,p_query:null,p_category:match[0]}:null;
+}
+function acceptStoreSearch(data){
+ searchResults=Array.isArray(data?.items)?data.items:[];
+ searchTotal=Number(data?.total||0);
+}
 async function loadSearch(){
  if(isHistorySection)return render();
  const current=++searchRequest;
@@ -332,7 +355,7 @@ async function loadSearch(){
    render();return;
  }
  searchLoading=true;searchError="";render();
- let {data,error}=await sb.rpc("so_public_store_search",{
+ const query={
    p_query:els.keyword.value.trim()||null,
    p_mode:isQueueSection?"queue":"all",
    p_category:document.getElementById("explore-category").value,
@@ -340,28 +363,23 @@ async function loadSearch(){
    p_service:document.getElementById("explore-service").value,
    p_sort:document.getElementById("explore-sort").value,
    p_page:searchPage
- });
- // Search additionally by publicly configured category when a literal keyword
- // matched no store names; never exclude or hide shops by hard-coded slug.
- if(!error&&Number(data?.total||0)===0&&els.keyword.value.trim()&&document.getElementById("explore-category").value==="全部"){
-  const keyword=els.keyword.value.trim().toLocaleLowerCase("zh-TW");
-  const match=[...document.getElementById("explore-category").options].slice(1)
-   .map(o=>o.value).filter(c=>c.toLocaleLowerCase("zh-TW").includes(keyword));
-  if(match.length===1){
-   const retry=await sb.rpc("so_public_store_search",{
-    p_query:null,p_mode:isQueueSection?"queue":"all",p_category:match[0],
-    p_area:document.getElementById("explore-area").value,
-    p_service:document.getElementById("explore-service").value,
-    p_sort:document.getElementById("explore-sort").value,p_page:searchPage
-   });
+ };
+ let {data,error}=await requestStoreSearch(query);
+ // A keyword search can show its result immediately. If category options
+ // arrive later, retry once only when this is still the active literal miss.
+ if(!error&&Number(data?.total||0)===0&&query.p_query&&query.p_category==="全部"){
+  if(current!==searchRequest)return;
+  if(browseDirectoryState==="loading")deferredCategorySearch={current,query};
+  const fallback=categoryFallbackQuery(query);
+  if(fallback){
+   const retry=await requestStoreSearch(fallback);
    if(!retry.error){data=retry.data;error=null}
   }
  }
  if(current!==searchRequest)return;
  searchLoading=false;
  if(error){searchError=error.message||"SEARCH_FAILED";searchResults=[];searchTotal=0}
- else{searchError="";searchResults=Array.isArray(data?.items)?data.items:[];
-   searchTotal=Number(data?.total||0);}
+ else{searchError="";acceptStoreSearch(data);}
  render();
 }
 function queueSearch(){
@@ -397,7 +415,7 @@ document.addEventListener("click",async event=>{
  if(original.searchParams.get("view")!=="customer")return; // A public board link must NOT be redirected to LINE login.
  if(!/^[a-z0-9][a-z0-9-]{2,39}$/.test(merchant))return;
  // No second LIFF redirect for merchants sharing the headquarters OA.
- const selected=all.find(shop=>shop.slug===merchant);
+ const selected=[...(searchCriteria()?searchResults:popular),...all].find(shop=>shop.slug===merchant);
  if(selected?.oa_mode==="PLATFORM"||anchor.dataset.oaMode==="PLATFORM"){
   // From the official OA, always retain the LIFF URL so chat_message.write
   // remains available after choosing a store from the directory.
@@ -490,19 +508,48 @@ async function load(){
       const updated=String(conf?.liffId||"");
       if(updated===liffId)return;
       liffId=updated;
-      if(all.length)render();
+      if(all.length||popular.length||searchResults.length)render();
     });
     els.intro.innerHTML=mode==="search"?
       '<strong>找店家、查看叫號更簡單</strong><p>搜尋店名或地點，直接查看可使用的服務。叫號看板無須登入；預約及取號才需 LINE 身分驗證。</p>':
       '<strong>現場取號</strong><p>只顯示開放現場取號的店家，進入門市領號時才需要 LINE 身分驗證。</p>';
-    const [directory,ranking]=await Promise.all([
-      sb.rpc("so_public_directory",{p_query:null,p_mode:isQueueSection?"queue":"all"}),
-      sb.rpc("so_public_popular_stores",{p_mode:isQueueSection?"queue":"all",p_limit:50})
-    ]);
-    if(directory.error)throw directory.error;
-    if(ranking.error)throw ranking.error;
-    all=Array.isArray(directory.data)?directory.data:[];
-    popular=Array.isArray(ranking.data)?ranking.data:[];
+    const p_mode=isQueueSection?"queue":"all";
+    // A working search must not wait for the popular ranking or filter options.
+    void (async()=>{
+      try{
+        const directory=await sb.rpc("so_public_directory",{p_query:null,p_mode});
+        if(directory.error)throw directory.error;
+        all=Array.isArray(directory.data)?directory.data:[];
+        setupExploreFilters();
+        updateFilterSummary();
+        browseDirectoryState="ready";
+        const pending=deferredCategorySearch;
+        deferredCategorySearch=null;
+        if(pending?.current===searchRequest){
+          const fallback=categoryFallbackQuery(pending.query);
+          if(fallback){
+            const retry=await requestStoreSearch(fallback);
+            if(pending.current===searchRequest&&!retry.error){acceptStoreSearch(retry.data);render();}
+          }
+        }
+      }catch(error){
+        browseDirectoryState="error";
+        deferredCategorySearch=null;
+        console.warn("無法載入店家分類選項",error);
+      }
+    })();
+    void (async()=>{
+      try{
+        const ranking=await sb.rpc("so_public_popular_stores",{p_mode,p_limit:50});
+        if(ranking.error)throw ranking.error;
+        popular=Array.isArray(ranking.data)?ranking.data:[];
+        popularState="ready";
+      }catch(error){
+        popularState="error";
+        console.warn("無法載入熱門排行",error);
+      }
+      render();
+    })();
   }
   setupExploreFilters();
   updateFilterSummary();
