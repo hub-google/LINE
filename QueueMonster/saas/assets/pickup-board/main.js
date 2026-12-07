@@ -10,8 +10,8 @@ $("shop-home-link").href=valid?"./?view=customer&merchant="+encodeURIComponent(s
 const client=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
 });
-let lastSuccess=null,lastError=false;
-const clock=()=>new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date());
+let sync=null,lastSuccess=null,boardState="loading",refreshRequest=0;
+const clock=(at=new Date())=>new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",hour12:false}).format(at);
 $("clock").textContent=clock();setInterval(()=>$("clock").textContent=clock(),1000);
 const renderList=(node,orders,empty)=>{
  node.replaceChildren();
@@ -23,27 +23,67 @@ const renderList=(node,orders,empty)=>{
    c.append(number,time);node.append(c);
  }
 };
-async function refresh(){
- if(!valid){$("health").textContent="門市網址無效";return;}
- const {data,error}=await client.rpc("so_pickup_public_board",{p_slug:slug});
- if(error){lastError=true;$("health").textContent="資料無法同步，請確認網路連線："+String(error.message||"").slice(0,80);return;}
- lastError=false;lastSuccess=new Date();
- $("shop").textContent=String(data?.store?.name||"門市取餐進度");
- const accent=String(data?.store?.accent||"");
- if(/^#[0-9a-f]{6}$/i.test(accent))document.documentElement.style.setProperty("--accent",accent);
- const logo=safeMerchantLogoUrl(data?.store?.logo_url);
- if(logo){$("logo").src=logo;$("logo").hidden=false}else $("logo").hidden=true;
- renderList($("ready"),data?.ready,"目前沒有可取餐的訂單");
- renderList($("preparing"),data?.preparing,"目前沒有製作中的訂單");
- $("pending").textContent=Number(data?.pending_count||0)>0?"另有 "+Number(data.pending_count)+" 筆待接單，請查看自己的取餐進度":"";
- $("health").textContent="已同步："+clock()+"。本看板不顯示姓名、電話與餐點內容。";
+function modeLabel(mode){
+ $("sync-mode").textContent=boardState==="closed"?"已停止同步":
+  boardState==="stale"?(lastSuccess?"顯示上次資料":"暫時無法同步"):
+  mode==="realtime"?"訂單變動即時更新":"每 5 秒備援同步";
 }
-let sync=null;
-function modeLabel(mode){$("sync-mode").textContent=mode==="realtime"?"訂單變動即時更新":"每 5 秒備援同步";}
+function showStaleBoard(){
+ boardState="stale";
+ modeLabel(sync?.mode);
+ $("health").textContent=lastSuccess?"目前無法更新，畫面為 "+clock(lastSuccess)+" 上次成功同步的資料。請勿以舊號判斷取餐。":
+  "目前無法讀取取餐進度，恢復連線後會再更新。";
+}
+function stopUnavailableBoard(){
+ boardState="closed";lastSuccess=null;
+ sync?.stop();
+ modeLabel(sync?.mode);
+ $("shop").textContent="取餐看板未開放";
+ $("logo").hidden=true;$("logo").removeAttribute("src");
+ document.documentElement.style.removeProperty("--accent");
+ renderList($("ready"),[],"暫停顯示");
+ renderList($("preparing"),[],"暫停顯示");
+ $("pending").textContent="";
+ $("health").textContent="門市目前未開放取餐看板，請向店家確認網址。";
+}
+async function refresh(){
+ if(!valid||boardState==="closed")return;
+ const request=++refreshRequest;
+ try{
+  const {data,error}=await client.rpc("so_pickup_public_board",{p_slug:slug});
+  if(request!==refreshRequest||boardState==="closed")return;
+  if(error){
+    // The existing public RPC returns this only for a missing/inactive store.
+    // A temporary transport failure must remain reconnectable.
+    if(error.code==="22023"&&String(error.message||"").trim()==="找不到門市"){stopUnavailableBoard();return;}
+    throw error;
+  }
+  if(!data?.store?.name||!Array.isArray(data.ready)||!Array.isArray(data.preparing))throw Error("未收到完整取餐看板資料");
+  boardState="ready";lastSuccess=new Date();
+  modeLabel(sync?.mode);
+  $("shop").textContent=String(data.store.name);
+  const accent=String(data.store.accent||"");
+  if(/^#[0-9a-f]{6}$/i.test(accent))document.documentElement.style.setProperty("--accent",accent);
+  const logo=safeMerchantLogoUrl(data.store.logo_url);
+  if(logo){$("logo").src=logo;$("logo").hidden=false}else $("logo").hidden=true;
+  renderList($("ready"),data.ready,"目前沒有可取餐的訂單");
+  renderList($("preparing"),data.preparing,"目前沒有製作中的訂單");
+  $("pending").textContent=Number(data.pending_count||0)>0?"另有 "+Number(data.pending_count)+" 筆待接單，請查看自己的取餐進度":"";
+  $("health").textContent="已同步："+clock(lastSuccess)+"。本看板不顯示姓名、電話與餐點內容。";
+ }catch(error){
+  if(request!==refreshRequest||boardState==="closed")return;
+  showStaleBoard();
+ }
+}
 if(valid){
  void refresh();
  sync=createStoreLiveSync({client,slug,refresh,onModeChange:modeLabel,fallbackMs:5000,reconcileMs:60000});
  sync.start();
+ window.addEventListener("offline",()=>{
+  if(boardState==="closed")return;
+  refreshRequest++; // A read already underway cannot make offline data look live.
+  showStaleBoard();
+ });
 }else {$("shop").textContent="門市網址無效";$("health").textContent="請確認網址中的 merchant 參數";}
 $("fullscreen").addEventListener("click",()=>{
  if(document.fullscreenElement)void document.exitFullscreen?.();else void document.documentElement.requestFullscreen?.();

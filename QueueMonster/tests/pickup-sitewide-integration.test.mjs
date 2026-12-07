@@ -183,6 +183,10 @@ test("public pickup board is readonly, shares realtime fallback and never contai
  assert.match(html,/version-watch\.js/);
  assert.match(js,/createStoreLiveSync/);
  assert.match(js,/fallbackMs:5000/);
+ assert.match(sql,/找不到門市' using errcode='22023'/);
+ assert.match(js,/error\.code==="22023"&&String\(error\.message\|\|""\)\.trim\(\)==="找不到門市"/);
+ assert.match(js,/function stopUnavailableBoard\(\)\{[\s\S]*?sync\?\.stop\(\)[\s\S]*?renderList\(\$\("ready"\),\[\]/);
+ assert.match(js,/request!==refreshRequest\|\|boardState==="closed"/);
  assert.match(source("../.github/scripts/build-line-saas.mjs"),/pickup-board\.html/);
 });
 
