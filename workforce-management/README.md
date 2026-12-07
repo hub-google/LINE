@@ -86,3 +86,10 @@ python workforce-management/tests/workforce-isolated-browser.py
 - 儲存庫中的 SQL 不代表都已套用。共用環境的變更須另經核准，並遵循 MIGRATION-ORDER.md；不得按檔名整批執行，提案目錄內的 SQL 不屬部署序列。
 
 此文件只記錄已完成工作，不新增 PRD 以外的產品功能。
+
+
+### Web product entry and real-account QA
+
+- `/workforce/`: public product homepage; `?view=trial`: shared fictional trial; `?view=login` / `?view=register`: real account authentication; `?view=workspace`: authenticated workspace.
+- Normal feature acceptance must use the existing confirmed Auth users in the isolated Workforce QA 星河服務股份有限公司（虛構） and Workforce QA 海角工作室（虛構） tenants. Use the role fixtures in `tests/org-qa-accounts.mjs`; verify cross-tenant isolation. Never use the public trial as evidence of authenticated feature acceptance. Public trial smoke tests only verify the trial. Temporary accounts remain appropriate for dedicated signup/onboarding tests.
+- Main is the GitHub Pages test environment. Do not change release or Cloudflare production for main-only work.

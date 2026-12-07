@@ -52,7 +52,7 @@ async function shift(member,day,status){
 }
 try{
  await run('Load site and synchronize Supabase',async()=>{
-  await page.goto('https://hub-google.github.io/LINE/workforce/',{waitUntil:'domcontentloaded'});
+  await page.goto('https://hub-google.github.io/LINE/workforce/?view=trial',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent?.includes('資料已同步'));
   return 'connected';
  });

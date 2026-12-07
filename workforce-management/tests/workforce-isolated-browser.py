@@ -197,7 +197,7 @@ def sign_in(browser, f, role, width):
     page=c.new_page()
     page.on("pageerror",lambda e:f.errors.append(("pageerror",str(e))))
     page.on("dialog",lambda dialog:dialog.accept())
-    page.goto(ORIGIN+"/")
+    page.goto(ORIGIN+"/?view=workspace")
     page.locator("#authBtn").click()
     email=page.get_by_label("電子郵件",exact=True)
     password=page.get_by_label("密碼",exact=True)

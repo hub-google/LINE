@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 const project='unapiwajmgqqtdkixaab';
 const api='https://'+project+'.supabase.co';
 const management='https://api.supabase.com/v1/projects/'+project;
-const website='https://hub-google.github.io/LINE/workforce/';
+const website='https://hub-google.github.io/LINE/workforce/?view=workspace';
 const token=process.env.SUPABASE_ACCESS_TOKEN;
 if (!token) throw Error('Missing encrypted SUPABASE_ACCESS_TOKEN GitHub Actions secret');
 const out=new URL('../auth-e2e-artifacts/',import.meta.url);
@@ -53,7 +53,7 @@ async function signinBrowser(person){
  const page=await context.newPage();
  page.on('dialog',d=>d.accept());
  await page.goto(website,{waitUntil:'domcontentloaded',timeout:30000});
- await page.locator('#switchReal').click();
+ await page.locator('#authBtn').click();
  const form=page.locator('#overlay form[data-form="auth"]');
  await form.locator('[name="email"]').fill(person.email);
  await form.locator('[name="password"]').fill(person.password);

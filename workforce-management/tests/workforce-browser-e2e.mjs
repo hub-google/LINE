@@ -8,7 +8,8 @@ const source=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const api=source.match(/const API='([^']+)'/)?.[1];
 const key=source.match(/const KEY='([^']+)'/)?.[1];
 assert.ok(api&&key?.startsWith('sb_publishable_'));
-const site=process.env.WORKFORCE_URL||'https://hub-google.github.io/LINE/workforce/';
+const site=new URL(process.env.WORKFORCE_URL||'https://hub-google.github.io/LINE/workforce/');
+site.searchParams.set('view','trial');
 const output=new URL('../e2e-artifacts/',import.meta.url);
 await mkdir(output,{recursive:true});
 const steps=[];
@@ -78,7 +79,7 @@ try{
  page.on('dialog',async d=>d.accept());
  page.setDefaultTimeout(20000);
  await check('Public GitHub Pages loads and Supabase live demo connects',async()=>{
-  const res=await page.goto(site,{waitUntil:'domcontentloaded',timeout:30000});
+  const res=await page.goto(site.href,{waitUntil:'domcontentloaded',timeout:30000});
   assert.equal(res.status(),200,'Site HTTP '+res.status());
   await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent?.includes('資料已同步'),null,{timeout:30000});
   assert.ok((await snapshot()).members.length>=5);

@@ -1346,7 +1346,8 @@ $('overlay').addEventListener('submit',async e=>{
 });
 function logout(){wfAuthGeneration++;app.attendanceDetailDraft=null;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});if(wfWebExplicit){location.assign(new URL('./',location.href).href);return;}reload(true);banner('已登出企業模式');}
 try{const saved=wfWebTrial?null:wfReadAuth();if(saved?.token&&saved?.user){app.token=saved.token;app.user=saved.user;app.mode='real';app.tenantId='';}}catch{}
-if((wfMiniMode||(wfWebExplicit&&!wfWebTrial))&&!app.token){app.mode='real';app.tenantId='';}
+if(wfMiniMode&&!app.token){app.mode='real';app.tenantId='';}
+if(wfWebExplicit&&!wfWebTrial&&!app.token){app.mode='real';app.tenantId='';}
 reload(true);
 
 

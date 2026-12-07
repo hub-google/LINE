@@ -8,7 +8,7 @@ import {chromium} from 'playwright';
 const project='unapiwajmgqqtdkixaab';
 const api='https://'+project+'.supabase.co';
 const manage='https://api.supabase.com/v1/projects/'+project;
-const website='https://hub-google.github.io/LINE/workforce/';
+const website='https://hub-google.github.io/LINE/workforce/?view=workspace';
 const access=process.env.SUPABASE_ACCESS_TOKEN;
 if(!access)throw Error('Encrypted SUPABASE_ACCESS_TOKEN is required');
 const location=new URL('../auth-e2e-artifacts/',import.meta.url);
@@ -44,7 +44,7 @@ async function enter(user){
  const page=await context.newPage();
  page.on('dialog',d=>d.accept());
  await page.goto(website,{waitUntil:'domcontentloaded'});
- await page.locator('#switchReal').click();
+ await page.locator('#authBtn').click();
  const f=page.locator('#overlay form[data-form="auth"]');
  await f.locator('[name="email"]').fill(user.email);
  await f.locator('[name="password"]').fill(user.password);

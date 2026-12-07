@@ -7,7 +7,7 @@ import {chromium} from 'playwright';
 import {ORG_QA_COMPANY,ORG_QA_COMPANY_B,ORG_QA_USERS} from './org-qa-accounts.mjs';
 
 const ref='unapiwajmgqqtdkixaab',api='https://'+ref+'.supabase.co';
-const site='https://hub-google.github.io/LINE/workforce/';
+const site='https://hub-google.github.io/LINE/workforce/?view=workspace';
 const publishable='sb_publishable_L09XC4Tekm6cZaPTTczm3g_Aap-SOSy';
 const run='ORG-E2E-'+randomBytes(4).toString('hex');
 const folder=new URL('../org-qa-artifacts/',import.meta.url);
@@ -55,7 +55,7 @@ async function loginUI(who,viewport={width:1366,height:885}){
  const ctx=await browser.newContext({viewport});
  const page=await ctx.newPage();page.on('dialog',d=>d.accept());
  await page.goto(site,{waitUntil:'domcontentloaded',timeout:35000});
- await page.locator('#switchReal').click();
+ await page.locator('#authBtn').click();
  const form=page.locator('#overlay form[data-form="auth"]');
  await form.waitFor({state:'visible'});
  await form.locator('[name="email"]').fill(index[who].email);
