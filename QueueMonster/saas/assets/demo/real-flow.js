@@ -92,6 +92,8 @@ function message(kind,title,lines){notes.unshift({kind,title,lines,shop:displayS
  if(typeof window==="undefined"||!window.matchMedia?.("(max-width: 540px)").matches)notifyOpen=true;
 }
 function notifyFor(action,obj){
+ // Both demo roles share one scene, but the inbox belongs only to this browser’s customer.
+ if(!ownedIds[scene].has(obj?.id))return;
  const shop=displayShop();
  if(action==="order"){message("網站狀態示意","訂餐已送出",["店家："+shop,"訂單編號："+obj.id,"預約取餐："+obj.time,"品項："+obj.lines.map(x=>x.name+" × "+x.qty).join("、"),"金額："+money(obj.total),"請在「歷史紀錄」查看後續進度。"]);return;}
  if(action==="booking"){message("LINE 通知示意","預約成功",["店家："+shop,"預約編號："+obj.id,"預約："+obj.date+" "+obj.time,"姓名："+obj.name,"服務："+obj.service+(obj.unit?"／"+unitLabel(obj.unit):""),"可返回「歷史紀錄」查詢預約狀態。"]);return;}
@@ -329,7 +331,7 @@ function renderNotice(){
  el.classList.toggle("is-open",notifyOpen);
  el.setAttribute?.("aria-expanded",String(notifyOpen));
  el.innerHTML=guideHtml+'<section class="demo-desktop-notice-card"><div class="demo-notice-head"><div><strong>顧客收到什麼？</strong><p>LINE 訊息與進度</p></div>'+btn(notifyOpen?"收起":"查看通知","toggle-notify","outline")+'</div>'+
- (showMessages?'<div class="demo-line-phone"><div class="demo-phone-header"><span class="demo-phone-dot"></span>LINE 對話示意 · '+esc(displayShop())+'</div><div class="demo-phone-body">'+(notes.length?notes.slice(0,4).map(n=>'<div class="demo-message"><div class="demo-message-source">'+esc(n.kind)+' · '+esc(n.at)+'</div><strong>'+esc(n.title)+'</strong><div>'+n.lines.map(line=>'<p>'+esc(line)+'</p>').join("")+'</div></div>').join(""):'<div class="demo-message"><strong>尚無新訊息</strong><p>顧客完成訂餐、預約或取號後，這裡會顯示可能看到的確認內容。</p></div>')+'</div></div>':'')+
+ (showMessages?'<div class="demo-line-phone"><div class="demo-phone-header"><span class="demo-phone-dot"></span>LINE 對話示意 · '+esc(displayShop())+'</div><div class="demo-phone-body">'+(notes.length?notes.slice(0,4).map(n=>'<div class="demo-message"><div class="demo-message-source">'+esc(n.kind)+' · '+esc(n.at)+'</div><strong>'+esc(n.title)+'</strong><div>'+n.lines.map(line=>'<p>'+esc(line)+'</p>').join("")+'</div></div>').join(""):'<div class="demo-message"><strong>尚無新訊息</strong><p>先切換顧客端完成訂餐、預約或取號，再用店家端更新該筆紀錄。這裡只會顯示本次試用顧客自己的通知。</p></div>')+'</div></div>':'')+
  '<p class="demo-notice-disclaimer">這是示範內容，不是真實 LINE 推播。正式環境是否發送、發送哪些訊息，依 LINE 授權、店家 OA 設定及後端功能而定；網站內的紀錄與進度仍可查詢。</p></section>';
 }
 let lastViewSignature="";

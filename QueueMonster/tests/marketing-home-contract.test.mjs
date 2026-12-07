@@ -235,8 +235,11 @@ test("real-flow demo reproduces guest creation, merchant status changes and LINE
  now+=16000;
  click("[data-role]",{role:"staff"});
  assert.match(el("root").innerHTML,/data-id="B003"/,"Order becomes available after 15 seconds");
+ click("[data-act]",{act:"order-status",id:"B001",value:"ACCEPTED"});
+ click("[data-act]",{act:"view-notice"});
+ assert.doesNotMatch(el("notifications").innerHTML,/訂單：B001/,"An example order must not enter the customer’s personal inbox");
  click("[data-act]",{act:"order-status",id:"B003",value:"ACCEPTED"});
- assert.match(el("notifications").innerHTML,/已接單/);
+ assert.match(el("notifications").innerHTML,/訂單：B003[\s\S]*已接單/);
  click("[data-act]",{act:"order-status",id:"B003",value:"REJECTED"});
  assert.match(el("root").innerHTML,/已拒單|店家已取消訂單/);
  click("[data-scene]",{scene:"repair"});
@@ -248,9 +251,15 @@ test("real-flow demo reproduces guest creation, merchant status changes and LINE
  assert.match(el("notifications").innerHTML,/取號成功/);
  click("[data-role]",{role:"staff"});
  click("[data-act]",{act:"next"});
- assert.match(el("notifications").innerHTML,/輪到您的號碼/);
+ click("[data-act]",{act:"view-notice"});
+ assert.match(el("root").innerHTML,/已叫號 R013/,"Merchant can still call a seeded ticket");
+ assert.doesNotMatch(el("notifications").innerHTML,/輪到您的號碼|叫號：R013/);
  change({dataset:{statusKind:"ticket",id:"R013"},value:"PASSED",matches:s=>s==="[data-status-kind]"});
  assert.match(el("root").innerHTML,/已過號/);
+ click("[data-act]",{act:"next"});
+ click("[data-act]",{act:"next"});
+ assert.match(el("notifications").innerHTML,/輪到您的號碼[\s\S]*叫號：R015/);
+ assert.doesNotMatch(el("notifications").innerHTML,/叫號：R01[34]/);
  click("[data-scene]",{scene:"salon"});
  assert.match(el("root").innerHTML,/搜尋與篩選預約/,"Selecting another industry keeps the merchant role");
  click("[data-role]",{role:"customer"});
@@ -284,8 +293,13 @@ test("real-flow demo reproduces guest creation, merchant status changes and LINE
  change({id:"staff-room",value:"3診",matches:()=>false});
  assert.match(el("root").innerHTML,/皮膚科 張醫師/);
  click("[data-act]",{act:"next"});
- assert.match(el("notifications").innerHTML,/皮膚科 張醫師/);
- assert.match(el("notifications").innerHTML,/C3-003/);
+ assert.match(el("root").innerHTML,/已叫號 C3-003/);
+ assert.doesNotMatch(el("notifications").innerHTML,/叫號：C3-003/);
+ change({id:"staff-room",value:"2診",matches:()=>false});
+ click("[data-act]",{act:"next"});
+ click("[data-act]",{act:"next"});
+ assert.match(el("notifications").innerHTML,/叫號：C2-004/);
+ assert.doesNotMatch(el("notifications").innerHTML,/叫號：C[23]-00[23]/);
 });
 
 

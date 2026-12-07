@@ -76,13 +76,55 @@ with sync_playwright() as pw:
    demo('clinic');click('[data-tab="queue"]');apphas('先到現場報到');check(not page.locator('[data-act="take-number"]').count(),'clinic walkin');act('go-reserve');click('[data-act="unit"][data-value="2診"]');click('[data-act="slot"][data-value="15:00"]');loc('#contact-name').fill('模擬客');loc('#contact-phone').fill('0912345678');loc('#party-size').fill('6');act('review-reserve');act('reserve-submit');apphas('名額不足');loc('#party-size').fill('2');act('review-reserve');act('reserve-submit');apphas('P004');apphas('2診');apphas('15:00')
   def breakfast():
    demo('breakfast');check(loc('[data-act="review-order"]').is_disabled(),'empty cart');click('[data-act="method"][data-value="immediate"]');click('[aria-label="增加 招牌蛋餅"]');act('review-order');apphas('有效的臺灣');loc('#customer-phone-type').select_option('landline');loc('#customer-phone-local').fill('23456789');act('review-order');apphas('0223456789');apphas('NT$ 40');act('order-submit');apphas('B003');act('cancel-order');apphas('已取消');click('[data-tab="mine"]');check(page.locator('[data-act="demo-open-detail"]').count()==1,'own order missing')
+  def notification_inbox():
+   click('#root .mobile-bell')
+   return txt('#notifications')
+  def queue_handoff_notice():
+   demo('repair');loc('#queue-party').fill('2');act('take-number');apphas('R015')
+   click('[data-role="staff"]');act('next');apphas('已叫號 R013')
+   click('[data-role="customer"]');apphas('R013');apphas('R015')
+   check(loc('.mobile-bell-count').inner_text()=='1','another customer call changed the personal unread count')
+   inbox=notification_inbox();check('取號成功' in inbox and '輪到您的號碼' not in inbox,'another customer call reached the personal inbox')
+   click('[data-role="staff"]');act('next');apphas('已叫號 R014');act('next');apphas('已叫號 R015')
+   click('[data-role="customer"]');apphas('已叫到您的號碼')
+   inbox=notification_inbox()
+   check('輪到您的號碼' in inbox and '叫號：R015' in inbox,'own call missing')
+   check('叫號：R013' not in inbox and '叫號：R014' not in inbox,'another customer call in personal inbox')
+  def clinic_handoff_notice():
+   demo('clinic');loc('#contact-name').fill('示範預約');loc('#contact-phone').fill('0912345678')
+   click('[data-act="unit"][data-value="2診"]');click('[data-act="slot"][data-value="15:00"]')
+   act('review-reserve');act('reserve-submit');apphas('P004')
+   click('[data-role="staff"]')
+   def checkin(id):
+    loc(f'label:has(input[data-status-kind="reservation"][data-id="{id}"][value="CHECKED_IN"])').click()
+    apphas(id+' 狀態已變更為 已報到')
+   checkin('P001');checkin('P004')
+   click('[data-role="customer"]');click('[data-tab="mine"]')
+   click('[data-act="demo-open-detail"][data-kind="reservation"][data-id="P004"]')
+   click('[data-act="demo-linked-ticket"]');apphas('C2-005');apphas('候位中')
+   inbox=notification_inbox()
+   check('已完成報到' in inbox and '預約：P004' in inbox and '候診號碼：C2-005' in inbox,'own check-in notice missing')
+   check('預約：P001' not in inbox,'another patient’s check-in reached the personal inbox')
+  def order_handoff_notice():
+   demo('breakfast');page.clock.install()
+   click('[data-act="method"][data-value="immediate"]');click('[aria-label="增加 招牌蛋餅"]')
+   loc('#customer-phone').fill('0912345678');act('review-order');act('order-submit');apphas('B003')
+   page.clock.fast_forward(16000)
+   click('[data-role="staff"]')
+   for id in ('B001','B003'):
+    click(f'[data-act="order-status"][data-id="{id}"][data-value="ACCEPTED"]');apphas(id+' 已更新為 已接單')
+   click('[data-role="customer"]');click('[data-tab="mine"]')
+   click('[data-act="demo-open-detail"][data-kind="order"][data-id="B003"]');apphas('已接單')
+   inbox=notification_inbox()
+   check('訂餐已送出' in inbox and '訂單：B003' in inbox,'own order update missing')
+   check('訂單：B001' not in inbox,'another order update reached the personal inbox')
   def boards():
    go('board.html?merchant=qa-shop');loc('#unit-board a').wait_for();check(page.locator('#unit-board a').count()==2,'room count');click('#unit-board a:nth-child(2)');page.wait_for_function("document.querySelector('#current').textContent==='尚未叫號'");check('A12' not in txt('#single-board'),'another room leaked');check('目前無人等候' in txt('#upcoming'),'empty queue');click('#board-all-link');loc('#unit-board a').wait_for();click('#unit-board a:nth-child(1)');page.wait_for_function("document.querySelector('#current').textContent==='A12'");check('A13' in txt('#upcoming'),'current room upcoming');go('board.html?merchant=closed-shop');page.wait_for_function("document.querySelector('#current').textContent==='暫停服務'");check('目前未開放' in txt('#health'),'closed board')
   def pickup_board():
    go('pickup-board.html?merchant=qa-shop');page.wait_for_function("document.querySelector('#ready').textContent.includes('P013')");check('P014' in txt('#preparing') and 'P014' not in txt('#ready'),'wrong pickup state');check('1 筆待接單' in txt('#pending'),'pending count');check('NEVER-DISPLAY-' not in txt('body'),'customer contact shown')
   def extras():
    go('privacy.html');check('隱私' in txt('h1'),'privacy title');go('terms.html');check('條款' in txt('h1'),'terms title');go('offline.html');check('目前無法連線' in txt('h1') and '離線時不會產生新預約' in txt('body'),'offline notice');page.get_by_role('button',name='重新連線').click();loc('h1').wait_for()
-  for n,f in [('boards',boards),('pickup-board',pickup_board),('public-pages',extras),('discover',discovery),('redirect',redirects),('guest',guest),('active',lambda:history('active')),('history',lambda:history('history')),('all',lambda:history('all')),('repair',queue),('salon',salon),('clinic',clinic),('breakfast',breakfast)]:case(str(width)+'/'+n,f)
+  for n,f in [('boards',boards),('pickup-board',pickup_board),('public-pages',extras),('discover',discovery),('redirect',redirects),('guest',guest),('active',lambda:history('active')),('history',lambda:history('history')),('all',lambda:history('all')),('repair',queue),('salon',salon),('clinic',clinic),('breakfast',breakfast),('queue-handoff-notice',queue_handoff_notice),('clinic-handoff-notice',clinic_handoff_notice),('order-handoff-notice',order_handoff_notice)]:case(str(width)+'/'+n,f)
   ctx.close()
  b.close()
 print(json.dumps({'passed':passed,'failed':failed,'snapshots':snapshots},ensure_ascii=False))
