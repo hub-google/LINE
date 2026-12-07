@@ -75,3 +75,12 @@ test("customer reservation edit links and the record button share the verified b
  assert.match(editor,/String\(record\.session_id\|\|record\.time\)/);
  assert.match(editor,/rpc\(sessionMode\?"so_unit_config":"so_public_state"/);
 });
+
+test("reservation editing ignores replaced availability responses including a return to the same date",()=>{
+ const editor=read("../saas/app/booking-edit.js");
+ assert.match(editor,/request=\+\+editSlotRequest/);
+ assert.match(editor,/isCurrent=\(\)=>request===editSlotRequest[^;]+merchant===routeState\.slug&&\s*actor===authState\.session\?\.user\?\.id/);
+ assert.match(editor,/const viewData=await rpc\(sessionMode\?"so_unit_config":"so_public_state",[\s\S]*?if\(!isCurrent\(\)\)return;[\s\S]*?bookingState\.editSlots=/);
+ assert.match(editor,/catch\(e\)\{\s*if\(isCurrent\(\)\)showActionFeedback/);
+ assert.match(editor,/finally\{\s*if\(isCurrent\(\)\)\{bookingState\.editLoading=false;render\(\);\}/);
+});

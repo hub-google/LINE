@@ -1,3 +1,4 @@
+import {authState} from "./state/authState.js";
 import {bookingState} from "./state/bookingState.js";
 import {customerState} from "./state/customerState.js";
 import {routeState} from "./state/routeState.js";
@@ -5,6 +6,7 @@ import {routeState} from "./state/routeState.js";
 import {btn,esc,field,menuSelectSection,showActionFeedback,taipei} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 import {rpc} from "./data-loading.js";
+let editSlotRequest=0;
 
 export function finishManageLink(){
  bookingState.manageKind="";bookingState.manageItem="";bookingState.manageMode="view";
@@ -27,30 +29,37 @@ export function dateInNinetyDays(){
 }
 
 export async function fetchBookingEditSlots(){
- const id=bookingState.editingBookingId,lookup=bookingState.editDate;
+ const id=bookingState.editingBookingId,lookup=bookingState.editDate,merchant=routeState.slug;
+ const actor=authState.session?.user?.id,request=++editSlotRequest;
+ const record=(customerState.customer?.my_reservations||[]).find(x=>x.id===id&&x.status==="CONFIRMED");
+ // The same date may become active twice (A → B → A); comparing a date alone cannot identify the newest read.
+ const isCurrent=()=>request===editSlotRequest&&routeState.view==="customer"&&merchant===routeState.slug&&
+   actor===authState.session?.user?.id&&bookingState.manageMode==="edit"&&
+   bookingState.editingBookingId===id&&bookingState.editDate===lookup;
+ if(!record||!actor||!isCurrent())return;
  bookingState.editLoading=true;bookingState.editSlots=null;render();
  try{
-   const record=(customerState.customer?.my_reservations||[]).find(x=>x.id===id);
-   const sessionMode=!!record?.session_id;
+   const sessionMode=!!record.session_id;
    const viewData=await rpc(sessionMode?"so_unit_config":"so_public_state",
-     {p_slug:routeState.slug,p_date:lookup});
-   if(bookingState.editingBookingId===id&&bookingState.editDate===lookup){
-     if(sessionMode){
-       const units=new Map((viewData.units||[]).filter(u=>u.active).map(u=>[u.id,u]));
-       bookingState.editSlots=(viewData.sessions||[]).filter(s=>s.active&&units.has(s.unit_id)&&
-         Date.parse(s.date+"T"+s.start+":00+08:00")>Date.now()).map(s=>({
-           id:s.id,time:s.start,
-           label:(units.get(s.unit_id)?.is_default?"一般場次":units.get(s.unit_id)?.name||"場次")+
-             " · "+s.name+" "+s.start+"–"+s.end,
-           available:Math.max(0,Number(s.capacity)-Number(s.booked||0)+
-             (s.id===record.session_id?Number(record.party):0))
-         }));
-     }else bookingState.editSlots=viewData.slots||[];
-     if(!bookingState.editSlots.some(s=>(sessionMode?s.id:s.time)===bookingState.editTime))bookingState.editTime="";
-   }
+     {p_slug:merchant,p_date:lookup});
+   if(!isCurrent())return;
+   if(sessionMode){
+     const units=new Map((viewData.units||[]).filter(u=>u.active).map(u=>[u.id,u]));
+     bookingState.editSlots=(viewData.sessions||[]).filter(s=>s.active&&units.has(s.unit_id)&&
+       Date.parse(s.date+"T"+s.start+":00+08:00")>Date.now()).map(s=>({
+         id:s.id,time:s.start,
+         label:(units.get(s.unit_id)?.is_default?"一般場次":units.get(s.unit_id)?.name||"場次")+
+           " · "+s.name+" "+s.start+"–"+s.end,
+         available:Math.max(0,Number(s.capacity)-Number(s.booked||0)+
+           (s.id===record.session_id?Number(record.party):0))
+       }));
+   }else bookingState.editSlots=viewData.slots||[];
+   if(!bookingState.editSlots.some(s=>(sessionMode?s.id:s.time)===bookingState.editTime))bookingState.editTime="";
  }catch(e){
-   showActionFeedback("無法取得可預約時段："+(e.message||String(e)),"error");
- }finally{bookingState.editLoading=false;render();}
+   if(isCurrent())showActionFeedback("無法取得可預約時段："+(e.message||String(e)),"error");
+ }finally{
+   if(isCurrent()){bookingState.editLoading=false;render();}
+ }
 }
 
 export async function beginBookingEdit(id){
