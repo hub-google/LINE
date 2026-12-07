@@ -1602,6 +1602,8 @@ action=async function(name,data){
   throw Error('案件或查詢範圍已變更，請重新開啟結案表單');
  const monthScope=name==='month_report'?wfWorkspaceScope():null;
  const staleMonth=()=>monthScope&&monthScope!==wfWorkspaceScope();
+ const moveScope=name==='shift_move'?wfWorkspaceScope():null;
+ const staleMove=()=>moveScope&&moveScope!==wfWorkspaceScope();
  const resumeWorkspace=()=>{app.busy=false;app.reloadQueued=false;return reload(true);};
  app.busy=true;
  try{
@@ -1675,10 +1677,15 @@ action=async function(name,data){
    else if(name==='swap_create')result=await rpc('wm_create_swap',{p_source:data.source_shift_id,p_target:data.target_shift_id,p_reason:data.reason||''});
    else if(name==='swap_accept')result=await rpc('wm_consent_swap',{p_request:data.id,p_accepted:data.accepted===true});
    else if(name==='swap_review')result=await rpc('wm_review_swap',{p_request:data.id,p_approved:data.approved===true});
-   else if(name==='shift_move')result=await rpc('wm_move_shift',{p_tenant:tenant_id,p_shift:data.id,p_start:data.starts_at});
+   else if(name==='shift_move'){
+    result=await call('/rest/v1/rpc/wm_move_shift','POST',{p_tenant:tenant_id,p_shift:data.id,p_start:data.starts_at},app.token,false);
+    if(result?.id!==data.id||Date.parse(result?.starts_at)!==Date.parse(data.starts_at)||
+      Date.parse(result?.ends_at)!==Date.parse(data.expected_end))
+     throw Object.assign(Error('改期已送出，但回傳時間與預覽不符。請重新整理確認結果，不要直接重送。'),{code:'shift_move_unconfirmed'});
+   }
    else if(name==='availability')result=await insert('wm_availability',{member_id:data.member_id,starts_at:data.starts_at,ends_at:data.ends_at,available:data.available===true||data.available==='true',note:data.note||''});
   }
-  if(staleMonth())return resumeWorkspace();
+  if(staleMonth()||staleMove())return resumeWorkspace();
   if(monthScope){
    app.busy=false;
    if(result?.tenant_id!==app.tenantId||result.year!==Number(data.year)||result.month!==Number(data.month))
@@ -1695,13 +1702,13 @@ action=async function(name,data){
   if(name==='attendance_resolve'){wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}
   if(name!=='notify_read')app.autoSuggestions=null;
   if(name==='month_close')app.monthPreview=null;
-  await reload(true);if(!['employee_import','auto_draft'].includes(name))banner('已儲存到資料庫');
+  await reload(true);if(!staleMove()&&!['employee_import','auto_draft'].includes(name))banner('已儲存到資料庫');
   return result;
  }catch(e){
-  if(staleMonth())return resumeWorkspace();
+  if(staleMonth()||staleMove())return resumeWorkspace();
   app.busy=false;
   if(monthScope&&app.reloadQueued)await resumeWorkspace();
-  if(!staleMonth())banner(e.message,true);
+  if(!staleMonth()&&name!=='shift_move')banner(e.message,true);
   throw e;
  }
 };
@@ -3614,45 +3621,111 @@ schedule=function(){
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  main.insertAdjacentHTML('beforeend',wfCancelledPanel());
 };
-function changeShiftDate(id){
- if(!manager())throw Error('只有主管可以修改班表');
- const s=calendarRows().find(x=>x.id===id&&x.status!=='cancelled');
- if(!s)throw Error('找不到有效班次');
- openModal('調整班次日期與開始時間',
-  '<p>'+personLabel(s.member_id)+' · '+esc(branch(s.branch_id)?.name||'')+'</p>'+
-  '<p class="muted">保留原班次長度；重疊與已月結日期會被資料庫拒絕。</p>'+
-  '<div class="field"><label for="shiftNewStart">新開始時間</label>'+
-  '<input id="shiftNewStart" type="datetime-local" value="'+esc(taiDay(s.starts_at)+'T'+taiTime(s.starts_at))+'"></div>'+
-  '<input type="hidden" id="shiftMoveId" value="'+esc(id)+'">'+
-  '<div class="modal-actions"><button class="btn primary" data-extra="commitMoveShift">儲存改期</button></div>');
+let wfShiftMove=null,draggingShift=null;
+const wfShiftMoveFields=['id','tenant_id','member_id','branch_id','status','starts_at','ends_at','updated_at'];
+function wfShiftMoveSource(id){
+ if(app.tab!=='schedule'||!manager())return null;
+ const row=calendarRows().find(x=>x.id===id&&['draft','published'].includes(x.status));
+ if(!row||app.mode==='real'&&(row.tenant_id!==app.tenantId||!row.updated_at))return null;
+ const start=Date.parse(row.starts_at),end=Date.parse(row.ends_at);
+ if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;
+ return {id,row,scope:wfWorkspaceScope(),snapshot:app.data,date:app.date,view:app.scheduleView,
+  acting:app.mode==='real'?role():null,tenant:app.tenantId,user:app.user?.id,mode:app.mode,
+  start,end,values:wfShiftMoveFields.map(k=>row[k])};
 }
-async function commitShiftMove(id,local){
- if(!manager())throw Error('只有主管可以修改班表');
- const s=calendarRows().find(x=>x.id===id);
- if(!s||!local)throw Error('日期或班次不正確');
- if(!confirm('確定移動班次並由系統檢查時段衝突？'))return;
- await action('shift_move',{id,starts_at:tzIso(local)});
+function wfShiftMoveCurrent(c){
+ return !!c&&c.scope===wfWorkspaceScope()&&c.snapshot===app.data&&c.date===app.date&&
+  c.view===app.scheduleView&&wfShiftMoveSource(c.id)?.row===c.row&&
+  wfShiftMoveFields.every((k,i)=>c.row[k]===c.values[i])&&(c.mode!=='real'||c.acting===role());
 }
-let draggingShift='';
+function wfShiftLocal(ms){
+ return new Date(ms+28800000).toISOString().slice(0,23).replace(/\.000$/,'').replace(/:00$/,'');
+}
+function wfShiftMovePreview(source,local){
+ if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,3})?)?$/.test(local||''))return null;
+ const normalized=local.length===16?local+':00.000':local.length===19?local+'.000':local.padEnd(23,'0');
+ const start=Date.parse(normalized+'+08:00'),duration=source.end-source.start;
+ if(!Number.isFinite(start)||new Date(start+28800000).toISOString().slice(0,23)!==normalized)return null;
+ return {start,end:start+duration,changed:start!==source.start};
+}
+function wfRenderShiftMovePreview(){
+ const form=wfShiftMove?.form;
+ if(!form||!form.isConnected)return;
+ const input=form.querySelector('#shiftNewStart'),result=form.querySelector('#wfShiftMovePreview');
+ const p=wfShiftMoveCurrent(wfShiftMove)?wfShiftMovePreview(wfShiftMove,input.value):null;
+ form.querySelector('button[type=submit]').disabled=!p?.changed||wfShiftMove.saving||wfShiftMove.unconfirmed;
+ result.textContent=!p?'請輸入有效的台灣日期與開始時間；班次若有變動請重新開啟。':
+  !p.changed?'開始時間未變更。':'調整後：'+taiStamp(p.start)+' ～ '+taiStamp(p.end);
+}
+function changeShiftDate(id,day=''){
+ const source=wfShiftMoveSource(id);
+ if(!source)throw Error('找不到目前班表中可改期的班次');
+ const initial=wfShiftLocal(source.start),local=day?day+initial.slice(10):initial;
+ openModal('確認班次改期',
+  '<form id="wfShiftMoveForm"><p>'+personLabel(source.row.member_id)+' · '+esc(branch(source.row.branch_id)?.name||'')+'</p>'+
+  '<p>原班次（台灣時間）：'+esc(taiStamp(source.start)+' ～ '+taiStamp(source.end))+'</p>'+
+  '<div class="field"><label for="shiftNewStart">新開始時間（台灣時間）</label>'+
+  '<input id="shiftNewStart" type="datetime-local" step="0.001" required value="'+esc(local)+'" aria-describedby="wfShiftMovePreview"></div>'+
+  '<p id="wfShiftMovePreview" role="status"></p>'+
+  '<p class="muted">保留班次長度；儲存時由資料庫再檢查時段衝突與月結限制。</p>'+
+  '<div class="modal-actions"><button type="button" class="btn" data-action="closeModal">取消</button>'+
+  '<button type="submit" class="btn primary" disabled>確認改期</button></div></form>');
+ wfShiftMove={...source,form:$('wfShiftMoveForm'),saving:false};
+ wfRenderShiftMovePreview();
+}
+async function wfSaveShiftMove(source,preview,check){
+ check();
+ if(source.mode==='real'){
+  if(!['owner','hr','manager'].includes(source.acting))throw Error('沒有目前企業的改期權限');
+  await wfVerifyScopedScheduleRole(source.tenant,source.user,source.acting,check,'改期');
+  const q=new URLSearchParams({select:'id,tenant_id,member_id,branch_id,status,starts_at,ends_at,updated_at',
+   id:'eq.'+source.id,tenant_id:'eq.'+source.tenant,limit:'2'});
+  const rows=await query('wm_shifts',q.toString());check();
+  const actual=rows?.[0];
+  if(!Array.isArray(rows)||rows.length!==1||wfShiftMoveFields.some((k,i)=>actual[k]!==source.values[i]))
+   throw Error('班次已變更或已不在可見範圍，請重新整理班表後再改期');
+ }
+ check();source.dispatched=true;
+ await action('shift_move',{id:source.id,starts_at:new Date(preview.start).toISOString(),
+  expected_end:new Date(preview.end).toISOString()});
+}
+async function commitShiftMove(source){
+ const check=()=>{
+  if(app.busy||wfShiftMove!==source||!source.form.isConnected||!wfShiftMoveCurrent(source))
+   throw Error('目前班表或登入已變更；沒有送出改期');
+ };
+ if(source.saving||source.unconfirmed)return;
+ const input=source.form.querySelector('#shiftNewStart');
+ const preview=wfShiftMovePreview(source,input.value);
+ if(!preview?.changed)throw Error('請輸入不同的有效開始時間');
+ source.saving=true;source.dispatched=false;input.disabled=true;wfRenderShiftMovePreview();
+ try{await wfSaveShiftMove(source,preview,check);}
+ catch(error){
+  if(error.code==='shift_move_unconfirmed'||source.dispatched&&error instanceof TypeError){
+   source.unconfirmed=true;
+   if(!error.code)throw Error('改期已嘗試送出，但連線沒有回執。請重新整理確認結果，不要直接重送。');
+  }
+  throw error;
+ }
+ finally{source.saving=false;input.disabled=false;if(wfShiftMove===source)wfRenderShiftMovePreview();}
+}
 $('appContent').addEventListener('dragstart',e=>{
  const shift=e.target.closest('[data-shift-id]');
- if(!manager()||!shift)return;
- draggingShift=shift.dataset.shiftId;
- e.dataTransfer.setData('text/plain',draggingShift);
- e.dataTransfer.effectAllowed='move';
+ draggingShift=shift?wfShiftMoveSource(shift.dataset.shiftId):null;
+ if(!draggingShift)return;
+ e.dataTransfer.setData('text/plain',draggingShift.id);e.dataTransfer.effectAllowed='move';
 });
 $('appContent').addEventListener('dragover',e=>{
- if(draggingShift&&manager()&&e.target.closest('[data-schedule-day]'))e.preventDefault();
+ if(wfShiftMoveCurrent(draggingShift)&&e.target.closest('[data-schedule-day]'))e.preventDefault();
 });
-$('appContent').addEventListener('drop',async e=>{
- const day=e.target.closest('[data-schedule-day]')?.dataset.scheduleDay;
- if(!day||!draggingShift||!manager())return;
+$('appContent').addEventListener('dragend',()=>{draggingShift=null;});
+$('appContent').addEventListener('drop',e=>{
+ const day=e.target.closest('[data-schedule-day]')?.dataset.scheduleDay,source=draggingShift;
+ draggingShift=null;
+ if(!day||!wfShiftMoveCurrent(source))return;
  e.preventDefault();
- const id=draggingShift;draggingShift='';
- const s=calendarRows().find(x=>x.id===id);
- if(!s||taiDay(s.starts_at)===day)return;
- try{await commitShiftMove(id,day+'T'+taiTime(s.starts_at));}
- catch(error){banner(error.message,true);}
+ if(taiDay(source.start)===day)return;
+ try{changeShiftDate(source.id,day);}catch(error){banner(error.message,true);}
 });
 document.addEventListener('click',e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;
@@ -3679,15 +3752,16 @@ document.addEventListener('click',e=>{
   else if(b.dataset.extra==='moveShift')changeShiftDate(b.dataset.id);
  }catch(error){banner(error.message,true);}
 });
-$('overlay').addEventListener('click',async e=>{
- const b=e.target.closest('[data-extra="commitMoveShift"]');if(!b)return;
- b.disabled=true;
- try{await commitShiftMove($('shiftMoveId')?.value,$('shiftNewStart')?.value);}
- catch(error){banner(error.message,true);}
- finally{b.disabled=false;}
+$('overlay').addEventListener('input',e=>{
+ if(e.target.id==='shiftNewStart')wfRenderShiftMovePreview();
 });
-
-
+$('overlay').addEventListener('submit',e=>{
+ const form=e.target;
+ if(form.id!=='wfShiftMoveForm')return;
+ e.preventDefault();
+ if(form!==wfShiftMove?.form)return;
+ void commitShiftMove(wfShiftMove).catch(error=>{if(form.isConnected)banner(error.message,true);});
+});
 
 /* HR-LINE-01..04: authenticated employee LINE binding and monitored deliveries. */
 TABS.line=['LINE 身分與通知','驗證員工 LINE 身分，查看通知佇列及發送狀態。'];
