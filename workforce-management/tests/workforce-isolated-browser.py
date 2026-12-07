@@ -64,6 +64,7 @@ class Fixture:
             {own, MEMBERS["employee"]["id"]} if role == "manager" else {own})
         visible = lambda rows: [r for r in rows if r["member_id"] in scoped]
         return {
+            "wm_shift_templates": [dict(id=uid(51), tenant_id=T, name="虛構夜班", starts_local="22:00:00", ends_local="06:00:00", break_minutes=30)],
             "wm_tenants": [dict(id=T, name="工作怪獸驗收公司", is_demo=False)],
             "wm_branches": [dict(id=B, tenant_id=T, name="測試中山門市", gps_required=False, radius_m=100)],
             "wm_members": [m for m in MEMBERS.values() if m["id"] in scoped],
@@ -218,6 +219,48 @@ def week(page):
     field=page.locator("#weekPicker");field.fill(MONDAY.isoformat());field.dispatch_event("change")
     page.locator("#wfScheduleDetails").wait_for()
 
+def check_new_shift_date(page, fixture):
+    before = json.dumps(fixture.shifts, sort_keys=True)
+    before_writes = list(fixture.writes)
+    anchor = TODAY.replace(day=1)
+    chosen = anchor + timedelta(days=17)
+    edit = chosen + timedelta(days=3)
+    day = lambda d: d.isoformat()
+    go(page,"schedule")
+    page.locator('[data-extra="scheduleView"][data-view="month"]').click()
+    picker=page.locator("#weekPicker");picker.fill(day(anchor));picker.dispatch_event("change")
+    page.locator("#wfScheduleDetails").wait_for()
+    page.locator('[data-extra="monthScheduleDay"][data-day="'+day(chosen)+'"]').click()
+    trigger=page.locator('[data-action="newShift"]')
+    trigger.click()
+    form=page.locator('form[data-form="shift"]')
+    start=form.locator('[name="starts_at"]')
+    end=form.locator('[name="ends_at"]')
+    template=form.locator("#shiftTemplate")
+    assert start.input_value()==day(chosen)+"T09:00", "New shift starts on the day selected on the calendar"
+    assert end.input_value()==day(chosen)+"T18:00"
+    assert trigger.get_attribute("aria-label")==day(chosen)+" 新增班次"
+    template.select_option(uid(51))
+    assert start.input_value()==day(chosen)+"T22:00" and end.input_value()==day(chosen+timedelta(days=1))+"T06:00"
+    start.fill(day(edit)+"T20:45");end.fill(day(edit+timedelta(days=1))+"T05:10")
+    template.select_option("")
+    assert start.input_value()==day(edit)+"T20:45" and end.input_value()==day(edit+timedelta(days=1))+"T05:10"
+    template.select_option(uid(51))
+    assert start.input_value()==day(edit)+"T22:00" and end.input_value()==day(edit+timedelta(days=1))+"T06:00"
+    template.select_option("");start.fill("");template.select_option(uid(51))
+    assert start.input_value()==day(chosen)+"T22:00" and end.input_value()==day(chosen+timedelta(days=1))+"T06:00"
+    page.locator('#overlay [data-action="closeModal"]').first.click()
+    assert_closed(page)
+    page.locator('[data-extra="allMonthSchedule"]').click()
+    trigger.click();assert start.input_value()==day(anchor)+"T09:00"
+    page.locator('#overlay [data-action="closeModal"]').first.click()
+    page.locator('[data-extra="monthScheduleDay"][data-day="'+day(chosen)+'"]').click()
+    page.locator('[data-extra="scheduleView"][data-view="week"]').click()
+    trigger.click();assert start.input_value()==day(anchor)+"T09:00"
+    page.locator('#overlay [data-action="closeModal"]').first.click()
+    assert json.dumps(fixture.shifts,sort_keys=True)==before and fixture.writes==before_writes
+    print("PASS: new-shift context",page.viewport_size["width"],"px; night template, explicit edits, cancel/reset; zero writes")
+
 def download(page, selector):
     with page.expect_download() as value: page.locator(selector).click()
     return Path(value.value.path()).read_bytes()
@@ -228,6 +271,10 @@ def main(evidence):
         browser=pw.chromium.launch(executable_path=os.getenv("WM_CHROME") or None,args=["--no-sandbox"])
         mgr, manager=sign_in(browser,f,"manager",1366)
         assert manager.locator('[data-tab="backup"]').is_hidden()
+        check_new_shift_date(manager,f)
+        phone, mobile_manager=sign_in(browser,f,"manager",390)
+        check_new_shift_date(mobile_manager,f)
+        phone.close()
         week(manager)
         manager.locator('[data-action="newShift"]').click()
         form=manager.locator('[data-form="shift"]')
