@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/workforce-real-acceptance-20261207.yml']
 # Retry after aligning the real browser scenario with the current dated pending queue.
+# Re-run against the current mandatory rejection reason form.
 permissions:
   contents: read
 concurrency:

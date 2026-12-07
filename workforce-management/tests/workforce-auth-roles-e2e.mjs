@@ -66,7 +66,7 @@ async function apply(kind,tag,day){
  await form.locator('[name="starts_at"]').fill(day+'T18:00');
  await form.locator('[name="ends_at"]').fill(day+'T20:00');
  await form.locator('[name="reason"]').fill(tag);
- await screenshot(employeePage,'employee-submit-'+kind);
+ await screenshot(employeePage,'employee-submit-'+tag);
  await form.locator('button[type="submit"]').click();
  await form.waitFor({state:'hidden'});
  const results=await rows('wm_requests',users[0].token,'select=id,status,reason&tenant_id=eq.'+tenant+'&reason=eq.'+encodeURIComponent(tag));
@@ -78,12 +78,21 @@ async function decide(requestId,kind){
  await managerPage.locator('#nav [data-tab="approvals"]').click();
  const btn=managerPage.locator('#appContent [data-action="'+kind+'"][data-id="'+requestId+'"]');
  await btn.waitFor({state:'visible'});
- await screenshot(managerPage,'manager-before-'+kind);
+ await btn.scrollIntoViewIfNeeded();
+ await screenshot(managerPage,'manager-before-'+kind+'-'+requestId);
  await btn.click();
+ if(kind==='reject'){
+  const form=managerPage.locator('#overlay form[data-form="request_rejection"]');
+  await form.waitFor({state:'visible'});
+  await form.locator('[name="note"]').fill('E2E 測試駁回原因：請重新確認申請日期');
+  await screenshot(managerPage,'manager-rejection-confirmation-'+requestId);
+  await form.locator('button[type="submit"]').click();
+  await form.waitFor({state:'hidden'});
+ }
  const wanted=kind==='approve'?'approved':'rejected';
  for(let i=0;i<18;i++){
   const data=await rows('wm_requests',users[0].token,'select=status&id=eq.'+requestId);
-  if(data[0]?.status===wanted){await screenshot(managerPage,'manager-after-'+kind);return wanted;}
+  if(data[0]?.status===wanted){await screenshot(managerPage,'manager-after-'+kind+'-'+requestId);return wanted;}
   await managerPage.waitForTimeout(350);
  }
  throw Error('Approval status not persisted');
@@ -197,6 +206,7 @@ try{
   await managerPage.locator('#appContent [data-wf-availability="lookup"]').click();
   const button=managerPage.locator('#appContent [data-wf-availability="review"][data-ok="true"][data-id="'+availabilityId+'"]');
   await button.waitFor({state:'visible'});
+  await button.scrollIntoViewIfNeeded();
   await screenshot(managerPage,'08a-availability-pending');
   await button.click();
   const form=managerPage.locator('#overlay form[data-form="wf_availability_review"]');
