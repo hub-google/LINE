@@ -804,3 +804,48 @@ test('manager discards completed shift query when a reporting link is revoked du
  assert.equal(n.f.wfPeriodCalendarCurrent().status,'error');
  assert.deepEqual(n.f.calendarRows(),[]);assert.doesNotMatch(n.ui.innerHTML,/同事虛構|無班次|data-shift-id/);
 });
+
+function movePreviewFixture({freshRow,roleChange,recheck,mode='real'}={}){
+ const id=draftId(39),tenant=draftId(40),user=draftId(41);
+ const row={id,tenant_id:tenant,member_id:draftId(42),branch_id:draftId(43),status:'published',
+  starts_at:'2026-09-01T14:00:00.000Z',ends_at:'2026-09-01T22:00:00.000Z',updated_at:'2026-08-29T08:00:00.000Z'};
+ const state={tab:'schedule',mode,data:{shifts:[row]},date:'2026-09-01',scheduleView:'month',tenantId:tenant,user:{id:user}};
+ const writes=[],reads=[];
+ const a=app.indexOf('let wfShiftMove=null'),b=app.indexOf("async function commitShiftMove(",a);
+ const make=new Function('app','manager','calendarRows','role','wfWorkspaceScope','wfVerifyScopedScheduleRole','query','action',
+  app.slice(a,b)+';return {wfShiftMoveSource,wfShiftMoveCurrent,wfShiftLocal,wfShiftMovePreview,wfSaveShiftMove};');
+ const scope=()=>state.tenantId+'|'+state.user.id;
+ const flow=make(state,()=>true,()=>state.data.shifts,()=> 'manager',scope,async(t,u,acting,check)=>{
+  check();assert.deepEqual([t,u,acting],[tenant,user,'manager']);reads.push('role');
+  if(roleChange)throw Error('權限已變更');
+ },async(table,q)=>{
+  assert.equal(table,'wm_shifts');q=new URLSearchParams(q);assert.equal(q.get('id'),'eq.'+id);
+  assert.equal(q.get('tenant_id'),'eq.'+tenant);reads.push('shift');recheck?.(state);
+  return freshRow?.(row)??[row];
+ },async(type,payload)=>{writes.push([type,payload]);});
+ const source=flow.wfShiftMoveSource(id),check=()=>{if(!flow.wfShiftMoveCurrent(source))throw Error('班表或企業已變更');};
+ const preview=flow.wfShiftMovePreview(source,'2026-09-02T22:00');
+ return {state,row,writes,reads,flow,source,check,preview,id};
+}
+test('SCH-14 move preview preserves seconds/date and exact overnight duration in Taiwan, including valid month rollover',async()=>{
+ const f=movePreviewFixture();
+ assert.equal(f.flow.wfShiftLocal(f.source.start),'2026-09-01T22:00');
+ assert.equal(f.flow.wfShiftLocal(f.source.start+12345),'2026-09-01T22:00:12.345');
+ assert.equal(f.flow.wfShiftMovePreview(f.source,'2026-09-01T22:00').changed,false);
+ assert.equal(f.flow.wfShiftMovePreview(f.source,'2026-02-30T22:00'),null);
+ assert.equal(f.flow.wfShiftMovePreview(f.source,'2026-09-30T22:00').end,Date.parse('2026-10-01T06:00:00+08:00'));
+ await f.flow.wfSaveShiftMove(f.source,f.preview,f.check);
+ assert.deepEqual(f.reads,['role','shift']);assert.deepEqual(f.writes,[['shift_move',{id:f.id,
+  starts_at:'2026-09-02T14:00:00.000Z',expected_end:'2026-09-02T22:00:00.000Z'}]]);
+});
+test('SCH-14 wrong tenant/window, changed remote version, missing row, or revoked role cannot send a move',async()=>{
+ for(const scenario of [
+  {freshRow:r=>[{...r,updated_at:'2026-09-01T14:00:01Z'}]}, {freshRow:()=>[]},
+  {recheck:s=>{s.tenantId=draftId(789);}}, {recheck:s=>{s.date='2026-09-10';}}, {roleChange:true}
+ ]){
+  const f=movePreviewFixture(scenario);await assert.rejects(f.flow.wfSaveShiftMove(f.source,f.preview,f.check),/變更/);
+  assert.equal(f.writes.length,0);
+ }
+ const f=movePreviewFixture();f.row.status='draft';
+ await assert.rejects(f.flow.wfSaveShiftMove(f.source,f.preview,f.check),/變更/);assert.equal(f.writes.length,0);
+});
