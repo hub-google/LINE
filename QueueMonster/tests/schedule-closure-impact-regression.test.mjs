@@ -17,3 +17,25 @@ test("closure conflict preview is manager-only and counts without editing custom
  assert.match(app,/if\(!window\.confirm\(message\)\)return true/);
  assert.match(app,/已停止儲存/);
 });
+
+test("special-date pages retain every range, put upcoming first, and keep groups crossing today together",()=>{
+ const source=readFileSync(new URL("../saas/app/schedule-special-dates.js",import.meta.url),"utf8");
+ const helpers=source.slice(source.indexOf("const SPECIAL_DATE_PAGE_SIZE="),source.indexOf("export function specialDateList("));
+ const {specialDatePage}=new Function(helpers+";return {specialDatePage};")();
+ const today="2026-12-07";
+ const addDay=n=>new Date(Date.parse(today+"T12:00:00Z")+n*86400000).toISOString().slice(0,10);
+ const entries=Array.from({length:52},(_,i)=>({date:addDay(i-7),mode:"CLOSED",note:i===6||i===7?"連續公休":"分開："+i})).reverse();
+ const {pageCount,total,rows}=specialDatePage(entries,today,0);
+ assert.equal(total,51);
+ assert.equal(pageCount,5);
+ assert.deepEqual([rows[0].start,rows[0].end],[addDay(-1),today]);
+ assert.equal(rows.length,12);
+ const paged=Array.from({length:pageCount},(_,i)=>specialDatePage(entries,today,i+1).rows).flat();
+ assert.equal(new Set(paged.map(row=>row.start)).size,total);
+ assert.equal(paged.at(-7).start,addDay(44));
+ assert.equal(paged.at(-1).start,addDay(-7));
+ const clamped=specialDatePage(entries,today,500);
+ assert.equal(clamped.page,5);
+ assert.equal(clamped.rows.length,3);
+ assert.deepEqual(specialDatePage([],today,8),{page:1,pageCount:1,total:0,rows:[]});
+});

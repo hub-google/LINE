@@ -6,7 +6,9 @@ import {chromium} from '../../../.github/frontend/node_modules/playwright/index.
 const root=fileURLToPath(new URL('../../saas/',import.meta.url)),origin='https://merchant-fixture.invalid';
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{})});
 try{
- for(const [width,height] of [[390,844],[1366,768]]){
+ const sizes=[[390,844],[1366,768]].filter(([width])=>!process.env.QM_QA_WIDTH||Number(process.env.QM_QA_WIDTH)===width);
+ assert.ok(sizes.length,'QM_QA_WIDTH must be 390 or 1366');
+ for(const [width,height] of sizes){
   const ctx=await browser.newContext({viewport:{width,height},serviceWorkers:'block'});
   const page=await ctx.newPage(), errors=[];page.on('pageerror',e=>errors.push(e.message));
   await ctx.route('**/*',async r=>{
@@ -48,6 +50,40 @@ try{
   for(const [tab,section,label] of [['bookings','','預約'],['orders','','取餐'],['members','','fixture@example.invalid'],['analytics','','營運統計區間'],['customers','','顧客管理'],['settings','profile','店家基本資料'],['settings','operations','預設營業時段'],['settings','catalog','顧客服務開放設定'],['settings','public','顧客專屬網址']]){
    await page.evaluate(([t,s])=>window.qa.open(t,s),[tab,section]);assert.ok((await main.textContent()).includes(label),tab+':'+label);
   }
+  const today=await page.evaluate(async()=>(await import('./app/shared-ui.js')).taipei());
+  const addDay=days=>new Date(Date.parse(today+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);
+  const active=[{date:addDay(-1),mode:'CLOSED',note:'跨今日的公休'},{date:today,mode:'CLOSED',note:'跨今日的公休'}];
+  const upcoming=Array.from({length:40},(_,i)=>({date:addDay(i+2),mode:'CLOSED',note:'假日 '+(i+1)}));
+  const target={date:addDay(42),mode:'CUSTOM',note:'遠期臨時開店',windows:[{name:'下午加開',start:'13:30',end:'16:00',capacity:23}]};
+  const previous=Array.from({length:6},(_,i)=>({date:addDay(-7+i),mode:'CLOSED',note:'較舊公休 '+i}));
+  await page.evaluate(async exceptions=>{
+   (await import('./app/state/serviceUnitsState.js')).serviceUnitsState.scheduleConfig={enabled:true,exceptions};
+   window.qa.open('settings','operations');
+  },[target,...active,...upcoming,...previous]);
+  const exceptionSection=main.locator('.schedule-module-special');
+  const next=exceptionSection.getByRole('button',{name:'下一頁'});
+  const edit=exceptionSection.locator('.listline').filter({hasText:'遠期臨時開店'}).getByRole('button',{name:'編輯'});
+  assert.ok(await edit.count()||await next.count(), '已儲存的遠期特殊日期完全無法取回：沒有該筆，也沒有下一頁');
+  assert.match(await exceptionSection.locator('.listline').first().innerText(),/跨今日的公休/);
+  assert.match(await exceptionSection.locator('.listline').first().innerText(),new RegExp(addDay(-1)+'～'+today));
+  const note=page.locator('#schedule-special-note');await note.fill('頁面切換要保留草稿');
+  const collected=[];
+  for(let i=0;i<4;i++){
+   collected.push(...await exceptionSection.getByRole('button',{name:'編輯'}).evaluateAll(bs=>bs.map(b=>b.dataset.start)));
+   if(i<3)await next.click();
+  }
+  assert.equal(collected.length,48,'每一個已儲存的日期組都有可操作按鈕');
+  assert.equal(new Set(collected).size,48,'換頁不可重複或遺漏日期');
+  assert.equal(await note.inputValue(),'頁面切換要保留草稿');
+  assert.ok(await next.isDisabled(),'最後一頁不可再往後');
+  await exceptionSection.getByRole('button',{name:'上一頁'}).click();
+  assert.equal(await edit.count(),0,'上下頁切換實際顯示不同日期');
+  await next.click();await edit.click();
+  assert.equal(await page.locator('#schedule-special-start').inputValue(),target.date);
+  assert.equal(await page.locator('#schedule-special-end').inputValue(),target.date);
+  assert.equal(await note.inputValue(),target.note);
+  assert.equal(await exceptionSection.locator('[data-schedule-special-window] [data-schedule-field=capacity]').inputValue(),'23');
+  assert.equal(await exceptionSection.locator('[data-schedule-special-window] [data-schedule-field=start]').inputValue(),'13:30');
   await page.evaluate(()=>window.qa.open('settings','public'));
   const pickupQR=main.locator('[data-act="show-service-qr"][data-url*="pickup-board.html?merchant=fixture-shop"]');
   await pickupQR.click();
@@ -70,6 +106,6 @@ try{
   assert.ok(await main.locator('[role="alert"]').count()>0);
   await main.locator('[data-act="calendar-refresh"]').first().click();await main.locator('[role="alert"]').waitFor({state:'detached'});
   assert.match(await main.innerText(),/QA-0179/);assert.equal(errors.length,0,errors.join('; '));
-  console.log(width+'x'+height+' PASS: dashboard→queue, role panels, four settings sections, staff visibility, pickup QR rendered, partial calendar error→retry');await ctx.close();
+  console.log(width+'x'+height+' PASS: dashboard→queue, role panels, four settings sections, staff visibility, all 48 special-date ranges editable, pickup QR rendered, partial calendar error→retry');await ctx.close();
  }
 }finally{await browser.close()}

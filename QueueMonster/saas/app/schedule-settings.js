@@ -4,6 +4,7 @@ import {routeState} from "./state/routeState.js";
 import {act,rpc,val} from "./data-loading.js";
 import {render} from "./staff-layout.js";
 import {box,btn,esc,field,taipei,showActionFeedback} from "./shared-ui.js";
+import {specialDateList,changeSpecialDatePage} from "./schedule-special-dates.js";
 
 const weekdays=["一","二","三","四","五","六","日"];
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -224,20 +225,6 @@ function capture(){
  if(specialWindows.length)e.windows=specialWindows;
  return d;
 }
-function adjacent(a,b){
- const before=Date.parse(a+"T12:00:00Z"),after=Date.parse(b+"T12:00:00Z");
- return Number.isFinite(before)&&after-before===86400000;
-}
-function groupedExceptions(exceptions){
- const result=[];
- for(const x of (exceptions||[]).slice().sort((a,b)=>a.date.localeCompare(b.date))){
-  const signature=JSON.stringify([x.mode,x.template_key,x.windows,x.note]);
-  const prev=result[result.length-1];
-  if(prev&&prev.signature===signature&&adjacent(prev.end,x.date)){prev.end=x.date;continue;}
-  result.push({...x,start:x.date,end:x.date,signature});
- }
- return result;
-}
 function validate(d){
  if(!Object.keys(d.templates).length||Object.keys(d.templates).length>PLAN_LIMIT)
   throw Error("場次模板總數必須為 1～100 組");
@@ -368,14 +355,6 @@ export function renderScheduleSettings(isManager){
  const specialWindows=e.windows||[emptyWindow()];
  const specialWindowEditor=specialWindows.map((w,i)=>windowEditor(w,i,'data-schedule-special-window',unitOptions)).join("");
  const specialCount=e.mode==="CLOSED"?0:specialWindows.length;
- const exceptions=groupedExceptions(c.exceptions||[]).slice(0,40);
- const list=exceptions.length?
-   exceptions.map(x=>'<div class="listline"><span><strong>'+esc(x.start)+(x.end!==x.start?'～'+esc(x.end):"")+'</strong><div class="small">'+
-     esc(x.mode==="CLOSED"?"公休（0 場）":"臨時營業（"+(x.windows?.length||c.templates?.[x.template_key]?.length||0)+" 場）")+
-     (x.note?' · '+esc(x.note):"")+'</div></span>'+
-     btn("編輯","schedule-special-edit","outline",'data-start="'+esc(x.start)+'" data-end="'+esc(x.end)+'"')+
-     btn("移除此設定","schedule-special-remove","outline",'data-start="'+esc(x.start)+'" data-end="'+esc(x.end)+'"')+'</div>').join(""):
-     '<p class="muted">目前沒有設定特殊日期。</p>';
  return box("智慧營業排程",
   '<p class="small">特殊日期優先於每週排程；已成立的預約與訂單保留。</p>'+
   '<label class="checklist"><input type="checkbox" id="schedule-enabled"'+(d.enabled?" checked":"")+'> 啟用每週自動排程</label>'+
@@ -397,7 +376,8 @@ export function renderScheduleSettings(isManager){
    '<p class="small schedule-closed-hint">這段日期不營業，不開放預約、取號與訂餐。</p>')+
    field("備註（選填）","schedule-special-note",e.note,"text",'maxlength="120" placeholder="例如：店內裝修、國定假日"')+
   '<div class="staff-actionbar" style="margin:16px 0">'+btn("套用特殊日期","schedule-special-save","primary")+'</div>'+
-  '<h3 style="margin:20px 0 12px">已設定的特殊日期</h3>'+list+
+  '<h3 style="margin:20px 0 12px">已設定的特殊日期</h3><div id="schedule-special-list">'+
+  specialDateList(c)+'</div>'+
   '<p class="small">臨時公休與裝修：套用前會先檢查受影響的有效預約、候位與訂餐數量，必須確認後才能儲存。已成立的紀錄不會被自動取消；請至預約管理、叫號與訂餐紀錄逐筆聯繫／安排顧客。</p></div></section>');
 }
 export async function handleScheduleAction(ev,b,a,id){
@@ -502,6 +482,10 @@ export async function handleScheduleAction(ev,b,a,id){
   if(e.windows.length>1&&Number.isInteger(index)&&index>=0&&index<e.windows.length){
    e.windows.splice(index,1);e.mode="CUSTOM";render();
   }
+  return true;
+ }
+ if(a==="schedule-special-page"){
+  changeSpecialDatePage(serviceUnitsState.scheduleConfig,Number(b.dataset.page));
   return true;
  }
  if(a==="schedule-special-edit"){
