@@ -41,6 +41,16 @@ function wfClearAuth(){
 
 // The LINE MINI App has its own independently deployed page; the original /workforce/ is always a normal website.
 const wfMiniMode=/(?:^|\/)(?:workforce-mini|mini)(?:\/|\/index\.html)?$/.test(location.pathname);
+const wfWebQuery=new URLSearchParams(location.search);
+const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||'');
+const wfWebDeepLink=!wfMiniMode&&(wfWebQuery.has('invite')||wfWebQuery.has('wqr')||wfWebQuery.has('code')||/^(?:#)?(?:.*&)?(?:invite|access_token|type)=/.test(location.hash||''));
+const wfWebExplicit=!wfMiniMode&&(['trial','login','register','workspace'].includes(wfWebView)||wfWebDeepLink);
+const wfWebTrial=wfWebView==='trial'&&!wfWebDeepLink;
+function wfWebRoute(view){
+ if(!wfWebExplicit)return;
+ const u=new URL(location.href);u.searchParams.set('view',view);u.searchParams.delete('tab');
+ history.replaceState(null,'',u.pathname+u.search+u.hash);
+}
 // Cloudflare serves MINI at /mini/, while the separate GitHub Pages test entry is /workforce-mini/.
 // The official Work domain defaults to Published; test and review deployments require an explicit environment.
 const wfMiniEnvironment=new URLSearchParams(location.search).get('line_env')||
@@ -784,12 +794,12 @@ function settings(){
 }
 function noTenant(){
  heading();
- $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'WF｜LINE MINI App 員工入口':'歡迎使用 LINE Workforce')+'</h2><p class="muted">'+(app.token?'目前帳號尚未加入任何企業，你可以建立自己的測試企業。':wfMiniMode?'請先登入 WF 企業帳號；LINE 身分不會自動取得企業權限。':'請登入企業帳號，或使用上方公開 DEMO 直接試用。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">使用公開 DEMO</button>')+'</div>';
+ $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'WF｜LINE MINI App 員工入口':'歡迎使用 LINE Workforce')+'</h2><p class="muted">'+(app.token?'目前帳號尚未加入任何企業，你可以建立自己的測試企業。':wfMiniMode?'請先登入 WF 企業帳號；LINE 身分不會自動取得企業權限。':'請登入企業帳號，或使用公開試用版直接體驗。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">免費試用</button>')+'</div>';
 }
 function render(){
  // A print sheet is valid only for the view that produced it.
  document.getElementById('wfSchedulePrintSheet')?.wfDispose?.();
- $('modePill').textContent=app.mode==='demo'?'公開 DEMO':'企業模式';
+ $('modePill').textContent=app.mode==='demo'?'試用版':'企業模式';
  $('modePill').className='pill '+(app.mode==='demo'?'demo-pill':'real-pill');
  $('demoBanner').hidden=app.mode!=='demo';
  $('authBtn').textContent=app.token?'登出':'企業登入';
@@ -1220,7 +1230,7 @@ for(const event of ['offline','online'])window.addEventListener(event,()=>{
 $('menuToggle').onclick=()=>document.querySelector('.sidebar').classList.toggle('open');
 $('refreshBtn').onclick=()=>reload();
 $('authBtn').onclick=()=>app.token?logout():showAuth();
-$('switchReal').onclick=()=>{app.mode='real';app.data=null;app.tab='overview';render();showAuth();};
+$('switchReal').onclick=()=>{app.mode='real';app.tenantId='';app.data=null;app.tab='overview';wfWebRoute('login');render();showAuth();};
 $('tenantPicker').onchange=async e=>{
  const tenant=e.target.value;
  if(tenant===app.tenantId)return;
@@ -1268,7 +1278,7 @@ document.addEventListener('click',async e=>{
  else if(a==='approve')await approve(id,true);else if(a==='reject')await approve(id,false);
  else if(a==='cancelShift'||a==='publishShift')await wfChangeVisibleShiftStatus(id,a==='cancelShift'?'cancelled':'published');
  else if(a==='createTenant')showTenant();else if(a==='login')showAuth();
- else if(a==='demoMode'){wfAuthGeneration++;wfClearPunchRecovery();wfClearAuth();app.mode='demo';app.token=null;app.user=null;app.data=null;app.tenantId=DEMO_ID;app.tenants=[];await reload(true);}
+ else if(a==='demoMode'){wfWebRoute('trial');wfAuthGeneration++;wfClearPunchRecovery();wfClearAuth();app.mode='demo';app.token=null;app.user=null;app.data=null;app.tenantId=DEMO_ID;app.tenants=[];await reload(true);}
  else if(a==='retryLoad')await reload();
  }catch(e){banner(e.message||'操作失敗，請重試',true);}
 });
@@ -1283,7 +1293,7 @@ $('overlay').addEventListener('submit',async e=>{
    if(register && !result.access_token){banner('註冊已送出，請先到信箱完成驗證');closeModal();return;}
    const token=result.access_token||result.session?.access_token,user=result.user||result.session?.user;
    if(!token||!user)throw Error('登入未取得有效工作階段，請確認信箱驗證');
-   wfAuthGeneration++;app.token=token;app.user=user;app.mode='real';app.tenantId='';
+   wfAuthGeneration++;app.token=token;app.user=user;app.mode='real';app.tenantId='';wfWebRoute('workspace');
    wfSaveAuth({token,user,refresh_token:result.refresh_token||result.session?.refresh_token||null,expires_at:result.expires_at||result.session?.expires_at||0},f.remember==='yes');
    closeModal();
    const invited=new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -1334,9 +1344,10 @@ $('overlay').addEventListener('submit',async e=>{
   }
  }catch(err){banner(err.message,true);submit.disabled=false;}
 });
-function logout(){wfAuthGeneration++;app.attendanceDetailDraft=null;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});reload(true);banner('已登出企業模式');}
-try{const saved=wfReadAuth();if(saved?.token&&saved?.user){app.token=saved.token;app.user=saved.user;app.mode='real';app.tenantId='';}}catch{}
+function logout(){wfAuthGeneration++;app.attendanceDetailDraft=null;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});if(wfWebExplicit){location.assign(new URL('./',location.href).href);return;}reload(true);banner('已登出企業模式');}
+try{const saved=wfWebTrial?null:wfReadAuth();if(saved?.token&&saved?.user){app.token=saved.token;app.user=saved.user;app.mode='real';app.tenantId='';}}catch{}
 if(wfMiniMode&&!app.token){app.mode='real';app.tenantId='';}
+if(wfWebExplicit&&!wfWebTrial&&!app.token){app.mode='real';app.tenantId='';}
 reload(true);
 
 
@@ -5892,3 +5903,12 @@ document.addEventListener('click',async event=>{
  }catch(error){banner(error.message||'匯出失敗，沒有產生不完整的檔案',true);}
  finally{app.archiveBusy=false;if(app.tab==='backup')render();}
 });
+
+/* Public product entry: feature links reuse the real tab router and authentication UI. */
+if(wfWebExplicit){
+ const requested=wfWebQuery.get('tab');
+ if(wfWebTrial&&requested&&Object.prototype.hasOwnProperty.call(TABS,requested))setTab(requested);
+ if(!app.token&&!wfWebDeepLink&&['login','register'].includes(wfWebView)){
+  showAuth();if(wfWebView==='register')authTab(true);
+ }
+}
