@@ -32,11 +32,14 @@ export async function refreshServiceSlots(){
    const result=await rpc("so_service_slot_availability",{p_slug:shop,p_date:date,p_items:ids});
    if(token!==bookingState.serviceSlotRequest||serviceSlotsKey()!==key||routeState.view!=="customer"||routeState.customerTab!=="reserve")return;
    bookingState.serviceSlotPreview={key,slots:Array.isArray(result?.slots)?result.slots:[]};
-   if(bookingState.chosenSlot&&!currentBookingSlots().some(x=>x.time===bookingState.chosenSlot&&availableForParty(x)))bookingState.chosenSlot="";
+   if(bookingState.chosenSlot&&!selectedBookingSlotAvailable()){
+    bookingState.chosenSlot="";bookingState.bookingConfirmationKey="";
+   }
    bookingState.serviceSlotError="";
  }catch(e){
    if(token!==bookingState.serviceSlotRequest||serviceSlotsKey()!==key)return;
-   bookingState.serviceSlotPreview=null;bookingState.chosenSlot="";
+   // Failure is not an authoritative verdict on the selected slot; keep the draft for retry.
+   bookingState.serviceSlotPreview=null;
    bookingState.serviceSlotError=e?.message||"暫時無法取得服務時段";
  }finally{if(token===bookingState.serviceSlotRequest&&serviceSlotsKey()===key)render()}
 }
@@ -44,6 +47,10 @@ export async function refreshServiceSlots(){
 export function availableForParty(slot,party=bookingState.bookingParty){
  return Number.isInteger(party)&&party>=1&&party<=20 &&
    Number.isFinite(Number(slot?.available))&&Number(slot.available)>=party;
+}
+
+function selectedBookingSlotAvailable(){
+ return currentBookingSlots().some(x=>x.time===bookingState.chosenSlot&&availableForParty(x));
 }
 
 export function syncBookingPartyInput(raw){
@@ -54,7 +61,7 @@ export function syncBookingPartyInput(raw){
    serviceUnitsState.unitConfirmKey="";
  }
  const slots=currentBookingSlots();
- if(bookingState.chosenSlot&&!slots.some(x=>x.time===bookingState.chosenSlot&&availableForParty(x)))bookingState.chosenSlot="";
+ if(bookingState.chosenSlot&&bookingState.serviceSlotPreview?.key===serviceSlotsKey()&&!selectedBookingSlotAvailable())bookingState.chosenSlot="";
  for(const button of document.querySelectorAll("button[data-slot]")){
    const slot=slots.find(x=>x.time===button.dataset.slot);
    const enabled=!!slot&&availableForParty(slot);
@@ -73,7 +80,7 @@ export function syncBookingSubmitButtons(){
  const menuReady=menuChoiceReady(customerState.customer?.tenant?.menu_booking_mode||"DISABLED",
    bookingState.bookingChosenItems,customerState.customer?.menu_items||[]);
  const standard=document.querySelector('button[data-act="book"]');
- if(standard)standard.disabled=!bookingState.chosenSlot||!bookingState.bookingParty||!validBookingContact()||!menuReady;
+ if(standard)standard.disabled=!selectedBookingSlotAvailable()||!bookingState.bookingParty||!validBookingContact()||!menuReady;
  const unit=document.querySelector('button[data-act="unit-book-review"],button[data-act="unit-book-final"]');
  if(!unit)return;
  // Invalidate the old review if contact details or party size change.
@@ -205,7 +212,8 @@ export function customerRender(){
   else if(serviceUnitsState.unitEnabled())html=unitBookingPanel();
   else {
    const needsConfirmation=customerState.customer.booking_confirmation_required!==false;
-   const confirming=needsConfirmation&&bookingState.bookingConfirmationKey===bookingConfirmationFingerprint();
+   const slotReady=selectedBookingSlotAvailable();
+   const confirming=needsConfirmation&&slotReady&&bookingState.bookingConfirmationKey===bookingConfirmationFingerprint();
    const bookingItems=catalogue.filter(item=>bookingState.bookingChosenItems.includes(item.id));
    const amountKnown=bookingItems.length>0&&bookingItems.every(item=>item.price!==null&&item.price!==undefined&&Number.isFinite(Number(item.price)));
    const estimatedCost=amountKnown?bookingItems.reduce((sum,item)=>sum+Number(item.price),0):null;
@@ -226,7 +234,7 @@ export function customerRender(){
      '<p class="small">店家條款、取消限制以店家公告為準；送出時系統將再次查核名額。</p></div>'+
      '<div class="grid">'+btn("返回修改","book-back","outline")+btn("確認預約","book-final","primary full")+'</div>':
      btn(needsConfirmation?"下一步：確認預約":"確定送出預約","book","primary full",
-       !bookingState.chosenSlot||!bookingState.bookingParty||!validBookingContact()||!menuChoiceReady(t.menu_booking_mode,bookingState.bookingChosenItems,catalogue)?"disabled":""))+'</div>')+
+       !slotReady||!bookingState.bookingParty||!validBookingContact()||!menuChoiceReady(t.menu_booking_mode,bookingState.bookingChosenItems,catalogue)?"disabled":""))+'</div>')+
     box("我的近期預約",renderBookings(items,true));
   }
  }else if(routeState.customerTab==="queue"){

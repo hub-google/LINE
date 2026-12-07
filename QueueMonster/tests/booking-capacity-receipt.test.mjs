@@ -31,7 +31,11 @@ test("selection and submission both enforce capacity, and count is not reset on 
  assert.match(app,/if\(!availableForParty\(selected,party\)\)throw Error/);
  assert.match(app,/if\(el\?\.id==="customer-party"\)syncBookingPartyInput\(el\.value\)/);
  assert.match(app,/if\(el\.id==="customer-party"\)\{syncBookingPartyInput\(el\.value\)/);
- assert.match(app,/if\(customer&&chosenSlot&&/);
+ // Only a fresh, successful availability result may invalidate the selected draft.
+ assert.match(app,/serviceSlotPreview=\{key,slots:[^\n]+\};\s*if\(chosenSlot&&!selectedBookingSlotAvailable\(\)\)\{\s*chosenSlot="";bookingConfirmationKey="";/);
+ assert.match(app,/const confirming=needsConfirmation&&slotReady&&bookingConfirmationKey===bookingConfirmationFingerprint\(\)/);
+ assert.match(app,/function customerDataDate\(\)\{return customerTab==="queue"\?taipei\(\):day\}/);
+ assert.doesNotMatch(app,/if\(nextTab==="queue"\)day=taipei\(\)/);
  assert.match(app,/!menuChoiceReady/);
 });
 

@@ -26,7 +26,7 @@ import {handlePickupAction} from "./pickup-mode.js";
 
 import {loadCustomerHistory,searchHistoricalBookings} from "./staff-history.js";
 import {merchantClearLogo,merchantSetAccent} from "./merchant-brand.js";
-import {dismissActionFeedback,showActionFeedback,taipei} from "./shared-ui.js";
+import {dismissActionFeedback,showActionFeedback} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 import {availableUnits} from "./service-units.js";
 import {load} from "./data-loading.js";
@@ -103,7 +103,8 @@ document.addEventListener("click",async ev=>{
      for(const key of ["kind","item","ticket","mode","manage"])url.searchParams.delete(key);
      if(url.href!==location.href)history.pushState(null,"",url.pathname+url.search+url.hash);
      stopQueueRealtime();stopCrossQueueRealtime();
-     if(nextTab==="queue")routeState.day=taipei();
+     // A booking selection is a draft; opening today’s queue must not change it.
+     if(nextTab==="reserve")bookingState.serviceSlotPreview=null;
      render();
      if(nextTab!=="home")void load();
      return;

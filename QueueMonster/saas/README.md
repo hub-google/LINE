@@ -44,6 +44,8 @@
 
 **追加驗收：互動示範的雙身分通知（基準 `f45ac94`）**。示範店家處理種子號碼 R013／R014、預約 P001 或訂單 B001，不得改變這位客人的收件匣或使他誤以為輪到本人。切回客人，仍可見公開叫號進度；只有處理本人 R015、P004、B003 才顯示對應通知。P004 仍連到第 2 診本人號碼，B003 接單後仍顯示原單狀態。修正前這三條在兩個視窗全部重現（0/6）；修正後用 Chromium 在 GitHub Pages 本機打包版重跑（6/6，客人套件合計 32/32）。純示範資料，未發 LINE，亦未連線到正式門市。
 
+**追加驗收：查看今天候位不改明天的預約（基準 `4429e9f`）**。在同一家門市，客人先選明天 15:00、輸入聯絡資料並進到確認，切去「現場取號」再回預約。本輪在 390×844 和 1366×768 的 Chromium 都重現原程式把明天誤改為今天。修後候位仍按台灣今天查詢，回預約保留日期、聯絡資料和時段，並重新查名額；等查詢或出錯時不能送出，若重查仍有位會恢復原草稿，若已滿則撤下原確認。滿額後即使回補名額，再選同時段也要重新確認。用實際網站前端、虛構 RPC 回應測試，未送出真實預約，也未發 LINE。
+
 **跨角色閉環（未全部驗收）：** 客人取得預約／號碼／訂單 → 店家以同一編號處理 → 客人重新開啟看見新狀態 → 看板不洩漏私人聯絡資料。以兩家測試店重做一次，再切帳號檢查隔離。瀏覽器虛構回應只證明前端行為；實際 RPC 授權、共用資料、LINE 送達必須另外測試。
 
 ### 本輪執行證據及重跑方式
@@ -68,6 +70,7 @@ node --test QueueMonster/tests/staff-booking-calendar-contract.test.mjs QueueMon
 node --test QueueMonster/tests/*.test.mjs QueueMonster/tests/domain-logic.test.js
 # 使用已安裝的 Playwright Chromium；或傳 CHROMIUM_BIN=/path/to/chromium
 node QueueMonster/tests/browser/merchant-role-smoke.mjs
+node QueueMonster/tests/browser/booking-queue-draft-smoke.mjs
 # 客方另需 Python Playwright；也可用 --site 指向打包目錄、--chrome 指定 Chromium
 python QueueMonster/tests/browser/customer-role-smoke.py
 ```

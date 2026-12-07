@@ -19,7 +19,7 @@ import {staffState} from "./state/staffState.js";
 
 import {authReady,platformReady,showActionFeedback,taipei,customerFacingError} from "./shared-ui.js";
 import {bridgeConfig,connectLineSession,customerUrl,finishPublicHeaderLogin} from "./line-session.js";
-import {availableForParty,currentBookingSlots,refreshServiceSlots} from "./customer-booking.js";
+import {refreshServiceSlots} from "./customer-booking.js";
 import {availableUnits,sessionsOf,unitList} from "./service-units.js";
 import {render} from "./staff-layout.js";
 import {searchHistoricalBookings} from "./staff-history.js";
@@ -60,6 +60,8 @@ export function clearCustomerBookingRequest(id){
 export async function rpc(name,arg={}){const r=await lineState.supa.rpc(name,arg);if(r.error)throw Error(customerFacingError(r.error));return r.data}
 
 export async function loadContext(){if(authReady())authState.context=await rpc("so_my_context");else authState.context=null}
+
+function customerDataDate(){return routeState.customerTab==="queue"?taipei():routeState.day}
 
 export async function load(){feedbackState.err="";try{
 
@@ -102,7 +104,7 @@ export async function load(){feedbackState.err="";try{
    }
  }
  if(routeState.view==="customer"){
-   customerState.customer=lineState.lineLinkStatus==="linked"?await rpc("so_public_state",{p_slug:routeState.slug,p_date:routeState.day}):null;
+   customerState.customer=lineState.lineLinkStatus==="linked"?await rpc("so_public_state",{p_slug:routeState.slug,p_date:customerDataDate()}):null;
    if(customerState.customer){
      try{customerState.customer.homepage=await rpc("so_get_customer_homepage",{p_slug:routeState.slug});}
      catch(error){console.warn("顧客首頁顯示設定讀取失敗",error);customerState.customer.homepage=null;}
@@ -119,7 +121,6 @@ export async function load(){feedbackState.err="";try{
        customerState.customer.booking_confirmation_required=setting?.require_confirmation!==false;
      }catch(_e){customerState.customer.booking_confirmation_required=true;}
    }
-   if(customerState.customer&&bookingState.chosenSlot&&!currentBookingSlots().some(x=>x.time===bookingState.chosenSlot&&availableForParty(x)))bookingState.chosenSlot="";
    if(lineState.lineLinkStatus==="linked"){
      try{
        crossStoreState.customerActivity=await rpc("so_customer_cross_store_overview",{p_slug:routeState.slug});
@@ -183,7 +184,7 @@ export async function load(){feedbackState.err="";try{
  else if(routeState.view==="staff")staffState.staff=null;
   if((routeState.view==="customer"&&customerState.customer)||(routeState.view==="staff"&&staffState.staff)){
     try{
-      serviceUnitsState.unitConfig=await rpc("so_unit_config",{p_slug:routeState.slug,p_date:routeState.view==="customer"?(routeState.customerTab==="queue"?taipei():routeState.day):serviceUnitsState.unitAdminDate});
+      serviceUnitsState.unitConfig=await rpc("so_unit_config",{p_slug:routeState.slug,p_date:routeState.view==="customer"?customerDataDate():serviceUnitsState.unitAdminDate});
       serviceUnitsState.unitRecords=await rpc("so_unit_records",{p_slug:routeState.slug});
       const active=routeState.view==="customer"&&["reserve","queue"].includes(routeState.customerTab)
         ?availableUnits(routeState.customerTab):unitList();
