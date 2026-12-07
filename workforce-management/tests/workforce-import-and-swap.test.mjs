@@ -574,15 +574,15 @@ function activeCalendarFixture({canManage=true,confirmChange,patchResult}={}){
   starts_at:day+'T14:00:00Z',ends_at:day+'T20:00:00Z',updated_at:'2027-01-01T00:00:00.0100+00:00'});
  const rows=[mk(a,'draft','2027-01-20'),mk(b,'published','2027-01-20'),mk('nearby','published','2027-01-21'),
   mk('late-month','published','2027-01-31'),mk('outside-month','published','2027-02-01'),mk('removed','cancelled','2027-01-20')];
- const ui={},calls=[],writes=[],confirmations=[];
+ const ui={},calls=[],writes=[],confirmations=[],focused=[];
  const state={mode:'real',token:'synthetic',tenantId:tenant,tab:'schedule',date:'2027-01-20',scheduleView:'day',data:{shifts:rows}};
  let scope='fixture';
  const part=(start,end)=>{const a=app.indexOf(start),b=app.indexOf(end,a+start.length);assert.ok(a>0&&b>a);return app.slice(a,b);};
  const env=new Function('app','URLSearchParams','manager','today','taiDay','taiTime','taiStamp','dayAdd','personLabel','branch','status','rowButtons',
-  'heading','panel','table','tr','esc','$','wfWorkspaceScope','confirm','call','action',
+  'heading','panel','table','tr','esc','$','wfWorkspaceScope','confirm','call','action','document',
   part('function schedule(){','// The status is inferred')+part('function calendarRows(){','// Explicit review before publishing')+
   part('function dateCard(', "$('appContent').addEventListener('change'")+
-  ';return {schedule,calendarRows,dateCard,wfStepScheduleDate,wfChangeVisibleShiftStatus,wfPatchSingleShiftStatus};')(
+  ';function render(){schedule();} return {schedule,calendarRows,dateCard,wfStepScheduleDate,wfChangeVisibleShiftStatus,wfPatchSingleShiftStatus,wfSelectScheduleMonthDay,wfScheduleMonthFocus};')(
    state,URLSearchParams,()=>canManage,()=> '2027-01-20',
    x=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(x)),
    String,String,(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),id=>id,()=>({name:'Fixture branch'}),
@@ -591,8 +591,8 @@ function activeCalendarFixture({canManage=true,confirmChange,patchResult}={}){
    msg=>{confirmations.push(msg);return confirmChange?.(state,rows,()=>{scope='new-auth';})??true;},
    async(path,method,body,token,retry)=>{
     calls.push([path,method,body,token,retry]);return patchResult??[{id:a,tenant_id:tenant,status:'published'}];
-   },async(name,params)=>{writes.push([name,params]);});
- return {env,state,rows,ui,calls,writes,confirmations};
+   },async(name,params)=>{writes.push([name,params]);},{querySelector:sel=>({focus:()=>focused.push(sel)})});
+ return {env,state,rows,ui,calls,writes,confirmations,focused};
 }
 test('day/week/month active details use the same start-date projection as cards, with labels and no cancelled action',()=>{
  const f=activeCalendarFixture();
@@ -848,4 +848,24 @@ test('SCH-14 wrong tenant/window, changed remote version, missing row, or revoke
  }
  const f=movePreviewFixture();f.row.status='draft';
  await assert.rejects(f.flow.wfSaveShiftMove(f.source,f.preview,f.check),/變更/);assert.equal(f.writes.length,0);
+});
+
+test('SCH-15 focuses a Taiwan start day without filtering export data, and show-all restores complete month',()=>{
+ const x=activeCalendarFixture();x.state.scheduleView='month';x.env.schedule();
+ assert.match(x.ui.innerHTML,/本月 4 筆班次/);
+ x.env.wfSelectScheduleMonthDay('2027-01-20');
+ assert.match(x.ui.innerHTML,/2027-01-20 班表明細/);assert.match(x.ui.innerHTML,/該日 2 筆班次/);
+ assert.match(x.ui.innerHTML,/data-day="2027-01-20"[^>]*aria-pressed="true"/);
+ assert.equal(x.env.calendarRows().length,4);assert.equal(x.state.date,'2027-01-20');
+ assert.equal(x.calls.length+x.writes.length,0);assert.match(x.focused.at(-1),/2027-01-20/);
+ x.env.wfSelectScheduleMonthDay('');assert.match(x.ui.innerHTML,/本月 4 筆班次/);
+});
+test('SCH-15 ignores out-of-month or invalid dates, distinguishes empty days, and clears focus after month navigation',()=>{
+ const x=activeCalendarFixture();x.state.scheduleView='month';x.env.schedule();
+ for(const invalid of ['2027-02-01','2027-01-32','x" >'])x.env.wfSelectScheduleMonthDay(invalid);
+ assert.equal(x.env.wfScheduleMonthFocus(),'');
+ x.env.wfSelectScheduleMonthDay('2027-01-25');
+ assert.equal(x.env.wfScheduleMonthFocus(),'2027-01-25');assert.match(x.ui.innerHTML,/該日 0 筆班次/);
+ x.state.date='2027-02-20';x.env.schedule();x.state.date='2027-01-20';x.env.schedule();
+ assert.equal(x.env.wfScheduleMonthFocus(),'');assert.match(x.ui.innerHTML,/本月 4 筆班次/);
 });
