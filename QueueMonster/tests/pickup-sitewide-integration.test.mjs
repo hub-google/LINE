@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 
@@ -338,4 +339,42 @@ test("pickup regression: LINE group invitation, shared live socket and multi-var
  assert.equal(pickupCatalogDate("scheduled","2026-11-19","2026-11-17"),"2026-11-19");
  assert.match(pickup,/p_date:pickupCatalogDate\(next,pickupState.day,taipei\(\)\)/);
 
+});
+
+function analyticsHarness(){
+ const env={
+  routeState:{view:"staff",slug:"qa-store-a"},
+  authState:{session:{user:{id:"qa-merchant"}}},
+  staffState:{staffTab:"analytics",staff:{role:"OWNER"},analyticsDays:7},
+  authReady:()=>true,render:()=>{}
+ };
+ const calls=[];
+ env.rpc=(name,params)=>new Promise(resolve=>calls.push({name,params,resolve}));
+ const mod=source("saas/app/staff/analytics.js").replace(/^import .*;$/gm,"").replace(/\bexport /g,"");
+ const f=runInNewContext(mod+"\n;({loadStaffAnalytics,readyStaffAnalytics});",env);
+ return {env,calls,...f};
+}
+
+test("analytics snapshots cannot leak across merchant or account changes and require correct range receipts",async()=>{
+ const {env,calls,loadStaffAnalytics,readyStaffAnalytics}=analyticsHarness();
+ const pickup={popular_items:[],pickup_hours:[]};
+ const old=loadStaffAnalytics();
+ assert.equal(readyStaffAnalytics(),null,"in-flight report is never exportable");
+ env.routeState.slug="qa-store-b";
+ const next=loadStaffAnalytics();
+ assert.equal(calls[2].params.p_slug,"qa-store-b");
+ assert.equal(calls[3].params.p_days,7);
+ calls[2].resolve({days:7,daily:[{reservations:12}]});calls[3].resolve(pickup);await next;
+ assert.equal(readyStaffAnalytics().slug,"qa-store-b");
+ calls[0].resolve({days:7,daily:[{reservations:99}]});calls[1].resolve(pickup);await old;
+ assert.equal(readyStaffAnalytics().data.daily[0].reservations,12);
+ env.authState.session={user:{id:"qa-other-merchant"}};
+ assert.equal(readyStaffAnalytics(),null,"changing the verified account invalidates an otherwise matching report");
+ const mismatched=loadStaffAnalytics();
+ calls[4].resolve({days:30,daily:[{reservations:99}]});calls[5].resolve(pickup);await mismatched;
+ assert.equal(env.staffState.staffAnalytics.status,"error");
+ assert.equal(readyStaffAnalytics(),null);
+ env.staffState.staff.role="STAFF";
+ await loadStaffAnalytics();
+ assert.equal(calls.length,6,"ordinary staff must not initiate report requests");
 });

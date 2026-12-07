@@ -45,7 +45,7 @@ try{
   const main=page.locator('#root');assert.match(await main.innerText(),/Q-019/);
   await main.locator('[data-act="open-queue"]').click();
   assert.match(await main.innerText(),/叫號操作/);assert.match(await main.innerText(),/Q-019/);
-  for(const [tab,section,label] of [['bookings','','預約'],['orders','','取餐'],['members','','fixture@example.invalid'],['analytics','','有效訂單'],['customers','','顧客管理'],['settings','profile','店家基本資料'],['settings','operations','預設營業時段'],['settings','catalog','顧客服務開放設定'],['settings','public','顧客專屬網址']]){
+  for(const [tab,section,label] of [['bookings','','預約'],['orders','','取餐'],['members','','fixture@example.invalid'],['analytics','','營運統計區間'],['customers','','顧客管理'],['settings','profile','店家基本資料'],['settings','operations','預設營業時段'],['settings','catalog','顧客服務開放設定'],['settings','public','顧客專屬網址']]){
    await page.evaluate(([t,s])=>window.qa.open(t,s),[tab,section]);assert.ok((await main.textContent()).includes(label),tab+':'+label);
   }
   await page.evaluate(()=>window.qa.open('settings','profile'));

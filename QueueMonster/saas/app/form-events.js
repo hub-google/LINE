@@ -16,6 +16,7 @@ import {jsStatus,menuChoiceReady} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 import {act,load,rpc} from "./data-loading.js";
 import {loadBookingCalendar} from "./booking-calendar.js";
+import {analyticsPeriods,loadStaffAnalytics} from "./staff/analytics.js";
 import {availableUnits} from "./service-units.js";
 import {applyScheduleSessionCount} from "./schedule-settings.js";
 import {ticketStatusRpc} from "./actions/staff-queue-actions.js";
@@ -77,7 +78,11 @@ document.addEventListener("change",async ev=>{
    return;
  }
  if(el.id==="staff-history-days"){staffHistoryState.staffHistoryDays=Number(el.value);await load();return;}
- if(el.id==="analytics-days"){staffState.analyticsDays=Number(el.value);await load();return;}
+ if(el.id==="analytics-days"){
+   const days=Number(el.value);
+   if(analyticsPeriods.includes(days)){staffState.analyticsDays=days;void loadStaffAnalytics();}
+   return;
+ }
  if(el.id==="platform-pickup-filter"){
    if(!["all","enabled","disabled"].includes(el.value))return;
    routeState.platformPickupFilter=el.value;render();return;

@@ -8,6 +8,7 @@ import {formatTaipeiCreated,jsStatus,showActionFeedback,taipei} from "./../share
 import {val} from "./../data-loading.js";
 import {exportHistoricalBookings,searchHistoricalBookings,staffBookingMatches} from "./../staff-history.js";
 import {render} from "./../staff-layout.js";
+import {loadStaffAnalytics,readyStaffAnalytics} from "../staff/analytics.js";
 
 export async function handleStaffCalendar(ev,b,a,id){
 if(a==="pickup-calendar-prev"||a==="pickup-calendar-next"){
@@ -103,12 +104,14 @@ if(a==="pickup-calendar-prev"||a==="pickup-calendar-next"){
    showActionFeedback("已匯出目前篩選中的 "+records.length+" 筆預約資料，請妥善保護顧客資訊。","success");
    return true;
  }
+ if(a==="reload-analytics"){void loadStaffAnalytics();return true;}
  if(a==="export-analytics"){
-   const a=staffState.staffAnalytics;
-   if(!a||!Array.isArray(a.daily)){showActionFeedback("統計資料尚未載入","error");return true;}
+   const report=readyStaffAnalytics();
+   if(!report){showActionFeedback("目前區間的營運分析尚未完整載入。","error");return true;}
+   const a=report.data;
    const csv="\uFEFF日期,預約筆數,取號筆數,有效訂餐筆數,有效訂餐金額（NTD）\r\n"+a.daily.map(d=>[String(d.date).slice(0,10),Number(d.reservations||0),Number(d.tickets||0),Number(d.orders||0),Number(d.order_amount||0)].join(",")).join("\r\n");
    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
-   const link=document.createElement("a");link.href=url;link.download="LINE_"+routeState.slug+"_"+staffState.analyticsDays+"days.csv";
+   const link=document.createElement("a");link.href=url;link.download="LINE_"+report.slug+"_"+report.days+"days.csv";
    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
    return true;
  }
