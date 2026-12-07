@@ -458,3 +458,33 @@ main{max-width:1470px;margin:auto;padding:41px 42px 100px}
  #wfSchedulePrintSheet tr {break-inside:avoid}
  #wfSchedulePrintSheet th,#wfSchedulePrintSheet td {padding:4pt;border:1px solid #888;color:black;font-size:9pt;overflow-wrap:anywhere}
 }
+
+/* SCH-15: month dates stay selectable at phone widths, without shrinking shift text. */
+.schedule-week.wf-month-grid {grid-template-columns:repeat(7,minmax(0,1fr))}
+.wf-month-weekday {text-align:center;font-size:.8rem;font-weight:650;color:#52636e}
+.wf-month-grid .month-padding {opacity:.45}
+.wf-month-day {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px;
+ width:100%;min-height:36px;padding:4px 5px;border:1px solid transparent;border-radius:6px;
+ background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.wf-month-day strong {margin:0}
+.wf-month-day small {font-size:.72rem;font-weight:600;white-space:nowrap}
+.wf-month-day[aria-pressed="true"] {color:#053865;background:#e4f1ff;border-color:#296eb1}
+.wf-month-day:focus-visible {outline:2px solid #296eb1;outline-offset:-2px}
+@media(max-width:760px){
+ .schedule-week.wf-month-grid {gap:3px;overflow:visible}
+ .wf-month-grid .day {min-height:47px;padding:1px;min-width:0;border-radius:6px}
+ .wf-month-day {justify-content:center;align-content:center;min-height:44px;gap:0;padding:0}
+ .wf-month-day strong,.wf-month-day small {flex:0 0 100%;text-align:center;line-height:1.25}
+ .wf-month-day small {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+ .wf-month-grid .month-padding {text-align:center;padding-top:6px}
+ .wf-month-grid .wf-month-card-list {display:none}
+ #wfScheduleDetails .data-table:has(td[data-label]) {display:block;white-space:normal}
+ #wfScheduleDetails .data-table:has(td[data-label]) thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #wfScheduleDetails .data-table:has(td[data-label]) tbody {display:block}
+ #wfScheduleDetails .data-table tr:has(td[data-label]) {display:block;margin-bottom:10px;border:1px solid #e3ebed;
+  border-radius:8px;padding:8px}
+ #wfScheduleDetails td[data-label] {display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;min-width:0;
+  overflow-wrap:anywhere;white-space:normal}
+ #wfScheduleDetails td[data-label]::before {content:attr(data-label);font-size:.8rem;font-weight:600;color:#52636e;min-width:2.4rem}
+ #wfScheduleDetails td[data-label]:empty {display:none}
+}
