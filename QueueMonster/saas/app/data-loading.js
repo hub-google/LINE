@@ -27,6 +27,7 @@ import {searchHistoricalBookings} from "./staff-history.js";
 import {historyBookingReceipt} from "./history-booking-filters.js";
 import {loadBookingCalendar} from "./booking-calendar.js";
 import {loadStaffAnalytics} from "./staff/analytics.js";
+import {refreshStaffCustomerBook} from "./staff/customer-book.js";
 import {stopCrossQueueRealtime,syncCrossQueueRealtime} from "./cross-store.js";
 import {loadPickupData} from "./pickup-mode.js";
 import {refreshQueueProgress,stopQueueRealtime} from "./queue-progress.js";
@@ -51,7 +52,9 @@ export async function loadContext(){if(authReady())authState.context=await rpc("
 
 function customerDataDate(){return routeState.customerTab==="queue"?taipei():routeState.day}
 
-export async function load(){feedbackState.err="";try{
+export async function load(){
+ let customerBookContextLoaded=false;
+ feedbackState.err="";try{
 
  const s=await lineState.supa.auth.getSession();if(s.error)throw s.error;authState.session=s.data.session;
  if(routeState.view==="customer"&&!authState.session){
@@ -137,6 +140,7 @@ export async function load(){feedbackState.err="";try{
  ]);
  staffState.staff={...meta,...work,bookingPolicy:policy,reservations:(work.pending_reservations||[]).concat(work.processed_reservations||[]),
    tickets:(work.active_tickets||[]).concat(work.processed_tickets||[])};
+ customerBookContextLoaded=staffState.staffTab==="customers";
  if(staffState.staffTab==="menu"||(staffState.staffTab==="settings"&&staffState.settingsSection==="catalog"))staffState.staff.resourceContext=await rpc("so_staff_resource_context",{p_slug:routeState.slug});
  if(staffState.staffTab==="analytics")await loadStaffAnalytics();
  if(staffState.staffTab==="dashboard"&&["OWNER","MANAGER","PLATFORM"].includes(staffState.staff.role)){
@@ -153,10 +157,6 @@ export async function load(){feedbackState.err="";try{
     catch(error){console.warn("顧客首頁顯示設定讀取失敗",error);staffState.customerHomepageCopy=null;}
     try{staffState.staffAnnouncements=await rpc("so_staff_announcements",{p_slug:routeState.slug})||[];}
     catch(_e){staffState.staffAnnouncements=[];}
-  }
-  if(staffState.staffTab==="customers"){
-    try{staffState.staffCustomerBook=await rpc("so_staff_customer_book",{p_slug:routeState.slug})||[];}
-    catch(_e){staffState.staffCustomerBook=[];}
   }
 }
  else if(routeState.view==="staff")staffState.staff=null;
@@ -195,6 +195,7 @@ export async function load(){feedbackState.err="";try{
   }
   await loadPickupData();
  }catch(e){feedbackState.err=customerFacingError(e)}render();
+ if(customerBookContextLoaded)void refreshStaffCustomerBook(rpc,render);
  if(historyBookingReceipt())
    void searchHistoricalBookings(staffHistoryState.historicalBookingPage);
  if(routeState.view==="staff"&&staffState.staffTab==="calendar"&&staffState.staff)void loadBookingCalendar(calendarState.calendarPage);

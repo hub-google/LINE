@@ -1,14 +1,49 @@
 import {authState} from "../state/authState.js";
 import {routeState} from "../state/routeState.js";
 import {staffState} from "../state/staffState.js";
-import {authReady,btn,esc} from "../shared-ui.js";
+import {authReady,btn,esc,field} from "../shared-ui.js";
 
 const customerBookPageSize=40;
 const customerBookManagerRoles=["OWNER","MANAGER","PLATFORM"];
 let customerBookPageScope="",customerBookPage=1;
+let customerBookRead=null;
+
+function customerBookScope(){
+ const slug=routeState.slug,role=staffState.staff?.role;
+ if(routeState.view!=="staff"||staffState.staffTab!=="customers"||!authReady()||
+    !slug||staffState.staff?.tenant?.slug!==slug||!customerBookManagerRoles.includes(role))return "";
+ return JSON.stringify([slug,authState.session.user.id,role]);
+}
+
+export function currentStaffCustomerBookRows(){
+ const scope=customerBookScope();
+ return scope&&customerBookRead?.scope===scope&&customerBookRead.status==="ready"?customerBookRead.rows:[];
+}
+
+export function invalidateStaffCustomerBookRead(){
+ customerBookRead=null;
+}
+
+export async function refreshStaffCustomerBook(read,paint){
+ const scope=customerBookScope();
+ if(!scope)return;
+ const request=customerBookRead={scope,status:"loading",rows:[]};
+ const current=()=>customerBookRead===request&&customerBookScope()===scope;
+ paint();
+ try{
+  const rows=await read("so_staff_customer_book",{p_slug:routeState.slug});
+  if(!Array.isArray(rows))throw Error("Invalid customer book receipt");
+  if(!current())return;
+  request.rows=rows;request.status="ready";
+ }catch{
+  if(!current())return;
+  request.status="error";
+ }
+ paint();
+}
 
 function currentCustomerBookPage(rows){
- const merchant=JSON.stringify([routeState.slug,authState.session?.user?.id,staffState.staff?.role]);
+ const merchant=customerBookScope();
  if(customerBookPageScope!==merchant){customerBookPageScope=merchant;customerBookPage=1;}
  const pages=Math.max(1,Math.ceil(rows.length/customerBookPageSize));
  customerBookPage=Math.min(customerBookPage,pages);
@@ -32,15 +67,29 @@ function renderCustomerBookRows(rows){
   '<div class="scroll"><table class="rows"><tr><th>顧客</th><th>歷史預約</th><th>有效訂單</th><th>訂餐金額</th><th>未到店</th><th>狀態</th></tr>'+table+'</table></div>';
 }
 
-export function renderStaffCustomerBookTable(){
- return '<div id="staff-customer-book-table">'+renderCustomerBookRows(staffState.staffCustomerBook)+'</div>';
+export function renderStaffCustomerBook(){
+ const receipt=customerBookRead?.scope===customerBookScope()?customerBookRead:null;
+ if(receipt?.status==="error")return '<p class="alert" role="alert">暫時無法讀取顧客簿，請重新讀取。</p>'+
+   '<div class="staff-actionbar">'+btn("重新讀取顧客簿","reload-staff-customer-book","outline")+'</div>';
+ if(receipt?.status!=="ready")return '<p class="muted" role="status">正在讀取顧客簿…</p>';
+ const rows=receipt.rows;
+ if(!rows.length)return '<p class="muted">本店目前沒有預約或訂餐顧客資料。</p>';
+ const selected=rows.find(x=>x.id===staffState.customerFlagSelected)||rows[0];
+ staffState.customerFlagSelected=selected.id;
+ return '<div id="staff-customer-book-table">'+renderCustomerBookRows(rows)+'</div>'+
+  '<label for="customer-flag-picker">選擇顧客</label><select id="customer-flag-picker" class="field">'+
+   rows.map(x=>'<option value="'+esc(x.id)+'" '+(selected.id===x.id?"selected":"")+'>'+esc(x.name||"LINE 顧客")+' · '+esc(x.bookings)+' 筆預約'+(Number(x.no_shows)>0?" · 未到 "+esc(x.no_shows)+" 次":"")+'</option>').join("")+'</select>'+
+  field("顧客標籤（逗號分隔，最多 10 個）","customer-flag-tags",(selected.tags||[]).join("、"))+
+  '<label for="customer-flag-notes">服務備註（僅店家可看）</label><textarea class="field" id="customer-flag-notes" rows="3" maxlength="2000">'+esc(selected.notes||"")+'</textarea>'+
+  '<label class="checklist"><input id="customer-flag-blacklisted" type="checkbox" '+(selected.blacklisted?"checked":"")+'>標記黑名單／未到店警示</label>'+
+  '<label class="checklist"><input id="customer-flag-block" type="checkbox" '+(selected.block_new_bookings?"checked":"")+'>禁止此顧客建立新的預約</label>'+
+  '<div class="staff-actionbar">'+btn("儲存顧客標籤與限制","save-customer-flags","primary")+'</div>';
 }
 
 export function turnCustomerBookPage(action){
  if(!["customer-book-prev","customer-book-next"].includes(action))return false;
- if(routeState.view!=="staff"||staffState.staffTab!=="customers"||!authReady()||!customerBookManagerRoles.includes(staffState.staff?.role))return true;
  const panel=document.getElementById("staff-customer-book-table");
- const rows=staffState.staffCustomerBook;
+ const rows=currentStaffCustomerBookRows();
  if(!panel||!rows.length)return true;
  const pages=currentCustomerBookPage(rows),target=customerBookPage+(action==="customer-book-next"?1:-1);
  if(target<1||target>pages)return true;

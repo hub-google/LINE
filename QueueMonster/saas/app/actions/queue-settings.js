@@ -8,6 +8,7 @@ import {serviceUnitsState} from "../state/serviceUnitsState.js";
 import {queueSessionName} from "./../shared-ui.js";
 import {act,rpc,val} from "./../data-loading.js";
 import {render} from "./../staff-layout.js";
+import {currentStaffCustomerBookRows} from "../staff/customer-book.js";
 
 export async function handleQueueSettings(ev,b,a,id){
 if(a==="noop-queue-session"){return true;}
@@ -30,11 +31,12 @@ if(a==="noop-queue-session"){return true;}
   }
   if(a==="save-customer-flags"){
    await act(async()=>{
-     if(!staffState.customerFlagSelected)throw Error("請先選擇本店顧客");
+     const picker=routeState.$("customer-flag-picker");
+     if(!picker?.value||!currentStaffCustomerBookRows().some(row=>row.id===picker.value))throw Error("請先選擇本店顧客");
      const tags=val("customer-flag-tags").split(/[,，、;；\n]+/).map(x=>x.trim()).filter(Boolean);
      if(tags.length>10)throw Error("最多十個顧客標籤");
      await rpc("so_staff_set_customer_flag",{
-       p_slug:routeState.slug,p_user_id:staffState.customerFlagSelected,p_notes:val("customer-flag-notes"),p_tags:tags,
+       p_slug:routeState.slug,p_user_id:picker.value,p_notes:val("customer-flag-notes"),p_tags:tags,
        p_blacklisted:!!routeState.$("customer-flag-blacklisted")?.checked,
        p_block_new_bookings:!!routeState.$("customer-flag-block")?.checked
      });

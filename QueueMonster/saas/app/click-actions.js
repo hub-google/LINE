@@ -21,7 +21,7 @@ import {handleCrossStoreActions} from "./actions/cross-store-actions.js";
 import {handleQueueLineActions} from "./actions/queue-line-actions.js";
 import {handleStaffQueueActions} from "./actions/staff-queue-actions.js";
 import {handlePickupAction} from "./pickup-mode.js";
-import {turnCustomerBookPage} from "./staff/customer-book.js";
+import {currentStaffCustomerBookRows,invalidateStaffCustomerBookRead,refreshStaffCustomerBook,turnCustomerBookPage} from "./staff/customer-book.js";
 
 
 
@@ -30,7 +30,7 @@ import {merchantClearLogo,merchantSetAccent} from "./merchant-brand.js";
 import {dismissActionFeedback,showActionFeedback} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 import {availableUnits} from "./service-units.js";
-import {load} from "./data-loading.js";
+import {load,rpc} from "./data-loading.js";
 import {refreshQueueProgress,stopQueueRealtime} from "./queue-progress.js";
 import {returnToCustomerHistory} from "./customer-detail.js";
 import {refreshCrossStoreOverview,stopCrossQueueRealtime} from "./cross-store.js";
@@ -42,9 +42,9 @@ document.addEventListener("click",async ev=>{
  const historyLink=ev.target.closest("a[data-customer-history-id]");
  if(historyLink){
    ev.preventDefault();
-   if(routeState.view!=="staff"||!["settings","customers"].includes(staffState.staffTab)||feedbackState.busy)return;
+   if(feedbackState.busy)return;
    const userId=historyLink.dataset.customerHistoryId||"";
-   const match=staffState.staffCustomerBook.find(x=>x.id===userId);
+   const match=currentStaffCustomerBookRows().find(x=>x.id===userId);
    if(!match)return;
    staffHistoryState.customerHistoryUserId=userId;staffHistoryState.customerHistoryName=match.name||"LINE 顧客";
    staffHistoryState.customerHistoryPage=1;staffHistoryState.customerHistoryData=null;staffHistoryState.customerHistoryError="";
@@ -112,6 +112,7 @@ document.addEventListener("click",async ev=>{
    }
    if(v==="staff"){
      if(!["dashboard","bookings","queue","orders","calendar","analytics","customers","members","settings","units","menu","branches"].includes(tab))return;
+     if(staffState.staffTab==="customers"&&tab!=="customers")invalidateStaffCustomerBookRead();
      staffState.staffTab=tab;
      if(tab==="settings")staffState.settingsSection="profile";
      const url=new URL(location.href);
@@ -139,6 +140,7 @@ document.addEventListener("click",async ev=>{
  const a=b.dataset.act,id=b.dataset.id;
  if(!a)return;
  if(turnCustomerBookPage(a))return;
+ if(a==="reload-staff-customer-book"){void refreshStaffCustomerBook(rpc,render);return;}
  if(a==="detail-history"){
    returnToCustomerHistory();stopQueueRealtime();render();void refreshCrossStoreOverview();return;
  }

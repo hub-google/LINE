@@ -111,7 +111,6 @@ bookingState.bookingConfirmationKey="";
 staffState.announcementEditId="";
 staffState.staffAnnouncements=[];
 routeState.customerAnnouncements=[];
-staffState.staffCustomerBook=[];
 staffState.customerFlagSelected="";
 staffHistoryState.customerHistoryUserId="";
 staffHistoryState.customerHistoryName="";

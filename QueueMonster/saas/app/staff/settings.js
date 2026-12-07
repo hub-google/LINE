@@ -11,7 +11,7 @@ import {box,btn,esc,field,tag} from "../shared-ui.js";
 import {merchantProfileFields,merchantOperatingFields} from "../merchant-brand.js";
 import {unitSettingsPanel} from "../service-units.js";
 import {renderStaffMenu} from "./menu.js";
-import {renderStaffCustomerBookTable} from "./customer-book.js";
+import {renderStaffCustomerBook} from "./customer-book.js";
 import {renderPickupSettings,pickupState,currentStaffPickupEnabled} from "../pickup-mode.js";
 import {renderStaffBranches} from "./branches.js";
 import {renderOaSettings} from "./oa-settings.js";
@@ -47,8 +47,6 @@ function serviceLink(kind,label,enabled){
 
 export function renderStaffSettings({t,isManager,html,customersOnly=false}){
   const policy=staffState.staff.bookingPolicy||{};
-  const selectedFlag=staffState.staffCustomerBook.find(x=>x.id===staffState.customerFlagSelected)||staffState.staffCustomerBook[0]||null;
-  if(selectedFlag)staffState.customerFlagSelected=selectedFlag.id;
   const serviceModules=t.modules||{};
   const pickupEnabled=currentStaffPickupEnabled();
   const cards=[
@@ -86,18 +84,9 @@ export function renderStaffSettings({t,isManager,html,customersOnly=false}){
     '<p class="small">預設開啟。顧客會先看到預約內容，再決定是否真正送出。</p>'+
     '<label class="checklist"><input id="policy-confirm-required" type="checkbox" '+(policy.require_confirmation!==false?"checked":"")+'>送出前顯示確認卡</label>'+
     '<div style="margin-top:14px">'+btn("儲存二次確認設定","save-booking-confirmation","primary")+'</div>'):"")],
-["customers",(isManager?box("顧客簿、未到店紀錄與黑名單",
+["customers",(customersOnly&&isManager?box("顧客簿、未到店紀錄與黑名單",
     '<p class="small">本店將已驗證的同一 LINE 身分之預約與訂餐資料合併計算；未驗證的同名或電話不會自動合併。黑名單可只記錄警示，也可選擇禁止新的預約。</p>'+
-    (staffState.staffCustomerBook.length?
-      renderStaffCustomerBookTable()+
-      '<label for="customer-flag-picker">選擇顧客</label><select id="customer-flag-picker" class="field">'+
-        staffState.staffCustomerBook.map(x=>'<option value="'+esc(x.id)+'" '+(selectedFlag?.id===x.id?"selected":"")+'>'+esc(x.name||"LINE 顧客")+' · '+esc(x.bookings)+' 筆預約'+(Number(x.no_shows)>0?" · 未到 "+esc(x.no_shows)+" 次":"")+'</option>').join("")+'</select>'+
-      field("顧客標籤（逗號分隔，最多 10 個）","customer-flag-tags",(selectedFlag?.tags||[]).join("、"))+
-      '<label for="customer-flag-notes">服務備註（僅店家可看）</label><textarea class="field" id="customer-flag-notes" rows="3" maxlength="2000">'+esc(selectedFlag?.notes||"")+'</textarea>'+
-      '<label class="checklist"><input id="customer-flag-blacklisted" type="checkbox" '+(selectedFlag?.blacklisted?"checked":"")+'>標記黑名單／未到店警示</label>'+
-      '<label class="checklist"><input id="customer-flag-block" type="checkbox" '+(selectedFlag?.block_new_bookings?"checked":"")+'>禁止此顧客建立新的預約</label>'+
-      '<div class="staff-actionbar">'+btn("儲存顧客標籤與限制","save-customer-flags","primary")+'</div>':
-      '<p class="muted">本店目前沒有預約或訂餐顧客資料。</p>')):"")],
+    renderStaffCustomerBook()):"")],
 ["public",(isManager?box("門市公告與照片",
     '<p class="small">公告最多可放 8 張照片，可直接選擇裝置內的圖片上傳，也可以貼公開 HTTPS 圖片網址。</p>'+
     (staffState.staffAnnouncements.length?staffState.staffAnnouncements.map(a=>

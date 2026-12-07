@@ -41,9 +41,10 @@ test("FR-108/109 manager UI can inspect and update customer flags",()=>{
 test("customer book pagination keeps history available beyond the first page without reloading the editor",()=>{
  const pager=readFileSync(new URL("../saas/app/staff/customer-book.js",import.meta.url),"utf8");
  const settings=readFileSync(new URL("../saas/app/staff/settings.js",import.meta.url),"utf8");
- assert.match(settings,/staffState\.staffCustomerBook\.length\?\s*renderStaffCustomerBookTable\(\)/);
+ assert.match(settings,/customersOnly&&isManager\?box\("顧客簿、未到店紀錄與黑名單",[\s\S]*?renderStaffCustomerBook\(\)/);
  assert.match(pager,/rows\.slice\(start,start\+customerBookPageSize\)[\s\S]*?data-customer-history-id/);
- assert.match(pager,/staffState\.staffTab!=="customers"\|\|!authReady\(\)\|\|!customerBookManagerRoles\.includes\(staffState\.staff\?\.role\)/);
+ assert.match(pager,/staffState\.staffTab!=="customers"\|\|!authReady\(\)[\s\S]*?staffState\.staff\?\.tenant\?\.slug!==slug\|\|!customerBookManagerRoles\.includes\(role\)/);
  assert.match(pager,/panel\.innerHTML=renderCustomerBookRows\(rows\)/);
- assert.doesNotMatch(pager,/\brpc\(|\bload\(|\brender\(\)/);
+ const handler=pager.slice(pager.indexOf("export function turnCustomerBookPage"));
+ assert.doesNotMatch(handler,/\b(?:rpc|load|render|refreshStaffCustomerBook)\(/);
 });
