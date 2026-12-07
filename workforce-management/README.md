@@ -19,6 +19,17 @@
 
 換班尚非可完整交付的流程。後續需讓同事明確分享一筆班，再由當事人和主管同意；不能用員工編號查看同事班表。測試站是共享示範入口，**請勿輸入真實個資、病情、薪資或憑證**；不要用實際企業帳號照著測試腳本寫入。
 
+## 真實環境驗收｜2026-12-07 12:07（台灣時間）
+
+[真實驗收 Run #47746838250](https://github.com/hub-google/LINE/actions/runs/47746838250) 成功；[MAIN 2ba9e87](https://github.com/hub-google/LINE/commit/2ba9e872baee4aef4d827f3adf9f017964741218)。
+
+- 36 個實際驗收步驟通過（包含準備與權限檢查，不等於 36 個獨立 PRD 情境）。使用已部署 GitHub Pages、真實 Supabase Auth 與隔離測試企業，不攔截或模擬 API。
+- 實際驗證：企業建立、主管與員工登入、角色隔離、排休核准及截止規則、請假駁回與核准、取消、改期、加班、站內通知範圍、排班發布、停用與復職、補卡原始紀錄保護及 CSV 匯出。
+- [截圖與逐步結果 Artifact](https://github.com/hub-google/LINE/actions/runs/47746838250/artifacts/16027464157)：28 張實際瀏覽器截圖、result.json；原始 Artifact 保留 7 天。結果檔確認測試企業及 3 個 Auth 帳號清理全部通過。
+- 兩次先前真實驗收失敗分別為測試腳本未操作待審日期查詢與未填駁回原因，已修正腳本並重驗通過。沒有以跳過案例或模擬回應替代。
+- 尚未完成：員工主動分享班次與指定同事同意的換班流程、實際四類打卡完整旅程、實機 GPS／QR、LINE 真實送達、完整跨企業及多層主管角色驗收、月結／備份還原／壓力測試等。請以逐項驗收矩陣為準，不能宣稱 127 項全部完成。
+- 本次僅 MAIN 驗收與測試資料操作，未更新 release 或 Cloudflare 正式站。
+
 ## 本輪驗收｜2026-12-07
 
 程式基準：[MAIN 4e9b494](https://github.com/hub-google/LINE/commit/4e9b494b2e6604efd7c9c00e06f90357ecc0a67a)；[測試部署 #325](https://github.com/hub-google/LINE/actions/runs/47734114456) 通過，測試網頁與 MINI 版本一致。本輪未改正式站、共用資料庫或 LINE 發送設定。
