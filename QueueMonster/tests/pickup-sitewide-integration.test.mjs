@@ -12,7 +12,10 @@ test("pickup uses the original merchant settings, menu, tenant and live customer
  const pickup=source("saas/app/pickup-mode.js"),staff=source("saas/app/staff/settings.js");
  assert.match(pickup,/so_pickup_place/);
  assert.match(pickup,/so_pickup_staff/);
- assert.match(pickup,/so_pickup_history/);
+ const pickupHistory=source("saas/app/staff/pickup-order-history.js");
+ assert.match(pickupHistory,/rpc\("so_pickup_history",\{p_slug:routeState.slug,p_page:requestedPage,p_filter:requestedFilter\}/);
+ assert.match(pickupHistory,/activeRequest!==request\|\|historyScope\(\)!==scope/);
+ assert.match(pickup,/loadPickupOrderHistory\(\{initialRender:false\}\)/);
  assert.match(pickup,/so_pickup_save_capacity_settings/);
  assert.match(staff,/set-service-pickup/);
  assert.match(source("saas/app/actions/merchant-admin.js"),/so_set_all_merchant_services/);

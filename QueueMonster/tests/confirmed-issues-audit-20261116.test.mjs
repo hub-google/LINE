@@ -38,7 +38,9 @@ test("B03: verified historical records are available from formerly active mercha
 });
 
 test("O04: active pickup orders stay on the active worklist, history defaults to closed",()=>{
- assert.match(pickup,/historyFilter:"closed"/);
- assert.match(pickup,/const history=orders\.filter\(o=>\["PICKED_UP","REJECTED","CANCELLED"\]\.includes\(o\.status\)\)/);
+ const history=read("../saas/app/staff/pickup-order-history.js");
+ assert.match(history,/const initial=Object\.freeze\(\{filter:"closed",page:1/);
+ assert.match(pickup,/active=orders\.filter\(o=>!\["PICKED_UP","REJECTED","CANCELLED"\]\.includes\(o\.status\)\)/);
+ assert.match(pickup,/history\.orders\.map\(card\)/);
  assert.match(pickup,/choose\("all","全部"\)/);
 });

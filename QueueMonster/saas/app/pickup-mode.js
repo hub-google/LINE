@@ -14,12 +14,13 @@ import {couponState,renderCouponCustomer,renderCouponAdmin,loadCouponAdmin,handl
 import {pickupStatusLabel} from "./customer-service-status.js";
 export {pickupStatusLabel};
 import {pickupChime} from "./pickup-alerts.js";
+import {loadPickupOrderHistory,pickupOrderHistory} from "./staff/pickup-order-history.js";
 
 // The existing store, LINE identity and so_menu_items catalogue remain the source of truth.
 // This module owns only pickup-specific presentation and form state.
 export const pickupState={
   customer:null,staff:null,customerSlug:"",staffSlug:"",
-  day:"",slot:"",method:"scheduled",cart:{},note:"",requestId:"",history:null,historyPage:1,historyFilter:"closed",customerHistory:null,customerHistoryPage:1,phoneType:"mobile",phone:"",phoneArea:"02",phoneLocal:"",confirming:false,configuringItemId:"",groupId:"",groupData:null,soundOn:false,soundSeen:null,repeatCustomers:null,kitchenMode:false
+  day:"",slot:"",method:"scheduled",cart:{},note:"",requestId:"",customerHistory:null,customerHistoryPage:1,phoneType:"mobile",phone:"",phoneArea:"02",phoneLocal:"",confirming:false,configuringItemId:"",groupId:"",groupData:null,soundOn:false,soundSeen:null,repeatCustomers:null,kitchenMode:false
 };
 const pickupContactPhone=()=>pickupState.phoneType==="landline"?pickupState.phoneArea+pickupState.phoneLocal:pickupState.phone;
 const validPickupContactPhone=()=>isValidTaiwanPhoneParts(pickupState.phoneType,pickupState.phone,pickupState.phoneArea,pickupState.phoneLocal);
@@ -73,8 +74,7 @@ export async function loadPickupData(){
         if(fresh.length&&pickupState.soundOn)void pickupChime().catch(error=>console.warn("接單提示音無法播放",error));
       }
       pickupState.soundSeen=current;
-      try{pickupState.history=await rpc("so_pickup_history",{p_slug:routeState.slug,p_page:pickupState.historyPage,p_filter:pickupState.historyFilter});}
-      catch(err){console.warn("訂餐歷史暫時不可用",err);pickupState.history=null;}
+      void loadPickupOrderHistory({initialRender:false});
     }
     if(staffState.staffTab==="customers"
        && ["OWNER","MANAGER","PLATFORM"].includes(staffState.staff?.role)){
@@ -263,7 +263,6 @@ export function renderStaffPickup(){
  if(!d)return box("取餐訂單",'<p class="muted">目前無法讀取取餐訂單，請重新整理。</p>');
  // 停用訂餐僅阻止新增訂單，不隱藏既有訂單或歷史紀錄。
  const orders=d.orders||[],active=orders.filter(o=>!["PICKED_UP","REJECTED","CANCELLED"].includes(o.status));
- const history=orders.filter(o=>["PICKED_UP","REJECTED","CANCELLED"].includes(o.status));
  const canUpdate=d.can_update!==false;
  const staffStatusText={NEW:"待接單",ACCEPTED:"已接單",PREPARING:"製作中",
    READY:"已完成待取",PICKED_UP:"已取餐",REJECTED:"店家已取消訂單",CANCELLED:"已取消"};
@@ -285,8 +284,9 @@ export function renderStaffPickup(){
   (o.status==="ACCEPTED"?action(o,"開始製作","PREPARING",!o.can_prepare):"")+
   (o.status!=="CANCELLED"?action(o,"更正為顧客取消","CANCELLED"):"")+
   (o.status!=="NEW"?action(o,"恢復待接單","NEW"):"")+'</div></details>':"")+'</div>';
- const h=pickupState.history||{},past=h.orders||[],maxPage=Math.max(1,Math.ceil(Number(h.total||0)/25));
- const choose=(f,label)=>btn(label,"pickup-history-filter",pickupState.historyFilter===f?"primary":"outline",'data-filter="'+f+'"');
+ const {data:history,filter,page,status:historyStatus}=pickupOrderHistory();
+ const maxPage=history?Math.max(1,Math.ceil(history.total/history.page_size)):0;
+ const choose=(f,label)=>btn(label,"pickup-history-filter",filter===f?"primary":"outline",'data-filter="'+f+'" aria-pressed="'+(filter===f)+'"');
  const toolbar='<div class="staff-actionbar" style="margin:12px 0">'+
    btn(pickupState.soundOn?"關閉接單提示音":"開啟接單提示音","pickup-sound-toggle",
       pickupState.soundOn?"primary":"outline")+
@@ -315,12 +315,15 @@ export function renderStaffPickup(){
   '<p class="small">依約定取餐時間排序。可切換接單、已完成待取或取消訂單；誤操作可以更正，所有變更均保留稽核紀錄。</p>'+
   '<p><strong>待處理 '+active.length+' 筆</strong></p>'+
   (active.length?active.map(card).join(""):'<p class="muted">目前沒有待處理訂單。</p>')+
-  '<details class="pickup-history-panel" open><summary>歷史訂單（'+Number(h.total??history.length)+' 筆，可更正狀態）</summary>'+
+  '<details class="pickup-history-panel" open><summary>歷史訂單'+(history?'（'+history.total+' 筆'+(canUpdate?'，可更正狀態':'')+'）':"")+'</summary>'+
   '<div class="staff-actionbar" style="margin-top:12px">'+choose("all","全部")+choose("active","進行中")+choose("closed","已結束")+'</div>'+
-  (past.length?past.map(card).join(""):'<p class="muted">目前沒有符合條件的訂單。</p>')+
-  '<div class="staff-actionbar">'+btn("上一頁","pickup-history-page","outline",'data-page="'+(pickupState.historyPage-1)+'"'+(pickupState.historyPage<=1?' disabled':''))+
-  '<span>第 '+pickupState.historyPage+'／'+maxPage+' 頁</span>'+
-  btn("下一頁","pickup-history-page","outline",'data-page="'+(pickupState.historyPage+1)+'"'+(pickupState.historyPage>=maxPage?' disabled':''))+'</div></details>');
+  (historyStatus==="error"?'<p class="alert" role="alert">暫時無法讀取歷史訂單。</p>'+
+   '<div class="staff-actionbar">'+btn("重新查詢歷史訂單","pickup-history-retry","outline")+'</div>':
+   history?(history.orders.length?history.orders.map(card).join(""):'<p class="muted">目前沒有符合條件的訂單。</p>')+
+    '<div class="staff-actionbar">'+btn("上一頁","pickup-history-page","outline",'data-page="'+(page-1)+'"'+(page<=1?' disabled':''))+
+    '<span>第 '+page+'／'+maxPage+' 頁</span>'+
+    btn("下一頁","pickup-history-page","outline",'data-page="'+(page+1)+'"'+(page>=maxPage?' disabled':''))+'</div>':
+    '<p class="muted" role="status">正在查詢歷史訂單…</p>')+'</details>');
 
 }
 export function renderPickupLoyalCustomers(){
@@ -417,13 +420,16 @@ export async function handlePickupAction(ev,b,a,id){
     return true;
  }
  if(a==="pickup-history-page"){
-  const page=Number(b.dataset.page),max=Math.max(1,Math.ceil(Number(pickupState.history?.total||0)/25));
-  if(Number.isInteger(page)&&page>=1&&page<=max){pickupState.historyPage=page;await load();}
+  const {data}=pickupOrderHistory();
+  const page=Number(b.dataset.page);
+  if(data&&Number.isInteger(page)&&page>=1&&page<=Math.ceil(data.total/data.page_size))void loadPickupOrderHistory({page});
   return true;
  }
  if(a==="pickup-history-filter"){
-  if(!["all","active","closed"].includes(b.dataset.filter))return true;
-  pickupState.historyFilter=b.dataset.filter;pickupState.historyPage=1;await load();return true;
+  void loadPickupOrderHistory({filter:b.dataset.filter,page:1});return true;
+ }
+ if(a==="pickup-history-retry"){
+  void loadPickupOrderHistory();return true;
  }
  if(a==="pickup-review"){
    if(!validPickupContactPhone()){window.alert(pickupState.phoneType==="mobile"?"請輸入 09 開頭、10 碼的台灣手機號碼":"市話區碼與電話號碼格式錯誤，請依區碼確認位數及號碼開頭");return true;}
