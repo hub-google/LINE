@@ -55,11 +55,12 @@ try{
        return {data:{code:args.p_code,discount:20,estimated_payable:args.p_estimated_total-20}};
       case 'so_pickup_place_with_coupon':
       case 'so_pickup_place_phone':{
-       if(args.p_note==='餐點 B 店家已售完')return {error:{message:'此餐點已售完，請重新選擇'}};
        const existing=qa.orders.find(order=>order.request===args.p_request_id);
        if(existing)return {data:{id:existing.id,number:existing.number,existing:true}};
+       if(args.p_coupon_code&&qa.orders.some(order=>order.coupon===args.p_coupon_code))return {error:{message:'你已使用過此優惠碼'}};
+       if(args.p_note==='餐點 B 店家已售完')return {error:{message:'此餐點已售完，請重新選擇'}};
        const total=args.p_items.reduce((sum,row)=>sum+row.qty*80,0)-(args.p_coupon_code==='SAVE20'?20:0);
-       const order={request:args.p_request_id,id:'00000000-0000-4000-8000-00000000000'+(qa.orders.length+1),number:'P-00'+(qa.orders.length+1),status:'NEW',created_at:new Date().toISOString(),total,items:[{name:'鮮蝦飯',qty:args.p_items[0].qty}]};
+       const order={request:args.p_request_id,coupon:args.p_coupon_code,id:'00000000-0000-4000-8000-00000000000'+(qa.orders.length+1),number:'P-00'+(qa.orders.length+1),status:'NEW',created_at:new Date().toISOString(),total,items:[{name:'鮮蝦飯',qty:args.p_items[0].qty}]};
        qa.orders.push(order);
        return mode==='no-receipt'?{data:{number:order.number}}:{error:{message:'fixture response timeout'}};
       }
@@ -92,14 +93,16 @@ try{
    assert.equal(await p.evaluate(()=>qa.orders.length),1);
    assert.equal(await note.inputValue(),'餐點 A 請勿加辣','an uncertain response must not erase original intent');
    await send('餐點 B 店家已售完');
-   await p.locator('#action-feedback').getByText(/此餐點已售完/).waitFor();
+   await p.locator('#action-feedback').getByText(mode==='coupon'?/你已使用過此優惠碼/:/此餐點已售完/).waitFor();
    await send('餐點 A 請勿加辣');
    await p.waitForFunction(()=>qa.calls.filter(row=>row.name==='so_pickup_place_with_coupon'||row.name==='so_pickup_place_phone').length===3);
    const [a,b,retry]=await placements();
    assert.ok(a.p_request_id&&b.p_request_id&&retry.p_request_id);
    assert.notEqual(a.p_request_id,b.p_request_id,'a modified order must have its own ID');
    const persisted=await p.evaluate(()=>qa.orders.length);
-   assert.equal(retry.p_request_id,a.p_request_id,'same order used a new ID and left '+persisted+' rows in the fixture store');
+   assert.equal(retry.p_request_id,a.p_request_id,mode==='coupon'?
+    'new request ID could not recover the original order because the prior use consumed this coupon':
+    'same order used a new ID and left '+persisted+' rows in the fixture store');
    assert.equal(await p.evaluate(()=>qa.orders.length),1,'a stored order with a lost reply must not be created again');
    assert.equal(retry.p_coupon_code,mode==='coupon'?'SAVE20':undefined);
    await p.locator('#action-feedback').getByText(/已找到先前的取餐訂單.*未重複下單/).waitFor();
