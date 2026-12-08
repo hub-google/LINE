@@ -8,7 +8,7 @@ import {normalizeBookingPhone} from "./../customer-booking.js";
 import {customerNoticeSuffix,sendLineNotice,lineReplyHandoff} from "./../line-session.js";
 import {downloadReservationIcs} from "./../calendar-export.js";
 import {openBookingReceipt} from "./../customer-records.js";
-import {beginBookingEdit,finishManageLink} from "./../booking-edit.js";
+import {beginBookingEdit,confirmedEditSlot,fetchBookingEditSlots,finishManageLink} from "./../booking-edit.js";
 import {render} from "./../staff-layout.js";
 
 export async function handleBookingRecordActions(ev,b,a,id){
@@ -52,6 +52,7 @@ if(a==="edit-book-contact"){
  if(a==="booking-receipt"){openBookingReceipt(id);return true;}
  if(a==="receipt-close"){document.getElementById("booking-receipt-overlay")?.remove();return true;}
  if(a==="receipt-print"){window.print();return true;}
+ if(a==="retry-book-edit-slots"){await fetchBookingEditSlots();return true;}
  if(a==="edit-book"){await beginBookingEdit(id);return true;}
  if(a==="close-book-edit"){bookingState.editingBookingId="";finishManageLink();render();return true;}
  if(a==="save-book-edit"){
@@ -62,8 +63,9 @@ if(a==="edit-book-contact"){
   }
   const record=(customerState.customer?.my_reservations||[]).find(x=>x.id===bookingId);
   const sessionMode=!!record?.session_id;
-  const targetSession=sessionMode?(bookingState.editSlots||[]).find(x=>x.id===targetTime):null;
-  if(sessionMode&&!targetSession){showActionFeedback("請選擇有效的預約場次","error");return true;}
+  const slot=confirmedEditSlot(targetDate,targetTime);
+  if(!record||record.status!=="CONFIRMED"||!slot){showActionFeedback("請先查詢並選擇有效的預約時段","error");return true;}
+  const targetSession=sessionMode?slot:null;
   await act(async()=>{
     const result=await rpc(sessionMode?"so_customer_edit_session_booking":"so_customer_edit_booking_with_items",
       sessionMode?{p_slug:routeState.slug,p_booking_id:bookingId,p_session_id:targetTime,p_party:party,p_items:bookingState.editChosenItems.slice()}:

@@ -6,7 +6,16 @@ import {routeState} from "./state/routeState.js";
 import {btn,esc,field,menuSelectSection,showActionFeedback,taipei} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 import {rpc} from "./data-loading.js";
-let editSlotRequest=0;
+let editSlotRequest=0,editSlotReceipt=null,editSlotFailure="";
+function editScope(){
+ return JSON.stringify([routeState.view,routeState.slug,authState.session?.user?.id,
+   bookingState.manageMode,bookingState.editingBookingId,bookingState.editDate]);
+}
+export function confirmedEditSlot(targetDate,targetValue){
+ if(!editSlotReceipt||editSlotReceipt.scope!==editScope()||routeState.view!=="customer"||
+    bookingState.manageMode!=="edit"||targetDate!==bookingState.editDate)return null;
+ return bookingState.editSlots?.find(slot=>(editSlotReceipt.sessionMode?slot.id:slot.time)===targetValue)||null;
+}
 
 export function finishManageLink(){
  bookingState.manageKind="";bookingState.manageItem="";bookingState.manageMode="view";
@@ -37,13 +46,15 @@ export async function fetchBookingEditSlots(){
    actor===authState.session?.user?.id&&bookingState.manageMode==="edit"&&
    bookingState.editingBookingId===id&&bookingState.editDate===lookup;
  if(!record||!actor||!isCurrent())return;
- bookingState.editLoading=true;bookingState.editSlots=null;render();
+ const scope=editScope();
+ editSlotReceipt=null;editSlotFailure="";bookingState.editLoading=true;bookingState.editSlots=null;render();
  try{
    const sessionMode=!!record.session_id;
    const viewData=await rpc(sessionMode?"so_unit_config":"so_public_state",
      {p_slug:merchant,p_date:lookup});
    if(!isCurrent())return;
    if(sessionMode){
+     if(!Array.isArray(viewData?.units)||!Array.isArray(viewData?.sessions))throw Error("場次清單不完整");
      const units=new Map((viewData.units||[]).filter(u=>u.active).map(u=>[u.id,u]));
      bookingState.editSlots=(viewData.sessions||[]).filter(s=>s.active&&units.has(s.unit_id)&&
        Date.parse(s.date+"T"+s.start+":00+08:00")>Date.now()).map(s=>({
@@ -53,10 +64,14 @@ export async function fetchBookingEditSlots(){
          available:Math.max(0,Number(s.capacity)-Number(s.booked||0)+
            (s.id===record.session_id?Number(record.party):0))
        }));
-   }else bookingState.editSlots=viewData.slots||[];
+   }else{
+     if(!Array.isArray(viewData?.slots))throw Error("時段清單不完整");
+     bookingState.editSlots=viewData.slots;
+   }
+   editSlotReceipt={scope,sessionMode};
    if(!bookingState.editSlots.some(s=>(sessionMode?s.id:s.time)===bookingState.editTime))bookingState.editTime="";
  }catch(e){
-   if(isCurrent())showActionFeedback("無法取得可預約時段："+(e.message||String(e)),"error");
+   if(isCurrent())editSlotFailure=scope;
  }finally{
    if(isCurrent()){bookingState.editLoading=false;render();}
  }
@@ -85,10 +100,11 @@ export function editBookingForm(record){
   '<div>'+field("預約日期","edit-book-date",bookingState.editDate,"date",'min="'+taipei()+'" max="'+(sessionMode?dateInNinetyDays():dateInThirtyDays())+'"')+'</div>'+
   '<div>'+field("預約人數","edit-book-party",bookingState.editParty,"number",'min="1" max="20"')+'</div></div>'+
   '<label for="edit-book-time">'+(sessionMode?'預約場次':'預約時間')+'</label>'+
-  (bookingState.editLoading?'<p class="muted">正在讀取可預約時段…</p>':
+  (bookingState.editLoading?'<p class="muted" role="status">正在讀取可預約時段…</p>':
+   editSlotFailure===editScope()?'<p class="alert" role="alert">暫時無法查詢可預約時段。尚未更改您的預約。</p>'+btn("重新查詢時段","retry-book-edit-slots","outline"):
    '<select id="edit-book-time" class="field"><option value="">請選擇時段</option>'+choices+'</select>')+
   menuSelectSection(customerState.customer?.tenant?.menu_booking_mode||"DISABLED",customerState.customer?.menu_items||[],bookingState.editChosenItems,"edit")+
   '<p class="staff-help">修改後會再次確認名額，預約編號維持不變，並發送更新通知。</p>'+
-  '<div class="staff-actionbar">'+btn("儲存預約修改","save-book-edit","primary",!bookingState.editTime||bookingState.editLoading?'disabled':'')+
+  '<div class="staff-actionbar">'+btn("儲存預約修改","save-book-edit","primary",!confirmedEditSlot(bookingState.editDate,bookingState.editTime)?'disabled':'')+
   btn("返回","close-book-edit","outline")+'</div></div>';
 }

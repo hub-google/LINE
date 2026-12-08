@@ -127,3 +127,17 @@ test("headquarters arriving from generic merchant guide can choose a store",()=>
  assert.match(staff,/href="\.\/\?view=platform">前往總部企業列表/);
  assert.match(staff,/選擇要管理的門市/);
 });
+
+
+test("C04 failed reschedule availability cannot enable save until scoped retry succeeds",async()=>{
+ const result=await (async(s)=>{
+let fails=true;const route={view:"customer",slug:"qa-shop"},auth={session:{user:{id:"actor"}}},b={manageMode:"edit",editingBookingId:"r",editDate:"2026-12-09",editTime:"13:00",editParty:2,editChosenItems:[]};
+const r={id:"r",day:b.editDate,time:b.editTime,party:2,status:"CONFIRMED"};
+const m=new Function("routeState","authState","bookingState","customerState","rpc","render","btn","esc","field","menuSelectSection","showActionFeedback","taipei",s.split("\n").filter(l=>!l.startsWith("import ")).join("\n").replaceAll("export ","")+"\nreturn {fetchBookingEditSlots,editBookingForm,slot:typeof confirmedEditSlot==='function'?confirmedEditSlot:null};")(route,auth,b,{customer:{my_reservations:[r]}},async()=>{if(fails)throw Error("offline");return {slots:[{time:"13:00",available:6}]};},()=>{},(_a,action,_b,attrs)=>action+(attrs||""),String,()=>"",()=>"",()=>{},()=>"2026-12-08");
+await m.fetchBookingEditSlots();const before=m.editBookingForm(r);fails=false;await m.fetchBookingEditSlots();const after=m.editBookingForm(r),exact=!!m.slot?.(b.editDate,"13:00");route.slug="other";return {saveBlocked:before.includes("save-book-editdisabled"),retry:before.includes("retry-book-edit-slots"),saveAfter:!after.includes("save-book-editdisabled"),exact,stale:!!m.slot?.(b.editDate,"13:00"),date:b.editDate,time:b.editTime,party:b.editParty};
+})(source("booking-edit.js"));
+ assert.deepEqual(result,{saveBlocked:true,retry:true,saveAfter:true,exact:true,stale:false,date:"2026-12-09",time:"13:00",party:2});
+ const actions=source("actions/booking-record-actions.js");
+ assert.ok(actions.includes('await fetchBookingEditSlots();'));
+ assert.ok(actions.includes('const slot=confirmedEditSlot(targetDate,targetTime);'));
+});
