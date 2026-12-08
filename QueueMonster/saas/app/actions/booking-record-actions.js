@@ -35,18 +35,27 @@ if(a==="edit-book-contact"){
  }
  if(a==="close-book-contact"){document.getElementById("booking-contact-overlay")?.remove();return true;}
  if(a==="save-book-contact"){
+   const overlay=document.getElementById("booking-contact-overlay");
+   if(!overlay)return true;
    const name=val("contact-edit-name"),phone=normalizeBookingPhone(val("contact-edit-phone"));
    if(!name||name.length>80||/[\r\n\u0000-\u001f]/.test(name)||!/^09\d{8}$/.test(phone)){
      showActionFeedback("請填寫有效的預約姓名與台灣手機號碼","error");return true;
    }
-   await act(async()=>{
-     const result=await rpc("so_update_booking_contact",{p_slug:routeState.slug,p_booking_id:id,p_name:name,p_phone:phone});
-     document.getElementById("booking-contact-overlay")?.remove();
-     bookingState.bookingContactName=name;bookingState.bookingContactPhone=phone;bookingState.bookingContactDirty=false;
-     if(!result.changed)return "預約聯絡資料沒有變更";
-     const notice=await sendLineNotice("notify-reservation-updated",{reservationId:id});
-     return "預約姓名和電話已更新；"+notice;
-   });return true;
+   // act() disables buttons globally, but this body-mounted dialog is outside #root.
+   const controls=[...overlay.querySelectorAll("button[data-act]:enabled")];
+   try{
+     await act(async()=>{
+       const result=await rpc("so_update_booking_contact",{p_slug:routeState.slug,p_booking_id:id,p_name:name,p_phone:phone});
+       overlay.remove();
+       bookingState.bookingContactName=name;bookingState.bookingContactPhone=phone;bookingState.bookingContactDirty=false;
+       if(!result.changed)return "預約聯絡資料沒有變更";
+       const notice=await sendLineNotice("notify-reservation-updated",{reservationId:id});
+       return "預約姓名和電話已更新；"+notice;
+     });
+   }finally{
+     if(overlay.isConnected)controls.forEach(control=>{control.disabled=false;});
+   }
+   return true;
  }
  if(a==="booking-ics"){downloadReservationIcs(id);return true;}
  if(a==="booking-receipt"){openBookingReceipt(id);return true;}

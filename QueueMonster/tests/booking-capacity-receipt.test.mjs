@@ -102,3 +102,51 @@ test("booking receipt traps keyboard focus and restores its opener on both close
  assert.equal(doc.activeElement,doc.body);
  assert.equal(JSON.stringify(customer),original,"receipt closing must not alter the booking");
 });
+
+test("contact editor keeps draft and restores Save/Cancel after a failed update",async()=>{
+ const actions=readFileSync(path.join(root,"saas/app/actions/booking-record-actions.js"),"utf8");
+ const loading=readFileSync(path.join(root,"saas/app/data-loading.js"),"utf8");
+ const act=loading.match(/export async function act\(fn\)\{[\s\S]*?\n finally[^\n]*\n\}/);
+ assert.ok(act,"exercise the real action locking and rerender implementation");
+ const save={disabled:false},cancel={disabled:false},disabledBefore={disabled:true};
+ const modal={
+   isConnected:true,
+   querySelectorAll:()=>[save,cancel,disabledBefore].filter(x=>!x.disabled),
+   remove(){this.isConnected=false;}
+ };
+ const elements={"contact-edit-name":{value:"測試顧客"},"contact-edit-phone":{value:"0900000000"}};
+ const writes=[],notices=[],feedback=[],globalButton={disabled:false};
+ const state={busy:false},bookingState={bookingContactDirty:true};
+ const handler=runInNewContext(act[0].replace("export ","")+"\n"+actions.slice(actions.indexOf("export async function handleBookingRecordActions")).replace("export ","")+"\nhandleBookingRecordActions;",{
+   document:{
+     getElementById:id=>id==="booking-contact-overlay"&&modal.isConnected?modal:null,
+     querySelectorAll:()=>[save,cancel,disabledBefore,globalButton]
+   },
+   routeState:{slug:"mock-shop"},feedbackState:state,bookingState,
+   val:id=>elements[id].value,normalizeBookingPhone:String,
+   rpc:async(...args)=>{
+    writes.push(args);
+    assert.equal(save.disabled,true);
+    assert.equal(cancel.disabled,true);
+    if(writes.length===1)throw Error("mocked failure");
+    return {changed:true};
+   },
+   sendLineNotice:async(...args)=>{notices.push(args);return "mocked notification";},
+   customerFacingError:e=>e.message,showActionFeedback:(message,kind)=>feedback.push([message,kind]),
+   load:async()=>{},render:()=>{globalButton.disabled=false;}
+ });
+ assert.equal(await handler(null,save,"save-book-contact","mock-book"),true);
+ assert.equal(modal.isConnected,true);
+ assert.equal(elements["contact-edit-name"].value,"測試顧客");
+ assert.equal(elements["contact-edit-phone"].value,"0900000000");
+ assert.equal(feedback.at(-1)[1],"error");
+ assert.equal(save.disabled,false);
+ assert.equal(cancel.disabled,false);
+ assert.equal(disabledBefore.disabled,true);
+ assert.equal(notices.length,0);
+ assert.equal(writes.length,1);
+ assert.equal(await handler(null,save,"save-book-contact","mock-book"),true);
+ assert.equal(modal.isConnected,false);
+ assert.deepEqual(JSON.parse(JSON.stringify(writes[0])),JSON.parse(JSON.stringify(writes[1])));
+ assert.equal(notices.length,1);
+});
