@@ -11,12 +11,13 @@ import {rpc} from "./data-loading.js";
 import {render} from "./staff-layout.js";
 import {btn,esc,formatTaipeiCreated,jsStatus} from "./shared-ui.js";
 
-let queueProgressPending=null,queueProgressSnapshot=null,queueProgressErrorScope="";
+let queueProgressPending=null,queueProgressSnapshot=null,queueProgressErrorScope="",nearAlertRequest=null;
 
 export function resetQueueProgress(){
  queueProgressPending=null;
  queueProgressSnapshot=null;
  queueProgressErrorScope="";
+ nearAlertRequest=null;
 }
 
 export function stopQueueRealtime(){
@@ -58,24 +59,35 @@ export async function refreshQueueProgress(){
   const mine=data.mine||null;
   queueProgressSnapshot={key:scope.key,data:{...data,mine},at:new Date().toISOString()};
   queueProgressErrorScope="";
-  if(mine){
-    try{
-      const pref=await rpc("so_customer_get_queue_near_alert",{p_ticket_id:mine.id});
-      if(!current())return;
-      queueState.queueNearAlertSettings[mine.id]=[0,3,5].includes(pref.threshold)?pref.threshold:null;
-    }catch{
-      if(!current())return;
-      if(!Object.prototype.hasOwnProperty.call(queueState.queueNearAlertSettings,mine.id))
-        queueState.queueNearAlertSettings[mine.id]=null;
-    }
-  }
+  // An optional reminder lookup must not hold back the live queue receipt.
   render();
+  if(mine&&mine.status==="WAITING")void refreshNearAlert(mine.id,scope.key);
+  else nearAlertRequest=null;
  }catch(e){
   if(current()){
     queueProgressErrorScope=scope.key;
     render();
   }
  }finally{if(queueProgressPending===scope)queueProgressPending=null;}
+}
+
+async function refreshNearAlert(id,key){
+ if(nearAlertRequest?.key===key)return;
+ const before=queueState.queueNearAlertSettings[id];
+ const request={key};
+ nearAlertRequest=request;
+ const isCurrent=()=>nearAlertRequest===request&&queueProgressScope()?.key===key&&
+   queueProgressSnapshot?.data?.mine?.status==="WAITING"&&queueState.queueNearAlertSettings[id]===before;
+ try{
+  const pref=await rpc("so_customer_get_queue_near_alert",{p_ticket_id:id});
+  if(!isCurrent())return;
+  queueState.queueNearAlertSettings[id]=[0,3,5].includes(pref?.threshold)?pref.threshold:null;
+  render();
+ }catch{
+  if(!isCurrent()||Object.prototype.hasOwnProperty.call(queueState.queueNearAlertSettings,id))return;
+  queueState.queueNearAlertSettings[id]=null;
+  render();
+ }finally{if(nearAlertRequest===request)nearAlertRequest=null;}
 }
 
 export function queueNearAlertControls(ticket,status){

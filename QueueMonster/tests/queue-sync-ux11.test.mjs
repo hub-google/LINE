@@ -49,3 +49,33 @@ test("UX-11 cross-store sync timestamp scoped by merchant and manual refresh ava
  assert.match(app,/btn\("手動更新跨店進度","cross-refresh"/);
  assert.match(app,/if\(a==="cross-refresh"\)\{void refreshCrossStoreOverview\(\);return true;\}/);
 });
+
+
+test("C05: slow optional LINE reminder lookup cannot stall the customer's live queue status",async()=>{
+ await (async (source,assert)=>{
+ const auth={session:{user:{id:"actor"}}},customer={customer:{my_tickets:[]}},line={lineLinkStatus:"linked"},
+ queue={progressTicketId:"id-a",queueNearAlertSettings:{}},route={view:"customer",customerTab:"progress",slug:"shop-a"};
+ const calls=[],renders=[];
+ let status="WAITING",resolvePref;
+ const rpc=(name,args)=>{calls.push([name,args]);return name==="so_queue_live"?
+  Promise.resolve({mine:{id:"id-a",status,number:"QA111"},current:"QA110"}):
+  new Promise(resolve=>{resolvePref=resolve;});};
+ const refresh=new Function("authState","customerState","lineState","queueState","routeState","rpc","render",
+  source.split("\n").filter(l=>!l.startsWith("import ")).join("\n").replaceAll("export ","")+
+  "\nreturn refreshQueueProgress;")(auth,customer,line,queue,route,rpc,()=>renders.push(status));
+ const first=refresh();
+ await Promise.resolve(); await Promise.resolve();
+ const rendersBeforeReminder=renders.slice();
+ status="CALLED";
+ const second=refresh();
+ await Promise.resolve(); await Promise.resolve();
+ const rendersAfterCall=renders.slice();
+ resolvePref({threshold:5});await Promise.all([first,second]);await Promise.resolve();
+ const result={before:rendersBeforeReminder,after:rendersAfterCall,calls:calls.map(x=>x[0]),stale:queue.queueNearAlertSettings["id-a"]};
+ if(assert){
+  assert.deepEqual(result.before,["WAITING"]);assert.deepEqual(result.after,["WAITING","CALLED"]);
+  assert.deepEqual(result.calls,["so_queue_live","so_customer_get_queue_near_alert","so_queue_live"]);assert.equal(result.stale,undefined);
+ }
+ return result;
+})(progress,assert);
+});
