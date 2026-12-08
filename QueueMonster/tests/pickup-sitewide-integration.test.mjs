@@ -13,7 +13,7 @@ test("pickup uses the original merchant settings, menu, tenant and live customer
  assert.match(pickup,/so_pickup_place/);
  assert.match(pickup,/so_pickup_staff/);
  const pickupHistory=source("saas/app/staff/pickup-order-history.js");
- assert.match(pickupHistory,/rpc\("so_pickup_history",\{p_slug:routeState.slug,p_page:requestedPage,p_filter:requestedFilter\}/);
+ assert.match(pickupHistory,/rpc\("so_pickup_history",\{p_slug:routeState.slug,p_page:target,p_filter:requestedFilter\}/);
  assert.match(pickupHistory,/activeRequest!==request\|\|historyScope\(\)!==scope/);
  assert.match(pickup,/loadPickupOrderHistory\(\{initialRender:false\}\)/);
  assert.match(pickup,/so_pickup_save_capacity_settings/);
@@ -427,4 +427,41 @@ test("C08 repeat ordering skips malformed historical options without losing curr
  }
  assert.equal(pickupSpecsLabel({options:[null,{choice_name:"無糖"}]}),"（無糖）");
  assert.equal(pickupCartCount(pickupRestoreOrder([{id:"tea",qty:1,options:[{group:"0",choice:0}]}],items).cart),1);
+});
+
+
+test("merchant pickup history recovers the last valid page when filtered records shrink",async()=>{
+ await (async (assert,source)=>{
+ const scenarios=[
+   {totals:[20,20],expected:[3,1],page:1,length:1,status:"ready"},
+   {totals:[0,0],expected:[3,1],page:1,length:0,status:"ready"},
+   {totals:[80],expected:[3],page:3,length:1,status:"ready"},
+   {totals:[40,20],expected:[3,2],page:1,length:undefined,status:"error"},
+   {totals:[20],expected:[3],page:1,length:undefined,status:"idle",switchStore:true}
+ ];
+ for(const {totals,expected,page,length,status,switchStore} of scenarios){
+  const pages=[],route={slug:"fixture-shop",view:"staff"},
+   staff={staffTab:"orders",staff:{tenant:{slug:route.slug},role:"owner"}},
+   auth={session:{user:{id:"fixture-operator"}}};
+  const rpc=async (name,args)=>{
+   assert.equal(name,"so_pickup_history");
+   assert.equal(args.p_slug,"fixture-shop");
+   assert.equal(args.p_filter,"closed");
+   const total=totals[pages.length];
+   pages.push(args.p_page);
+   if(switchStore)route.slug="another-fixture";
+   return {orders:total>25*(args.p_page-1)?[{id:"fixture-order"}]:[],total,page:args.p_page,page_size:25};
+  };
+  const {loadPickupOrderHistory,pickupOrderHistory}=new Function(
+   "authState","routeState","staffState","rpc","render",source.split("\n")
+    .filter(line=>!line.startsWith("import ")).join("\n").replaceAll("export ","")+
+    "\nreturn {loadPickupOrderHistory,pickupOrderHistory};")(auth,route,staff,rpc,()=>{});
+  await loadPickupOrderHistory({page:3});
+  const result=pickupOrderHistory();
+  assert.deepEqual(pages,expected);
+  assert.equal(result.page,page);
+  assert.equal(result.data?.orders?.length,length);
+  assert.equal(result.status,status);
+ }
+})(assert,source("saas/app/staff/pickup-order-history.js"));
 });

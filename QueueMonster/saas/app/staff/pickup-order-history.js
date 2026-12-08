@@ -29,10 +29,23 @@ export async function loadPickupOrderHistory({filter,page,initialRender=true}={}
  activeRequest=request;
  if(initialRender)render();
  try{
-  const result=await rpc("so_pickup_history",{p_slug:routeState.slug,p_page:requestedPage,p_filter:requestedFilter});
-  if(activeRequest!==request||historyScope()!==scope)return;
-  if(!Array.isArray(result?.orders)||!Number.isInteger(result.total)||result.total<0||
-    result.page!==requestedPage||!Number.isInteger(result.page_size)||result.page_size<1)throw Error("讀取到不完整的歷史訂單");
+  async function read(target){
+   const result=await rpc("so_pickup_history",{p_slug:routeState.slug,p_page:target,p_filter:requestedFilter});
+   if(activeRequest!==request||historyScope()!==scope)return null;
+   if(!Array.isArray(result?.orders)||!Number.isInteger(result.total)||result.total<0||
+     result.page!==target||!Number.isInteger(result.page_size)||result.page_size<1)throw Error("讀取到不完整的歷史訂單");
+   return result;
+  }
+  const lastPage=result=>Math.max(1,Math.ceil(result.total/result.page_size));
+  let result=await read(requestedPage);
+  if(!result)return;
+  const last=lastPage(result);
+  if(requestedPage>last){
+   request.page=last;
+   result=await read(last);
+   if(!result)return;
+   if(last>lastPage(result)){request.page=lastPage(result);throw Error("歷史訂單頁數已變更，請重新查詢");}
+  }
   request.data=result;
   request.status="ready";
  }catch(error){
