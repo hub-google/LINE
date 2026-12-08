@@ -1,10 +1,20 @@
 
+import {authState} from "./state/authState.js";
+import {staffState} from "./state/staffState.js";
 import {routeState} from "./state/routeState.js";
 import {rpc,act} from "./data-loading.js";
 import {box,btn,esc,field} from "./shared-ui.js";
 import {render} from "./staff-layout.js";
 
 export const couponState={code:"",preview:null,admin:[],edit:null};
+let pendingAdmin=null;
+function adminScope(){
+ const user=authState.session?.user,staff=staffState.staff;
+ if(routeState.view!=="staff"||staffState.staffTab!=="customers"||!routeState.slug||
+    !user?.id||user.is_anonymous||!staff?.tenant||!["OWNER","MANAGER","PLATFORM"].includes(staff.role))return "";
+ return JSON.stringify([routeState.slug,staff.tenant.slug||"",user.id,staff.role]);
+}
+function currentAdmin(){const scope=adminScope();return scope&&scope===pendingAdmin?.scope?pendingAdmin:null;}
 const money=x=>"NT$ "+Number(x||0).toLocaleString("zh-TW",{maximumFractionDigits:2});
 export const pickupCouponCode=()=>couponState.code.trim().toUpperCase();
 export function currentPickupCoupon(total){
@@ -12,8 +22,21 @@ export function currentPickupCoupon(total){
  return quote&&quote.slug===routeState.slug&&quote.cartAmount===total&&quote.code===pickupCouponCode()?quote:null;
 }
 export async function loadCouponAdmin(){
- try{couponState.admin=await rpc("so_pickup_coupon_admin",{p_slug:routeState.slug});}
- catch(error){couponState.admin=[];console.warn("優惠碼管理暫時無法讀取",error);}
+ const scope=adminScope();
+ if(!scope)return;
+ const request={scope,status:"loading",rows:[]};
+ if(pendingAdmin?.scope!==scope)couponState.edit=null;
+ pendingAdmin=request;
+ couponState.admin=[];
+ try{
+  const rows=await rpc("so_pickup_coupon_admin",{p_slug:routeState.slug});
+  if(currentAdmin()!==request)return;
+  if(!Array.isArray(rows)||rows.some(row=>typeof row?.code!=="string"||!row.code))throw Error("優惠碼清單格式無法確認");
+  request.rows=rows;couponState.admin=rows;request.status="ready";
+ }catch(error){
+  if(currentAdmin()!==request)return;
+  request.status="error";console.warn("優惠碼管理暫時無法讀取",error);
+ }
 }
 export function renderCouponCustomer(total,groupId=""){
  if(groupId)return '<p class="small">團體訂餐由主揪統一結帳，目前優惠碼僅適用個人訂餐。</p>';
@@ -27,8 +50,13 @@ export function renderCouponCustomer(total,groupId=""){
  '<p class="small">優惠金額由店家設定，下單時重新確認是否符合門檻、次數與有效期限；實際付款仍依店家現場方式。</p></div>';
 }
 export function renderCouponAdmin(){
+ const admin=currentAdmin();
+ if(!adminScope())return "";
+ if(admin?.status!=="ready")return box("本店熟客優惠碼",admin?.status==="error"?
+  '<p class="alert" role="alert">暫時無法讀取優惠碼。原有優惠碼不受影響。</p>'+btn("重新讀取優惠碼","pickup-coupon-admin-retry","outline"):
+  '<p class="small" role="status">正在讀取優惠碼…</p>');
  const e=couponState.edit||{};
- const rows=(couponState.admin||[]).map(c=>'<tr><td><strong>'+esc(c.code)+'</strong></td><td>'+money(c.discount)+
+ const rows=admin.rows.map(c=>'<tr><td><strong>'+esc(c.code)+'</strong></td><td>'+money(c.discount)+
  '</td><td>'+money(c.minimum)+'</td><td>'+esc(c.uses)+' / '+esc(c.max_uses)+'</td><td>'+
  esc(c.ends_at)+'</td><td>'+esc(c.active?'啟用':'已停用')+'</td><td>'+
  btn("編輯","pickup-coupon-edit","outline",'data-code="'+esc(c.code)+'"')+'</td></tr>').join("");
@@ -65,10 +93,14 @@ export function initializeCouponInputs(onChange=()=>{}){
 }
 export async function handleCouponAction(action,button,total){
  if(!action.startsWith("pickup-coupon-"))return false;
+ if(action==="pickup-coupon-admin-retry"){
+  const loading=loadCouponAdmin();render();await loading;render();return true;
+ }
+ if(["pickup-coupon-clear","pickup-coupon-edit","pickup-coupon-save"].includes(action)&&currentAdmin()?.status!=="ready")return true;
  if(action==="pickup-coupon-clear"){couponState.edit=null;render();return true;}
  if(action==="pickup-coupon-edit"){
    const code=button.dataset.code;
-   couponState.edit=(couponState.admin||[]).find(x=>x.code===code)||null;
+   couponState.edit=currentAdmin().rows.find(x=>x.code===code)||null;
    render();return true;
  }
  if(action==="pickup-coupon-preview"){

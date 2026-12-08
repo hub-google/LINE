@@ -465,3 +465,42 @@ test("merchant pickup history recovers the last valid page when filtered records
  }
 })(assert,source("saas/app/staff/pickup-order-history.js"));
 });
+
+
+test("merchant coupon list distinguishes read failure and discards replies after changing stores",async()=>{
+ await (async (assert,source)=>{
+ const route={view:"staff",slug:"fixture-a"};
+ const staff={staffTab:"customers", staff:{tenant:{slug:"fixture-a"},role:"OWNER"}};
+ const auth={session:{user:{id:"fixture-owner"}}};
+ const pending=[];
+ const f=()=>{};
+ const {loadCouponAdmin,renderCouponAdmin,handleCouponAction}=new Function(
+  "routeState","staffState","authState","rpc","act","box","btn","esc","field","render","console",
+  source.split("\n").filter(line=>!line.startsWith("import ")).join("\n").replaceAll("export ","")+
+  "\nreturn {loadCouponAdmin,renderCouponAdmin,handleCouponAction};"
+ )(route,staff,auth,(name,args)=>new Promise((resolve,reject)=>pending.push({name,args,resolve,reject})),f,
+  (_title,html)=>html,(label,action)=>label+" "+action,String,()=>"",f,{warn:f});
+ const a=loadCouponAdmin();
+ assert.match(renderCouponAdmin(),/正在讀取/);
+ pending.shift().reject(Error("fixture outage"));await a;
+ assert.match(renderCouponAdmin(),/暫時無法讀取優惠碼/);
+ assert.doesNotMatch(renderCouponAdmin(),/目前還沒有建立優惠碼/);
+ const retry=handleCouponAction("pickup-coupon-admin-retry",{});
+ assert.match(renderCouponAdmin(),/正在讀取/);
+ pending.shift().resolve([]);await retry;
+ assert.match(renderCouponAdmin(),/目前還沒有建立優惠碼/);
+ const before=loadCouponAdmin();
+ const first=pending.shift();
+ route.slug=staff.staff.tenant.slug="fixture-b";
+ assert.doesNotMatch(renderCouponAdmin(),/A-CODE/);
+ const after=loadCouponAdmin();
+ const second=pending.shift();
+ assert.equal(first.args.p_slug,"fixture-a");assert.equal(second.args.p_slug,"fixture-b");
+ second.resolve([{code:"B-CODE"}]);await after;
+ first.resolve([{code:"A-CODE"}]);await before;
+ assert.match(renderCouponAdmin(),/B-CODE/);
+ assert.doesNotMatch(renderCouponAdmin(),/A-CODE/);
+ auth.session.user.id="other-fixture";
+ assert.doesNotMatch(renderCouponAdmin(),/B-CODE/);
+})(assert,source("saas/app/pickup-coupons.js"));
+});
