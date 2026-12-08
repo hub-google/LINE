@@ -43,13 +43,22 @@ export function renderMyTickets(tickets){
  }).join("");
 }
 
+export function closeBookingReceipt(){
+ const overlay=document.getElementById("booking-receipt-overlay");
+ if(!overlay)return;
+ const opener=overlay.receiptOpener;
+ overlay.remove();
+ if(opener?.isConnected)opener.focus();
+}
+
 export function openBookingReceipt(bookingId){
  if(routeState.view!=="customer"||lineState.lineLinkStatus!=="linked"){
    showActionFeedback("請先以原 LINE 帳號驗證，再查閱自己的預約。","error");return;
  }
  const record=(customerState.customer?.my_reservations||[]).find(x=>x.id===bookingId);
  if(!record){showActionFeedback("找不到這筆預約，請重新整理確認。","error");return;}
- document.getElementById("booking-receipt-overlay")?.remove();
+ closeBookingReceipt();
+ const opener=document.activeElement;
  const now=new Date().toISOString();
  const shop=customerState.customer?.tenant?.name||"門市";
  const status=jsStatus(record.status);
@@ -69,5 +78,17 @@ export function openBookingReceipt(bookingId){
    '<div class="receipt-actions">'+btn("列印／儲存 PDF","receipt-print","primary")+
    btn("關閉","receipt-close","outline")+'</div></article></div>';
  document.body.insertAdjacentHTML("beforeend",markup);
- document.querySelector('#booking-receipt-overlay button[data-act="receipt-close"]')?.focus();
+ const overlay=document.getElementById("booking-receipt-overlay");
+ const controls=[...overlay.querySelectorAll("button:not([disabled])")];
+ overlay.receiptOpener=opener;
+ overlay.addEventListener("keydown",event=>{
+  if(event.key==="Escape"){
+   event.preventDefault();event.stopPropagation();closeBookingReceipt();return;
+  }
+  if(event.key!=="Tab"||!controls.length)return;
+  const first=controls[0],last=controls[controls.length-1];
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+ });
+ controls.at(-1)?.focus();
 }
