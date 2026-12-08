@@ -81,6 +81,6 @@ test("reservation editing ignores replaced availability responses including a re
  assert.match(editor,/request=\+\+editSlotRequest/);
  assert.match(editor,/isCurrent=\(\)=>request===editSlotRequest[^;]+merchant===routeState\.slug&&\s*actor===authState\.session\?\.user\?\.id/);
  assert.match(editor,/const viewData=await rpc\(sessionMode\?"so_unit_config":"so_public_state",[\s\S]*?if\(!isCurrent\(\)\)return;[\s\S]*?bookingState\.editSlots=/);
- assert.match(editor,/catch\(e\)\{\s*if\(isCurrent\(\)\)showActionFeedback/);
+ assert.match(editor,/catch\(e\)\{\s*if\(isCurrent\(\)\)editSlotFailure=scope/);
  assert.match(editor,/finally\{\s*if\(isCurrent\(\)\)\{bookingState\.editLoading=false;render\(\);\}/);
 });
