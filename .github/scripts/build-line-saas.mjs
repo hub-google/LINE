@@ -26,7 +26,11 @@ for (const name of pages) {
   const versioned=addressed.replaceAll(placeholder,sha)
     .replaceAll('href="./site-auth.css"','href="./site-auth.css?build='+sha+'"')
     .replaceAll('src="./site-auth.js"','src="./site-auth.js?build='+sha+'"');
-  await writeFile(path.join(dest,name),versioned,"utf8");
+  // Keep the public GitHub test site usable, but let only the official domain rank.
+  const finalHtml=webOrigin==="https://hub-google.github.io/LINE/booking"
+    ? versioned.replace(/<meta\b[^>]*\bname=["']robots["'][^>]*>\s*/gi,"").replace(/<\/head>/i,'<meta name="robots" content="noindex,follow">\n</head>')
+    : versioned;
+  await writeFile(path.join(dest,name),finalHtml,"utf8");
 }
 await copyFile(path.join(src, "version-watch.js"), path.join(dest, "version-watch.js"));
 await copyFile(path.join(src, "booking-theme.css"), path.join(dest, "booking-theme.css"));
@@ -92,7 +96,8 @@ if(webOrigin!=="https://hub-google.github.io/LINE/booking"){
  const sitemap=await readFile(path.join(dest,"sitemap.xml"),"utf8");
  await writeFile(path.join(dest,"sitemap.xml"),sitemap.replaceAll("https://hub-google.github.io/LINE/booking",webOrigin),"utf8");
 }
-await copyFile(path.join(src, "offline.html"), path.join(dest, "offline.html"));
+const offlineHtml=await readFile(path.join(src,"offline.html"),"utf8");
+await writeFile(path.join(dest,"offline.html"),offlineHtml.replace(/<meta\b[^>]*\bname=["']robots["'][^>]*>\s*/gi,"").replace(/<\/head>/i,'<meta name="robots" content="noindex,follow">\n</head>'),"utf8");
 const worker = await readFile(path.join(src, "pwa-sw.js"), "utf8");
 if (!worker.includes(placeholder)) throw Error("PWA service worker missing version placeholder");
 await writeFile(path.join(dest, "pwa-sw.js"), worker.replaceAll(placeholder,sha), "utf8");
