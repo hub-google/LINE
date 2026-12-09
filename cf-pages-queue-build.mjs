@@ -250,7 +250,9 @@ fs.writeFileSync(path.join(output, '_headers'),
   '/*.html\n  Cache-Control: no-cache\n' +
   '/release.json\n  Cache-Control: no-store\n' +
   '/pwa-sw.js\n  Cache-Control: no-cache\n' +
-  '/\n  Cache-Control: no-cache\n');
+  '/\n  Cache-Control: no-cache\n' +
+  'https://monsterport-queue.pages.dev/*\n  X-Robots-Tag: noindex\n' +
+  'https://*.monsterport-queue.pages.dev/*\n  X-Robots-Tag: noindex\n');
 for (const p of ['index.html', 'app.html', 'release.json', 'site-auth.js', 'pwa-sw.js', 'assets']) {
   if (!fs.existsSync(path.join(output, p))) throw new Error('Missing expected Pages asset ' + p);
 }
