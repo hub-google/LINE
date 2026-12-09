@@ -123,7 +123,7 @@ test("published merchant login source does not contain a hardcoded administrator
  assert.doesNotMatch(publicScript,/service_role|sb_secret_|LINE_CHANNEL_SECRET|ADMIN_PASSWORD/i);
  assert.doesNotMatch(publicScript,/so_claim_verified_platform_owner|qm-admin-login|if\(password\.length===1\)/);
  assert.match(publicScript,/rpc\("so_my_context"\)/);
- assert.match(publicScript,/location\.replace\("\.\/platform-login\.html"\)/);
+ assert.match(publicScript,/if\(context\?\.platform_admin===true\)\{\s*location\.replace\("\.\/\?view=platform"\)/);
 });
 
 test("platform PIN login uses server-side throttle and a real authenticated session",()=>{
@@ -169,7 +169,7 @@ test("headquarters login is an independent branded route and does not expose pri
  assert.match(source,/if\(!await goToHeadquarters\(\)\)/);
  assert.match(source,/await sb\.auth\.signOut\(\)/);
  assert.doesNotMatch(merchant,/functions\/v1\/qm-admin-login|進入平台總管理後台/);
- assert.match(merchant,/location\.replace\("\.\/platform-login\.html"\)/);
+ assert.match(merchant,/if\(context\?\.platform_admin===true\)\{\s*location\.replace\("\.\/\?view=platform"\)/);
  assert.match(reg,/class="account-actions"/);
  assert.match(reg,/<button class="ghost" type="button" id="logout">登出<\/button>/);
  assert.match(styles,/\.account-actions\{display:grid/);

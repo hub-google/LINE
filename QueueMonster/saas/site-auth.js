@@ -222,6 +222,23 @@ function currentReturn(){
  const result=name+(qs.toString()?"?"+qs.toString():"");
  return isReturnAllowed(result)?result:"home.html";
 }
+// Load the official LIFF SDK on demand. Marketing pages should never have to
+// navigate through the customer app just to show the LINE login screen.
+let headerLiffScript=null;
+function loadHeaderLiff(){
+ if(window.liff)return Promise.resolve(window.liff);
+ if(!headerLiffScript){
+  headerLiffScript=new Promise((resolve,reject)=>{
+   const script=document.createElement("script");
+   script.src="https://static.line-scdn.net/liff/edge/2/sdk.js";
+   script.async=true;
+   script.onload=()=>window.liff?resolve(window.liff):reject(Error("LINE SDK 無法初始化"));
+   script.onerror=()=>reject(Error("LINE SDK 無法載入"));
+   document.head.append(script);
+  }).catch(error=>{headerLiffScript=null;throw error});
+ }
+ return headerLiffScript;
+}
 async function startLineLogin(){
  if(busy||portalMode()!=="customer")return;
  busy=true;
@@ -239,7 +256,6 @@ async function startLineLogin(){
  const selectedMerchant=params.get("merchant")||"";
  const start=new URL("./",location.href);
  start.searchParams.set("view","customer");
- start.searchParams.set("site_login","1");
  // Keep the selected store only when an actual store URL supplied its slug.
  if(/^[a-z0-9][a-z0-9-]{2,39}$/.test(selectedMerchant))
    start.searchParams.set("merchant",selectedMerchant);
@@ -264,9 +280,25 @@ async function startLineLogin(){
  }
  if(returnTo)start.searchParams.set("site_return",returnTo);
  try{
-  // Initialize LIFF on the configured customer endpoint, not marketing pages.
-  // The explicit marker asks that endpoint to open LINE authorization once.
-  location.assign(start.href);
+  const configUrl=new URL(SB_URL+"/functions/v1/line-bridge");
+  configUrl.searchParams.set("action","config");
+  configUrl.searchParams.set("merchant",/^[a-z0-9][a-z0-9-]{2,39}$/.test(selectedMerchant)?selectedMerchant:"");
+  configUrl.searchParams.set("site",location.hostname==="queue.monsterport.com"?"queue":"legacy");
+  const configResponse=await fetch(configUrl.href,{cache:"no-store"});
+  if(!configResponse.ok)throw Error("LINE 登入設定無法取得");
+  const config=await configResponse.json();
+  const liffId=String(config?.liffId||"");
+  if(!/^\d+-[A-Za-z0-9]+$/.test(liffId))throw Error("LINE LIFF 設定尚未完成");
+  const liff=await loadHeaderLiff();
+  // liff.login() opens LINE's official authorization screen in the current tab.
+  // After authorization, the existing customer flow verifies the LINE ID token
+  // and returns the user to the original, allowlisted page.
+  await liff.init({liffId});
+  if(liff.isInClient?.()===true||liff.isLoggedIn?.()===true){
+   location.assign(start.href);
+  }else{
+   liff.login({redirectUri:start.href});
+  }
  }catch(error){
   busy=false;
   draw("guest","無法開啟 LINE 登入，請稍後重試。");
