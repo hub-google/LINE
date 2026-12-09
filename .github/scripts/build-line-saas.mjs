@@ -96,7 +96,8 @@ if(webOrigin!=="https://hub-google.github.io/LINE/booking"){
  const sitemap=await readFile(path.join(dest,"sitemap.xml"),"utf8");
  await writeFile(path.join(dest,"sitemap.xml"),sitemap.replaceAll("https://hub-google.github.io/LINE/booking",webOrigin),"utf8");
 }
-const offlineHtml=await readFile(path.join(src,"offline.html"),"utf8");
+await copyFile(path.join(src, "offline.html"), path.join(dest, "offline.html"));
+const offlineHtml=await readFile(path.join(dest,"offline.html"),"utf8");
 await writeFile(path.join(dest,"offline.html"),offlineHtml.replace(/<meta\b[^>]*\bname=["']robots["'][^>]*>\s*/gi,"").replace(/<\/head>/i,'<meta name="robots" content="noindex,follow">\n</head>'),"utf8");
 const worker = await readFile(path.join(src, "pwa-sw.js"), "utf8");
 if (!worker.includes(placeholder)) throw Error("PWA service worker missing version placeholder");
