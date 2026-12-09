@@ -161,17 +161,26 @@ export async function connectLineSession(force=false){
     const callbackParams=new URLSearchParams(location.search);
     const pendingLiffCallback=["liff.state","code","state","access_token"]
       .some(key=>callbackParams.has(key));
-    if(!force&&!likelyLineApp&&!pendingLiffCallback&&await resumeVerifiedLineSession())return;
+    const explicitLogin=incomingParam("site_login")==="1";
+    if(!force&&!explicitLogin&&!likelyLineApp&&!pendingLiffCallback&&await resumeVerifiedLineSession())return;
     if(!window.liff){
       for(let attempt=0;attempt<40&&!window.liff;attempt++)await new Promise(resolve=>setTimeout(resolve,100));
     }
     let inLineClient=false;
     try{inLineClient=window.liff?.isInClient?.()===true}catch(e){}
-    if(!force&&!inLineClient&&!pendingLiffCallback&&await resumeVerifiedLineSession())return;
+    if(!force&&!explicitLogin&&!inLineClient&&!pendingLiffCallback&&await resumeVerifiedLineSession())return;
     if(!window.liff)throw Error("LINE 登入元件未能載入。");
     await window.liff.init({liffId:config.liffId});
     // Resolve final merchant after LIFF init completes its secondary redirect.
     refreshLiffRoute();
+    // Consume the explicit-login marker only after the SDK handles its callback.
+    if(explicitLogin){
+      const clean=new URL(location.href);
+      clean.searchParams.delete("site_login");
+      history.replaceState(null,"",clean.pathname+clean.search+clean.hash);
+      routeState.params.delete("site_login");
+      routeState.liffArgs.delete("site_login");
+    }
     if(lineState.lineConfigSlug!==routeState.slug){
       // A LIFF redirect can restore merchant from liff.state.
       lineState.lineConfig=null;lineState.lineConfigSlug="";
@@ -182,10 +191,7 @@ export async function connectLineSession(force=false){
       // A customer opening a merchant URL in Safari should not be thrown
       // straight into LINE Login before seeing the merchant's service page.
       // An explicit click in the shared site header retains its one-click flow.
-      if(!window.liff.isInClient()&&new URLSearchParams(location.search).get("site_login")==="1"){
-        const clean=new URL(location.href);
-        clean.searchParams.delete("site_login");
-        history.replaceState(null,"",clean.pathname+clean.search+clean.hash);
+      if(!window.liff.isInClient()&&explicitLogin&&!pendingLiffCallback){
         window.liff.login({redirectUri:cleanLineRedirectUri()});
       }
       return;
