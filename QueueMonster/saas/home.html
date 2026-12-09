@@ -82,6 +82,81 @@
 #qm-real-queue{display:block;width:100%;height:1200px;min-height:300px;border:0;background:#fff;border-radius:20px}
 .qm-real-preview-links{padding:18px 8px 4px;font-size:14px}.qm-real-preview-links a{color:#60357a;font-weight:700}
 @media(max-width:680px){.qm-real-preview{padding:16px 10px;border-radius:22px}.qm-real-preview>h2{margin:3px 8px 16px;font-size:22px}#qm-real-queue{height:1780px;border-radius:14px}}
+
+/* Homepage-specific layout: keep the shared authentication and navigation behavior. */
+body[data-monster-page="home"] #marketing-header .qm-public-header{background:#fff;border-bottom:1px solid #eee5f2;box-shadow:0 3px 15px #40245508}
+body[data-monster-page="home"] #marketing-header .qm-public-mobile,
+body[data-monster-page="home"] #marketing-header .site-auth-profile{padding:0;border:0;background:transparent;border-radius:0;box-shadow:none}
+body[data-monster-page="home"] #marketing-header .qm-public-mobile>summary::after{content:none;display:none}
+body[data-monster-page="home"] #marketing-header .qm-public-mobile>summary{color:#fff;background:#704096;border:1px solid #704096;border-radius:12px;justify-content:center;white-space:nowrap}
+body[data-monster-page="home"] #marketing-header .qm-public-auth .site-auth-customer-login{display:none}
+body[data-monster-page="home"] #marketing-header .site-auth-button.site-auth-merchant-login{color:#5c3478;background:#fff;border:1px solid #d9c2e7;border-radius:12px}
+body[data-monster-page="home"] .hero.qm-home-first{background:radial-gradient(ellipse at 100% 0,#eadcfb 0,transparent 48%),linear-gradient(145deg,#fcf9ff 0%,#f5edfc 75%,#faf7fd 100%)!important;border:0;box-shadow:none;padding:clamp(30px,4vw,58px) 0}
+body[data-monster-page="home"] .hero.qm-home-first::before,
+body[data-monster-page="home"] .hero.qm-home-first::after{display:none}
+body[data-monster-page="home"] .qm-home-copy{max-width:1050px;width:100%;margin:0 auto}
+body[data-monster-page="home"] .qm-home-copy h1{font-size:clamp(34px,4.8vw,58px);font-weight:900;line-height:1.23;letter-spacing:-.035em;margin:0 0 14px;color:#342043}
+body[data-monster-page="home"] .qm-home-copy h1 em{color:#783aa1}
+body[data-monster-page="home"] .qm-home-subtitle{color:#665572;font-size:clamp(15px,1.6vw,18px);line-height:1.7;margin:0 0 20px;max-width:680px}
+body[data-monster-page="home"] .qm-home-feature-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(12px,3vw,48px);align-items:center;margin:0 0 24px}
+body[data-monster-page="home"] .qm-home-benefits{margin:0;gap:0;grid-template-columns:minmax(0,1fr)}
+body[data-monster-page="home"] .qm-home-benefit{padding:12px 0;gap:10px;align-items:flex-start;border-bottom:1px solid #e5d9ed}
+body[data-monster-page="home"] .qm-home-benefit:last-child{border-bottom:0}
+body[data-monster-page="home"] .qm-home-benefit>div{display:block;min-width:0}
+body[data-monster-page="home"] .qm-home-benefit-icon{background:#e8d7f7;color:#713b97;border-radius:8px;width:28px;height:28px;flex:0 0 28px;font-size:17px}
+body[data-monster-page="home"] .qm-home-benefit strong{font-size:clamp(14px,1.8vw,19px);color:#39234e;line-height:1.4;overflow-wrap:normal}
+body[data-monster-page="home"] .qm-home-benefit small{display:block;margin:3px 0 0;font-size:clamp(12px,1.4vw,15px);line-height:1.5;color:#67566f}
+body[data-monster-page="home"] .qm-home-illustration{position:relative;isolation:isolate;min-width:0;width:100%;max-width:310px;aspect-ratio:1.15;margin:auto;background:radial-gradient(ellipse at 50% 85%,#e0cef6 0,transparent 65%);display:flex;align-items:center;justify-content:flex-end}
+body[data-monster-page="home"] .qm-home-illustration .qm-home-board{width:83%;align-self:flex-start;margin-top:9%;border:5px solid #48305e;border-radius:12px;background:linear-gradient(150deg,#8b4eb8,#613287);color:#fff;text-align:center;padding:9% 8% 12%;position:relative;box-shadow:0 8px 20px #51366d25;transform:rotate(-2deg)}
+body[data-monster-page="home"] .qm-home-board span{display:block;font-size:clamp(10px,1.3vw,16px);font-weight:800;line-height:1.25;margin-bottom:5px}
+body[data-monster-page="home"] .qm-home-board b{display:block;font-size:clamp(19px,3.9vw,47px);font-weight:900;line-height:1.2;color:#4c2866;background:#fff;border-radius:6px;padding:5px 1px;white-space:nowrap;letter-spacing:-.03em}
+body[data-monster-page="home"] .qm-home-board::after{content:"";position:absolute;width:42%;height:13%;top:100%;left:29%;background:#48305e;clip-path:polygon(39% 0,61% 0,61% 70%,100% 70%,100% 100%,0 100%,0 70%,39% 70%)}
+body[data-monster-page="home"] .qm-home-illustration img{position:absolute;z-index:1;bottom:0;left:0;width:66%;height:auto;object-fit:contain;filter:drop-shadow(0 5px 5px #49266920)}
+body[data-monster-page="home"] .qm-home-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:680px;gap:10px;margin:0 0 13px}
+body[data-monster-page="home"] .qm-home-actions .btn{width:100%;min-height:52px;padding:12px 10px;font-size:16px;font-weight:850;border-radius:12px;gap:6px;line-height:1.35;white-space:normal}
+body[data-monster-page="home"] .qm-home-actions .qm-home-primary{background:linear-gradient(135deg,#8544aa,#633286);border-color:#6b3791;color:white;box-shadow:0 4px 12px #61328a20}
+body[data-monster-page="home"] .qm-home-actions .qm-home-secondary{background:white;color:#5a3478;border-color:#d9c3e9}
+body[data-monster-page="home"] .qm-home-actions #watch-intro-video{grid-column:1/-1;background:#f1e5fb;color:#563075;border-color:#d8b9ed;box-shadow:none;min-height:46px;font-size:14px}
+body[data-monster-page="home"] .qm-home-actions #watch-intro-video[hidden]{display:none!important}
+body[data-monster-page="home"] .qm-home-footnote{font-size:13px;color:#695975;line-height:1.6;margin:0}
+body[data-monster-page="home"] .qm-home-copy .qm-pwa-cta{font-size:12px;margin:6px 0 0;min-height:36px}
+body[data-monster-page="home"] #features{scroll-margin-top:14px;border-radius:22px;box-shadow:0 8px 30px #55356c0b}
+@media(max-width:620px){
+ body[data-monster-page="home"] #marketing-header .qm-public-inner{flex-wrap:nowrap;min-height:60px;padding:7px 12px;gap:7px}
+ body[data-monster-page="home"] #marketing-header .qm-public-logo{font-size:clamp(14px,4.1vw,18px);gap:5px;flex:0 0 auto}
+ body[data-monster-page="home"] #marketing-header .qm-public-logo img{width:34px;height:34px}
+ body[data-monster-page="home"] #marketing-header .qm-public-auth,body[data-monster-page="home"] #marketing-header .qm-public-auth:has(.site-auth-merchant-login){order:0;flex:0 1 auto;width:auto;max-width:none;margin-left:auto;min-width:0}
+ body[data-monster-page="home"] #marketing-header .site-auth-inner{flex-wrap:nowrap;gap:3px}
+ body[data-monster-page="home"] #marketing-header .qm-public-mobile{margin-left:0;flex:0 0 auto}
+ body[data-monster-page="home"] #marketing-header .qm-public-mobile>summary,body[data-monster-page="home"] #marketing-header .site-auth-button.site-auth-merchant-login{min-height:42px!important;font-size:12px;padding:7px 9px!important;gap:4px}
+ body[data-monster-page="home"] #marketing-header .site-auth-name{font-size:11px;max-width:64px;overflow:hidden}
+ body[data-monster-page="home"] #marketing-header .site-auth-profile>summary.site-auth-name{max-width:65px;overflow:visible;padding:4px}
+ body[data-monster-page="home"] #marketing-header .site-auth-profile>summary.site-auth-name::after{content:"⌄";position:static;color:#704096;font-size:12px}
+ body[data-monster-page="home"] #marketing-header .site-auth-menu{right:-56px}
+ body[data-monster-page="home"] .hero.qm-home-first{padding:26px 0 24px}
+ body[data-monster-page="home"] .qm-home-hero-grid{padding-inline:16px;gap:20px!important}
+ body[data-monster-page="home"] .qm-home-copy h1{font-size:clamp(25px,7.6vw,38px);line-height:1.3;margin-bottom:12px;letter-spacing:-.045em}
+ body[data-monster-page="home"] .qm-home-subtitle{font-size:15px;margin-bottom:13px}
+ body[data-monster-page="home"] .qm-home-feature-row{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:9px;margin-bottom:18px}
+ body[data-monster-page="home"] .qm-home-benefit{gap:7px;padding:8px 0}
+ body[data-monster-page="home"] .qm-home-benefit-icon{width:23px;height:23px;flex-basis:23px;font-size:15px;border-radius:7px}
+ body[data-monster-page="home"] .qm-home-benefit strong{font-size:14px;line-height:1.4}
+ body[data-monster-page="home"] .qm-home-benefit small{font-size:12px;margin-top:2px}
+ body[data-monster-page="home"] .qm-home-board{border-width:4px!important}
+ body[data-monster-page="home"] .qm-home-actions{max-width:none;gap:8px}
+ body[data-monster-page="home"] .qm-home-actions .btn{min-height:49px;font-size:14px;padding:9px 6px}
+ body[data-monster-page="home"] .qm-home-actions #watch-intro-video{min-height:44px;font-size:13px}
+ body[data-monster-page="home"] .qm-home-footnote{font-size:12px}
+}
+@media(max-width:359px){
+ body[data-monster-page="home"] #marketing-header .qm-public-inner{padding-inline:8px;gap:5px}
+ body[data-monster-page="home"] #marketing-header .qm-public-logo img{width:28px;height:28px}
+ body[data-monster-page="home"] .qm-home-feature-row{grid-template-columns:minmax(0,1fr)}
+ body[data-monster-page="home"] .qm-home-illustration{display:none}
+ body[data-monster-page="home"] .qm-home-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){body[data-monster-page="home"] .qm-home-actions .btn{transition:none;transform:none}}
+
 </style></head>
 <body data-monster-page="home">
 <a class="skip" href="#main">跳到主要內容</a>
@@ -92,10 +167,13 @@
       <div class="qm-home-copy">
         <h1 id="hero-title">把時間留給生意，<br><em>把雜事留給排隊怪獸。</em></h1>
         <p class="qm-home-subtitle">少接電話、少人工登記、少點等待與催促，讓顧客更願意再來。</p>
+        <div class="qm-home-feature-row">
         <div id="benefits" class="qm-home-benefits" aria-label="排隊怪獸的三項門市特色">
           <div class="qm-home-benefit"><span class="qm-home-benefit-icon" aria-hidden="true">✓</span><div><strong>預約、提前點餐</strong><small>顧客自行安排到店時間</small></div></div>
           <div class="qm-home-benefit"><span class="qm-home-benefit-icon" aria-hidden="true">✓</span><div><strong>現場與線上即時同步叫號</strong><small>店員一鍵叫號</small></div></div>
           <div class="qm-home-benefit"><span class="qm-home-benefit-icon" aria-hidden="true">✓</span><div><strong>全螢幕叫號看板</strong><small>店內電視／投影即可展示</small></div></div>
+        </div>
+        <div class="qm-home-illustration" aria-hidden="true"><div class="qm-home-board"><span>目前叫號</span><b>A028</b></div><img src="./monster-mascot.svg" alt="" width="180" height="180" decoding="async"></div>
         </div>
         <div class="hero-cta qm-home-actions">
           <a class="btn btn-white qm-home-primary" href="./merchant-register.html?mode=signup" data-qm-event="signup_click" data-qm-source="home">免費建立店家 <span class="arrow" aria-hidden="true">›</span></a>
