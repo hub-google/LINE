@@ -1,0 +1,53 @@
+name: Queue Monster Google login browser diagnostic
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/queue-google-browser-diagnostic.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  google:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check live OAuth and capture browser
+        run: |
+          mkdir -p /tmp/qm-google
+          npm ci --prefix .github/frontend
+          npm exec --prefix .github/frontend -- playwright install chromium
+          cat > .github/frontend/google-diagnostic.mjs <<'JS'
+          import {chromium} from 'playwright';
+          import {readFileSync} from 'node:fs';
+          const cfg=readFileSync('QueueMonster/saas/public-config.js','utf8');
+          const base=cfg.match(/SUPABASE_URL="([^"]+)"/)[1];
+          const key=cfg.match(/SUPABASE_PUBLISHABLE_KEY="([^"]+)"/)[1];
+          const callback='https://hub-google.github.io/LINE/booking/merchant-register.html?mode=login';
+          const settings=await fetch(base+'/auth/v1/settings',{headers:{apikey:key,'cache-control':'no-cache'}});
+          console.log('Public settings HTTP',settings.status,'Google enabled',(await settings.json()).external?.google);
+          const endpoint=new URL(base+'/auth/v1/authorize');
+          endpoint.searchParams.set('provider','google');
+          endpoint.searchParams.set('redirect_to',callback);
+          const response=await fetch(endpoint,{redirect:'manual'});
+          console.log('OAuth HTTP',response.status,'redirect host',response.headers.get('location')?new URL(response.headers.get('location')).hostname:'none');
+          if(response.status>=400)console.log('OAuth error',await response.text());
+          const browser=await chromium.launch({headless:true});
+          try {
+            const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,deviceScaleFactor:1,hasTouch:true});
+            await page.goto(callback,{waitUntil:'domcontentloaded',timeout:30000});
+            await page.locator('#google-auth').waitFor({state:'visible',timeout:20000});
+            await page.screenshot({path:'/tmp/qm-google/01-login.png',fullPage:true});
+            await page.locator('#google-auth').click();
+            await page.waitForTimeout(3500);
+            await page.screenshot({path:'/tmp/qm-google/02-google-result.png',fullPage:true});
+            console.log('Browser host',new URL(page.url()).hostname,'title',await page.title());
+            if(new URL(page.url()).hostname!=='accounts.google.com')throw new Error('Google authorization screen not reached');
+          } finally {await browser.close();}
+          JS
+          node .github/frontend/google-diagnostic.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: google-login-browser-screenshots
+          path: /tmp/qm-google/*.png
