@@ -94,6 +94,8 @@ function useLegacyGoogleLogin(message=""){
  if(message)msg(message,true);
 }
 async function installGoogleIdentity(){
+ // Mobile and embedded browsers use the full-page OAuth flow rather than a popup.
+ if(/Android|iPhone|iPad|iPod|Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent||"")||window.matchMedia("(pointer: coarse)").matches)return;
  if(!GOOGLE_WEB_CLIENT_ID||!/^https:\/\/(queue\.monsterport\.com|hub-google\.github\.io)$/.test(location.origin))return;
  const sdk=document.createElement("script");
  sdk.src="https://accounts.google.com/gsi/client";
@@ -140,7 +142,9 @@ async function installGoogleIdentity(){
    // not render its real Google control (browser policy/extensions).
    requestAnimationFrame(()=>{
     if(!holder.childElementCount){useLegacyGoogleLogin();return;}
-    $("google-auth").hidden=true;
+    // Keep redirect-based OAuth available even if the rendered popup is blocked.
+    $("google-auth").hidden=false;
+    $("google-auth").lastChild.textContent="使用 Google 帳號繼續（網頁登入）";
    });
   })().catch(()=>useLegacyGoogleLogin());
  };
@@ -172,7 +176,7 @@ async function prepare(){
  const user=data.user;
  const context=await rpc("so_my_context");
  if(context?.platform_admin===true){
-  location.replace("./platform-login.html");return;
+  location.replace("./?view=platform");return;
  }
  showAuth(user);
  $("account-title").textContent="已登入｜企業與員工權限";
