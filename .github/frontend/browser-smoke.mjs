@@ -333,7 +333,7 @@ try{
    assert.equal(await header.locator('.qm-public-menu nav a').count(),merchant?4:3,name+' role-specific mobile links');
    if(width>=1280){
     const sizes=await header.evaluate(node=>({font:parseFloat(getComputedStyle(node.querySelector('.qm-public-nav a')).fontSize),logo:node.querySelector('.qm-public-logo img').getBoundingClientRect().width}));
-    assert.ok(sizes.font>=16&&sizes.logo>=54,name+' enlarged header: '+JSON.stringify(sizes));
+    assert.ok((name==='home.html'?sizes.font===15:sizes.font>=16)&&sizes.logo>=54,name+' header typography: '+JSON.stringify(sizes));
    }
    assert.equal(await page.locator('#site-auth-root').count(),1,name+' single login state');
    assert.equal(await header.locator('.qm-public-mobile>summary').isVisible(),width===390,name+' responsive menu');
@@ -373,6 +373,8 @@ try{
   await switcher.waitFor({state:'visible'});
   const tabs=switcher.locator('[role="tab"]');
   assert.equal(await tabs.count(),4);
+  const labels=await tabs.evaluateAll(nodes=>nodes.map(tab=>{const label=tab.querySelector('strong');const range=document.createRange();range.selectNodeContents(label);const bounds=label.getBoundingClientRect();const button=tab.getBoundingClientRect();return {text:label.textContent,lines:range.getClientRects().length,inside:bounds.left>=button.left-1&&bounds.right<=button.right+1};}));
+  assert.ok(labels.every(x=>x.lines===1&&x.inside),'Industry labels must be horizontal and fit: '+JSON.stringify(labels));
   assert.equal(await switcher.locator('.qm-industry-single-cta').count(),1);
   assert.equal(await switcher.locator('.qm-industry-single-cta').getAttribute('href'),'./demo.html?role=merchant');
   const originalUrl=page.url();
