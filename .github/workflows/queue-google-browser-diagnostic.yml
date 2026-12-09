@@ -12,6 +12,52 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Resynchronize existing Google provider configuration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, json, time, re, urllib.request, urllib.error
+          from pathlib import Path
+          cfg=Path("QueueMonster/saas/public-config.js").read_text()
+          base=re.search(r'SUPABASE_URL="([^"]+)"',cfg).group(1)
+          key=re.search(r'SUPABASE_PUBLISHABLE_KEY="([^"]+)"',cfg).group(1)
+          endpoint="https://api.supabase.com/v1/projects/unapiwajmgqqtdkixaab/config/auth"
+          def management(method="GET",data=None):
+              headers={"Authorization":"Bearer "+os.environ["SUPABASE_ACCESS_TOKEN"],"Content-Type":"application/json"}
+              request=urllib.request.Request(endpoint,headers=headers,method=method,data=json.dumps(data).encode() if data is not None else None)
+              try:
+                  with urllib.request.urlopen(request,timeout=20) as res:
+                      return json.load(res)
+              except urllib.error.HTTPError as e:
+                  raise RuntimeError("Management API HTTP "+str(e.code)) from None
+          def live():
+              request=urllib.request.Request(base+"/auth/v1/settings",headers={"apikey":key,"Cache-Control":"no-cache"})
+              with urllib.request.urlopen(request,timeout=20) as res:
+                  return json.load(res).get("external",{}).get("google") is True
+          before=management()
+          print("Management enabled:",before.get("external_google_enabled"),"client id present:",bool(before.get("external_google_client_id")),"client secret present:",bool(before.get("external_google_secret")))
+          if not live():
+              management("PATCH",{"external_google_enabled":True})
+              for _ in range(3):
+                  time.sleep(4)
+                  if live():break
+              else:
+                  # Runtime is already rejecting Google. Force a config refresh
+                  # using the existing credentials and restore the enabled flag.
+                  try:
+                      management("PATCH",{"external_google_enabled":False})
+                  finally:
+                      management("PATCH",{"external_google_enabled":True})
+                  for _ in range(6):
+                      time.sleep(5)
+                      if live():break
+          after=management()
+          assert after.get("external_google_enabled") is True
+          assert before.get("site_url")==after.get("site_url")
+          assert before.get("uri_allow_list")==after.get("uri_allow_list")
+          print("Runtime Google enabled after resync:",live())
+          PY
       - name: Check live OAuth and capture browser
         run: |
           mkdir -p /tmp/qm-google
