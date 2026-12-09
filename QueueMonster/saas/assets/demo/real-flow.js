@@ -176,7 +176,7 @@ function customerQueue(){
  const active=tickets.filter(t=>t.status==="WAITING");
  const ahead=own?active.findIndex(t=>t.id===own.id):-1;
  const progress='<div class="queue-board"><div class="queue-board-lead">現在叫到</div><div class="queue-board-current">'+esc(currentNo)+'</div><div class="queue-board-sub">請依現場叫號進度為準</div><div class="queue-board-grid"><div class="queue-board-stat"><span>我的號碼</span><strong>'+esc(own?.id||"—")+'</strong><small>'+(own?esc(statusName[own.status]||own.status):"尚未取號")+'</small></div><div class="queue-board-stat"><span>前面還有</span><strong>'+esc(ahead>=0?ahead+" 組":"—")+'</strong><small>依候位順序計算</small></div></div><p class="queue-board-note">'+(own?.status==="CALLED"?"已叫到您的號碼，請依現場人員指示報到。":"可在此查看候位狀態；展示資料會依店家端操作變更。")+'</p></div>';
- const ticket=own?'<div class="ticket">'+esc(own.id)+'</div><p>'+status(own.status)+'</p><p class="small">這張號碼牌代表一組</p><div class="staff-actionbar">'+btn("查看叫號進度","view-progress")+btn("查看通知示意","view-notice")+'</div>':
+ const ticket=own?'<div class="ticket">'+esc(own.id)+'</div><p>'+status(own.status)+'</p><p class="small">這張號碼牌代表一組</p><div class="staff-actionbar">'+btn("查看叫號進度","demo-open-detail","outline",'data-kind="ticket" data-id="'+esc(own.id)+'"')+btn("查看通知示意","view-notice")+'</div>':
  clinic?'<p class="muted">診所預約後請先到現場報到。店家確認報到時，系統才會把病患加入指定診間候診隊列。</p><div class="staff-actionbar">'+btn("查看門診預約","go-reserve","primary full")+'</div>':
  '<p class="muted">選擇人數與服務需求後，即可取號。</p>'+field("本次候位人數（1～20 人）","queue-party",draft.party,"number",'min="1" max="20" step="1"')+sel("服務需求","queue-service",["手機維修","電池更換","資料轉移","維修諮詢"],draft.service)+'<div style="margin-top:14px">'+btn("立即線上取號","take-number","primary full")+'</div>';
  return (clinic?box("選擇取號場次",navRoom+'<p class="small">若已預約，請先至店家端「預約管理」報到；報到後會加入對應診間叫號。</p>'):"")+'<div class="grid3" style="margin-bottom:16px">'+stat("目前叫號",currentNo)+stat("等候組數",active.length)+stat("我的號碼",own?.id||"—")+'</div>'+box("我的現場號碼",ticket)+(own?box("我的取號",progress):"");
@@ -294,10 +294,10 @@ function staffQueue(){
 function dashboard(){
  const d=current(),waiting=(d.tickets||[]).filter(t=>t.status==="WAITING").length;
  const views={
-  repair:[["目前叫號",currentCalled()],["候位中",waiting],["已過號",d.tickets.filter(t=>t.status==="PASSED").length],["保留中",d.tickets.filter(t=>t.status==="HOLD").length]],
-  breakfast:[["待接單",d.orders.filter(o=>o.status==="NEW"&&(!o.createdAt||Date.now()-o.createdAt>=15000)).length],["製作中",d.orders.filter(o=>["ACCEPTED","PREPARING"].includes(o.status)).length],["待取餐",d.orders.filter(o=>o.status==="READY").length],["已取餐",d.orders.filter(o=>o.status==="PICKED_UP").length]],
-  salon:[["今日預約",d.bookings.filter(o=>o.date===today()).length],["待報到",d.bookings.filter(o=>o.status==="CONFIRMED").length],["已報到",d.bookings.filter(o=>o.status==="CHECKED_IN").length],["已完成",d.bookings.filter(o=>o.status==="COMPLETED").length]],
-  clinic:[["今日預約",d.bookings.filter(o=>o.date===today()).length],["待報到",d.bookings.filter(o=>o.status==="CONFIRMED").length],["診間候位",waiting],["已完成",d.bookings.filter(o=>o.status==="COMPLETED").length]]
+  repair:()=>[["目前叫號",currentCalled()],["候位中",waiting],["已過號",d.tickets.filter(t=>t.status==="PASSED").length],["保留中",d.tickets.filter(t=>t.status==="HOLD").length]],
+  breakfast:()=>[["待接單",d.orders.filter(o=>o.status==="NEW"&&(!o.createdAt||Date.now()-o.createdAt>=15000)).length],["製作中",d.orders.filter(o=>["ACCEPTED","PREPARING"].includes(o.status)).length],["待取餐",d.orders.filter(o=>o.status==="READY").length],["已取餐",d.orders.filter(o=>o.status==="PICKED_UP").length]],
+  salon:()=>[["今日預約",d.bookings.filter(o=>o.date===today()).length],["待報到",d.bookings.filter(o=>o.status==="CONFIRMED").length],["已報到",d.bookings.filter(o=>o.status==="CHECKED_IN").length],["已完成",d.bookings.filter(o=>o.status==="COMPLETED").length]],
+  clinic:()=>[["今日預約",d.bookings.filter(o=>o.date===today()).length],["待報到",d.bookings.filter(o=>o.status==="CONFIRMED").length],["診間候位",waiting],["已完成",d.bookings.filter(o=>o.status==="COMPLETED").length]]
  };
  const descriptions={
   repair:"從下方「叫號管理」查看現場候位、叫下一位、重叫，以及已過號、保留與恢復候位操作。",
@@ -305,7 +305,7 @@ function dashboard(){
   salon:"從下方「預約管理」搜尋預約、標記報到、完成或未到，也能修正已處理狀態。",
   clinic:"從下方「預約管理」完成報到後，預約會加入對應診間；再由「叫號管理」依診間獨立叫號。"
  };
- return '<div class="grid4">'+views[scene].map(([label,value])=>stat(label,value)).join("")+'</div>'+box("今日待辦",'<p class="muted">'+descriptions[scene]+'</p>');
+ return '<div class="grid4">'+views[scene]().map(([label,value])=>stat(label,value)).join("")+'</div>'+box("今日待辦",'<p class="muted">'+descriptions[scene]+'</p>');
 }
 function renderNotice(){
  const el=$("notifications");if(!el)return;
