@@ -76,11 +76,13 @@ body[data-monster-page="index"] :is(.preview-tools,#preview-feedback,#preview-ro
 body[data-monster-page="index"] :is(.preview-tools,#preview-root) :where(*){font-size:var(--preview-text)!important}
 body[data-monster-page="index"] #preview-root :is(h2,h3,h4){font-size:var(--preview-title)!important;letter-spacing:0}
 body[data-monster-page="index"] #preview-root :is(.preview-quick-stats strong,.preview-next-number,.stat b,.stat strong){font-size:var(--preview-number)!important}
-body[data-monster-page="index"] #preview-root :is(.preview-main-number strong,.queue-board-current){font-size:56px!important;line-height:1.2}
+body[data-monster-page="index"] #preview-root :is(.preview-main-number strong,.queue-board-current){font-size:var(--preview-number)!important;line-height:1.2}
+body[data-monster-page="index"] #preview-root .preview-board{height:260px;max-width:760px;margin-inline:auto}
+body[data-monster-page="index"] #preview-root .board-shell{width:100%;max-width:786px;margin-inline:auto;padding:8px}
 body[data-monster-page="index"] #preview-root .preview-main-number strong{white-space:normal;letter-spacing:-.02em}
 @media(max-width:650px){
  body[data-monster-page="index"] .preview-tools{gap:10px;flex-wrap:wrap}
- body[data-monster-page="index"] #preview-root :is(.preview-main-number strong,.queue-board-current){font-size:44px!important}
+ body[data-monster-page="index"] #preview-root .preview-board{height:300px}
 }
 
 </style></head><body data-monster-page="index" data-portal="staff">
