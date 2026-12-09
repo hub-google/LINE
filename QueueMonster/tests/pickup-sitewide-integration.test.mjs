@@ -397,7 +397,8 @@ test("analytics snapshots cannot leak across merchant or account changes and req
 
 test("merchant service toggles cannot persist an unknown pickup status as disabled",()=>{
  const pickup=source("saas/app/pickup-mode.js"),settings=source("saas/app/staff/settings.js"),actions=source("saas/app/actions/merchant-admin.js");
- assert.match(pickup,/staffPickupActor===actor&&pickupState\.staffSlug===routeState\.slug&&\s*typeof value==="boolean"\?value:null/);
+ assert.match(pickup,/staffPickupActor===actor&&pickupState\.staffSlug===routeState\.slug\s*\?pickupState\.staff:null/);
+ assert.match(pickup,/const value=currentStaffPickupSnapshot\(\)\?\.settings\?\.enabled;\s*return typeof value==="boolean"\?value:null/);
  assert.match(pickup,/const snapshot=await rpc\("so_pickup_staff",[\s\S]*?if\(!isCurrent\(\)\)return;\s*pickupState\.staff=snapshot;staffPickupActor=actor/);
  assert.match(settings,/pickupEnabled===null\?[\s\S]*?reload-service-modes[\s\S]*?set-service-pickup/);
  assert.match(actions,/if\(a==="save-service-modes"\)\{await act\(async\(\)=>\{\s*if\(currentStaffPickupEnabled\(\)===null\)throw Error\([^\n]+\);[\s\S]*?rpc\("so_set_all_merchant_services"/);

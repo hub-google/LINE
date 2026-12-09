@@ -37,10 +37,18 @@ const pickupOrderId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const lines=o=>(o.items||[]).map(i=>esc(i.name)+esc(pickupSpecsLabel(i))+" × "+esc(i.qty)).join("、");
 
 let staffPickupRead=0,staffPickupActor=null;
+function currentStaffPickupSnapshot(){
+ const actor=authState.session?.user?.id;
+ return routeState.view==="staff"&&actor&&staffPickupActor===actor&&pickupState.staffSlug===routeState.slug
+   ?pickupState.staff:null;
+}
 export function currentStaffPickupEnabled(){
- const actor=authState.session?.user?.id,value=pickupState.staff?.settings?.enabled;
- return routeState.view==="staff"&&actor&&staffPickupActor===actor&&pickupState.staffSlug===routeState.slug&&
-   typeof value==="boolean"?value:null;
+ const value=currentStaffPickupSnapshot()?.settings?.enabled;
+ return typeof value==="boolean"?value:null;
+}
+export function currentStaffPickupOrders(){
+ const orders=currentStaffPickupSnapshot()?.orders;
+ return Array.isArray(orders)?orders:null;
 }
 
 export async function loadPickupData(){
