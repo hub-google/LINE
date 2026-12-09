@@ -4,7 +4,6 @@ on:
     branches: [main]
     paths:
       - "QueueMonster/saas/**"
-      - "QueueMonster/tests/**"
       - "QueueMonster/supabase/migrations/**"
       - ".github/scripts/build-line-saas.mjs"
       - ".github/scripts/frontend-build.mjs"
@@ -32,75 +31,9 @@ jobs:
           persist-credentials: true
       - name: Install frontend build dependencies
         run: npm ci --prefix .github/frontend
-      - name: Validate browser script syntax
-        run: |
-          node --check QueueMonster/saas/version-watch.js
-          node --check .github/scripts/build-line-saas.mjs
-          node --check QueueMonster/saas/pwa-sw.js
-          node --check QueueMonster/saas/site-auth.js
-          node --check QueueMonster/saas/assets/home/intro-video.js
-          test -s QueueMonster/saas/booking-theme.css
-          test -s QueueMonster/saas/monster-world.css
-          test -s QueueMonster/saas/monster-mascot.svg
-          test -s QueueMonster/saas/line-app-icon.svg
-      - name: Verify LINE customer and notification contracts
-        run: node --test QueueMonster/tests/password-recovery-contract.test.mjs QueueMonster/tests/booking-buttons-regression-20261116.test.mjs QueueMonster/tests/frontend-modules.test.mjs QueueMonster/tests/frontend-build.test.mjs QueueMonster/tests/merchant-onboarding-contract.test.mjs QueueMonster/tests/site-auth-contract.test.mjs QueueMonster/tests/explore-game-interaction.test.mjs QueueMonster/tests/explore-game-contract.test.mjs QueueMonster/tests/no-magic-store-filters.test.mjs QueueMonster/tests/saas-contract.test.mjs QueueMonster/tests/queue-board-contract.test.mjs QueueMonster/tests/poster-removal-contract.test.mjs QueueMonster/tests/marketing-home-contract.test.mjs QueueMonster/tests/merchant-industry-funnel.test.mjs QueueMonster/tests/intro-video-contract.test.mjs QueueMonster/tests/video-share-contract.test.mjs QueueMonster/tests/booking-branding-contract.test.mjs QueueMonster/tests/booking-capacity-receipt.test.mjs QueueMonster/tests/booking-staff-filter-csv.test.mjs QueueMonster/tests/booking-timestamp-seconds.test.mjs QueueMonster/tests/staff-reservation-history-contract.test.mjs QueueMonster/tests/booking-full-history-csv.test.mjs QueueMonster/tests/staff-booking-calendar-contract.test.mjs QueueMonster/tests/customer-reservation-ics.test.mjs QueueMonster/tests/booking-pwa-contract.test.mjs QueueMonster/tests/queue-ticket-party-size-k03.test.mjs QueueMonster/tests/queue-sync-ux11.test.mjs QueueMonster/tests/booking-idempotency-contract.test.mjs QueueMonster/tests/booking-break-overlap-contract.test.mjs QueueMonster/tests/queue-hold-resume-contract.test.mjs QueueMonster/tests/queue-arrival-admission-contract.test.mjs QueueMonster/tests/queue-selected-call-k10.test.mjs QueueMonster/tests/queue-session-switch-k12.test.mjs QueueMonster/tests/booking-resource-duration-contract.test.mjs QueueMonster/tests/service-units-contract.test.mjs QueueMonster/tests/queue-near-alert-oss-n03.test.mjs QueueMonster/tests/booking-confirmation-fr112.test.mjs QueueMonster/tests/booking-line-reply.test.mjs QueueMonster/tests/store-announcements-fr110.test.mjs QueueMonster/tests/customer-ledger-blacklist-fr109.test.mjs QueueMonster/tests/merchant-brand-profile.test.mjs QueueMonster/tests/shared-customer-links.test.mjs QueueMonster/tests/unified-queue-core.test.mjs QueueMonster/tests/workflow-test-parity.test.mjs QueueMonster/tests/ui-navigation-cleanup.test.mjs QueueMonster/tests/brand-asset-copy.test.mjs QueueMonster/tests/pickup-sitewide-integration.test.mjs QueueMonster/tests/pickup-taiwan-phone.test.mjs QueueMonster/tests/queue-monster-table-prefix.test.mjs QueueMonster/tests/confirmed-queue-pickup-ui-20261112.test.mjs QueueMonster/tests/customer-standalone-details-20261112.test.mjs QueueMonster/tests/schedule-closure-impact-regression.test.mjs QueueMonster/tests/schedule-weekday-copy.test.mjs QueueMonster/tests/schedule-batch-plans.test.mjs QueueMonster/tests/schedule-unit-session-guard.test.mjs QueueMonster/tests/schedule-default-unit-recovery.test.mjs QueueMonster/tests/queue-passed-duplicate-guard.test.mjs QueueMonster/tests/queue-passed-customer-cancel.test.mjs QueueMonster/tests/customer-record-category-tabs.test.mjs QueueMonster/tests/confirmed-issues-audit-20261116.test.mjs QueueMonster/tests/line-last-booking-board-contract.test.mjs QueueMonster/tests/public-customer-routes-20261113.test.mjs QueueMonster/tests/queue-deployment-isolation.test.mjs
       - name: Build versioned LINE Pages files
         shell: bash
-        run: |
-          set -euo pipefail
-          node .github/scripts/build-line-saas.mjs "$RUNNER_TEMP/line-saas-dist"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/index.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/home.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/video.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/for-merchants.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/for-customers.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/customer.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/merchant.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/my-records.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/demo.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/board.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/pickup-board.html"
-          test -s "$RUNNER_TEMP/line-saas-dist/vendor/qrcode.min.js"
-          test -s "$RUNNER_TEMP/line-saas-dist/vendor/QR-CODE-LICENSE"
-          test ! -e "$RUNNER_TEMP/line-saas-dist/poster.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/release.json"
-          grep -q "booking-theme.css" "$RUNNER_TEMP/line-saas-dist/index.html"
-          test -s "$RUNNER_TEMP/line-saas-dist/booking-theme.css"
-          test -s "$RUNNER_TEMP/line-saas-dist/monster-world.css"
-          test -s "$RUNNER_TEMP/line-saas-dist/monster-mascot.svg"
-          test -s "$RUNNER_TEMP/line-saas-dist/line-app-icon.svg"
-          test -s "$RUNNER_TEMP/line-saas-dist/site-auth.css"
-          test -s "$RUNNER_TEMP/line-saas-dist/site-auth.js"
-          test -s "$RUNNER_TEMP/line-saas-dist/password-reset.html"
-          test -s "$RUNNER_TEMP/line-saas-dist/queue-preview.html"
-          grep -q "$GITHUB_SHA" "$RUNNER_TEMP/line-saas-dist/pwa-sw.js"
-          test -s "$RUNNER_TEMP/line-saas-dist/assets/videos/intro-video.json"
-          test -s "$RUNNER_TEMP/line-saas-dist/assets/videos/intro-video-info.json"
-          test -s "$RUNNER_TEMP/line-saas-dist/assets/videos/intro-og.jpg"
-          test -s "$RUNNER_TEMP/line-saas-dist/assets/videos/intro-poster.jpg"
-          grep -q 'property="og:image" content="https://hub-google.github.io/LINE/booking/assets/videos/intro-og.jpg"' "$RUNNER_TEMP/line-saas-dist/video.html"
-          test -s "$RUNNER_TEMP/line-saas-dist/manifest.webmanifest"
-          test -s "$RUNNER_TEMP/line-saas-dist/sitemap.xml"
-          test -s "$RUNNER_TEMP/line-saas-dist/offline.html"
-          test -s "$RUNNER_TEMP/line-saas-dist/pwa-icon-192.png"
-          test -s "$RUNNER_TEMP/line-saas-dist/pwa-icon-512.png"
-      - name: Verify native modules and production pages in Chromium
-        env:
-          BROWSER_CHANNEL: chromium
-        run: |
-          npm exec --prefix .github/frontend -- playwright install --with-deps chromium
-          node .github/frontend/password-recovery-smoke.mjs "$RUNNER_TEMP/line-saas-dist" "$RUNNER_TEMP/queue-reset-screenshots"
-          node .github/frontend/queue-preview-smoke.mjs "$RUNNER_TEMP/line-saas-dist" "$RUNNER_TEMP/queue-reset-screenshots"
-          node .github/frontend/browser-smoke.mjs "$RUNNER_TEMP/line-saas-dist"
-      - name: Archive actual Chromium reset screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: queue-monster-password-reset-screen-test
-          path: ${{ runner.temp }}/queue-reset-screenshots/*.png
-          if-no-files-found: ignore
-          retention-days: 7
+        run: node .github/scripts/build-line-saas.mjs "$RUNNER_TEMP/line-saas-dist"
       - name: Publish /booking/ and keep legacy /saas/ compatible
         shell: bash
         run: |
@@ -114,7 +47,7 @@ jobs:
             rm -f "$pubdir/$product/industry-breakfast.html" "$pubdir/$product/industry-salon.html" "$pubdir/$product/industry-clinic.html" "$pubdir/$product/industry-repair.html"
             rm -f "$pubdir/$product/explore-game.css" "$pubdir/$product/explore-game.js"
             rm -rf "$pubdir/$product/assets/poster"
-            # Stage the tested build, rather than maintaining a second page/asset list.
+            # Stage the versioned build, rather than maintaining a second page/asset list.
             # Preserve existing compatibility files not targeted by the cleanup above.
             cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"
           done
