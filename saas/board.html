@@ -3,13 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="line-saas-build" content="0c271ec886e633e8af7cbaece8b7df2b3f26af97">
-  <script defer src="./version-watch.js?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"></script>
+  <meta name="line-saas-build" content="26a0472c8db6ad3e315d813065c7337d443e0b54">
+  <script defer src="./version-watch.js?build=26a0472c8db6ad3e315d813065c7337d443e0b54"></script>
   <meta name="theme-color" content="#113d38">
   <title>排隊怪獸｜即時叫號看板</title>
   <meta name="description" content="店內電視專用即時叫號看板，顯示目前號碼與下一批候位排序。">
-  <link rel="stylesheet" href="./assets/board/page-YOZAO33R.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97">
-<link rel="stylesheet" href="./site-auth.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"><link rel="stylesheet" href="./assets/marketing/shared-header-ADBN6TNM.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"><script defer src="./assets/marketing/shared-header-AH3NCYSO.js?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"></script><script defer src="./site-auth.js?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"></script><link rel="stylesheet" href="./monster-world.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals-KRERD5RM.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97">
+  <link rel="stylesheet" href="./assets/board/page-YOZAO33R.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54">
+<link rel="stylesheet" href="./site-auth.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54"><link rel="stylesheet" href="./assets/marketing/shared-header-ADBN6TNM.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54"><script defer src="./assets/marketing/shared-header-AH3NCYSO.js?build=26a0472c8db6ad3e315d813065c7337d443e0b54"></script><script defer src="./site-auth.js?build=26a0472c8db6ad3e315d813065c7337d443e0b54"></script><link rel="stylesheet" href="./monster-world.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54"><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals-KRERD5RM.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54">
+<style>
+/* Only the small embedded demo uses homepage typography. Real boards and
+   native fullscreen retain their existing distance-readable layout engine. */
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"]{
+  font-size:15px;
+}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] :is(header,main,footer) :where(*){font-size:15px!important}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header.board-store-header{height:52px;max-height:52px;padding:6px 12px}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .shop-icon{width:30px!important;height:30px!important;flex-basis:30px!important}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .board-header-status{max-width:50%}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board{padding:8px;gap:8px}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .panel{padding:8px 6px;border-radius:12px}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .label{font-size:15px!important;line-height:1.3}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .underline{height:3px;margin:4px auto 7px}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #current,
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #upcoming li{font-size:26px!important;line-height:1.2;letter-spacing:0}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #current.is-empty,
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #upcoming li.empty{font-size:15px!important}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #upcoming{gap:6px}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > footer{padding:4px 8px;gap:6px}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > footer .board-controls{width:auto}
+html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > footer .board-controls button{min-height:36px;padding:5px 9px}
+@media(max-width:360px){
+  html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .shop-icon{display:none!important}
+  html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .board-header-status{max-width:52%}
+  html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .label{white-space:normal}
+}
+</style>
 <meta name="robots" content="noindex,follow">
 </head>
 <body data-monster-page="board">
@@ -43,6 +71,6 @@
     <div class="board-controls"><button type="button" id="fullscreen">全螢幕</button></div>
     <span id="notice">不顯示顧客個資。</span>
   </footer>
-  <script type="module" src="./assets/board/main-TT26HQHS.js?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"></script>
+  <script type="module" src="./assets/board/main-TT26HQHS.js?build=26a0472c8db6ad3e315d813065c7337d443e0b54"></script>
 </body>
 </html>

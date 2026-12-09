@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="line-saas-build" content="0c271ec886e633e8af7cbaece8b7df2b3f26af97"><script defer src="./version-watch.js?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"></script>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="line-saas-build" content="26a0472c8db6ad3e315d813065c7337d443e0b54"><script defer src="./version-watch.js?build=26a0472c8db6ad3e315d813065c7337d443e0b54"></script>
 <title>實際叫號介面體驗</title>
-<link rel="stylesheet" href="./assets/index/page-CG5F3R24.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97">
-<link rel="stylesheet" href="./booking-theme.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97">
-<link rel="stylesheet" href="./monster-world.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97">
-<link rel="stylesheet" href="./assets/marketing/ui-simplified-AIM6DJNG.css?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97">
+<link rel="stylesheet" href="./assets/index/page-CG5F3R24.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54">
+<link rel="stylesheet" href="./booking-theme.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54">
+<link rel="stylesheet" href="./monster-world.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54">
+<link rel="stylesheet" href="./assets/marketing/ui-simplified-AIM6DJNG.css?build=26a0472c8db6ad3e315d813065c7337d443e0b54">
 <style>
 :root{--preview-ink:#382647;--preview-muted:#81758b;--preview-border:#e9deef;--preview-accent:#70428f;--preview-soft:#f8f3fb}
 *{box-sizing:border-box}
@@ -63,12 +63,34 @@ body{font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",san
 .preview-screen-column .preview-section-heading:not(:first-child){margin-top:22px}
 @media(max-width:1100px){#preview-root{grid-template-columns:1fr;gap:44px}.preview-board{height:410px}.preview-main-number strong{font-size:clamp(66px,12vw,104px)}}
 @media(max-width:650px){.preview-tools{margin:0 14px;padding:12px 0}.preview-tools p{font-size:12px}#preview-feedback{margin:0 14px}#preview-root{padding:22px 14px 28px;gap:36px}.preview-column{gap:16px}.preview-workbench{padding:24px 19px;border-radius:22px}.preview-main-number{padding:27px 0 24px}.preview-main-number strong{font-size:clamp(60px,16vw,86px)}.preview-quick-stats{gap:8px}.preview-quick-stats>div{padding:14px 6px}.preview-next-row{padding:22px 0}.preview-next-number{min-width:94px;font-size:21px;padding:11px}.preview-primary-actions button{min-height:50px}.board-shell{padding:8px;border-radius:21px}.preview-board{height:350px}.customer-shell{padding:12px}.preview-advanced-content{padding:12px}}
+
+/* Match the homepage typography without shrinking operational call numbers
+   or changing the shared production queue/TV stylesheets. */
+body[data-monster-page="index"]{
+ --preview-text:15px;
+ --preview-title:20px;
+ --preview-number:26px;
+ font-size:var(--preview-text);
+}
+body[data-monster-page="index"] :is(.preview-tools,#preview-feedback,#preview-root),
+body[data-monster-page="index"] :is(.preview-tools,#preview-root) :where(*){font-size:var(--preview-text)!important}
+body[data-monster-page="index"] #preview-root :is(h2,h3,h4){font-size:var(--preview-title)!important;letter-spacing:0}
+body[data-monster-page="index"] #preview-root :is(.preview-quick-stats strong,.preview-next-number,.stat b,.stat strong){font-size:var(--preview-number)!important}
+body[data-monster-page="index"] #preview-root :is(.preview-main-number strong,.queue-board-current){font-size:var(--preview-number)!important;line-height:1.2}
+body[data-monster-page="index"] #preview-root .preview-board{height:260px;max-width:760px;margin-inline:auto}
+body[data-monster-page="index"] #preview-root .board-shell{width:100%;max-width:786px;margin-inline:auto;padding:8px}
+body[data-monster-page="index"] #preview-root .preview-main-number strong{white-space:normal;letter-spacing:-.02em}
+@media(max-width:650px){
+ body[data-monster-page="index"] .preview-tools{gap:10px;flex-wrap:wrap}
+ body[data-monster-page="index"] #preview-root .preview-board{height:300px}
+}
+
 </style><meta name="robots" content="noindex,follow">
 </head><body data-monster-page="index" data-portal="staff">
 <div class="preview-tools"><p>互動體驗 · 使用示範資料，不影響真實店家</p><button class="btn outline" type="button" id="reset-preview">重設體驗</button></div>
 <p id="preview-feedback" role="status" aria-live="polite"></p>
 <main id="preview-root">
 <section class="preview-column preview-staff-column"><div class="preview-section-heading"><span class="preview-eyebrow">01 / 店家工作台</span><h2>叫號，一眼就掌握</h2><p>集中操作當前叫號，完整管理功能仍可隨時展開。</p></div><div id="staff-root" aria-label="店家叫號管理">載入正式介面中…</div></section>
-<section class="preview-column preview-screen-column"><div class="preview-section-heading"><span class="preview-eyebrow">02 / 店內電視</span><h2>清楚告訴每位顧客</h2><p>聚焦現在叫號與接下來兩組，等候總數同步保留。</p></div><div class="board-shell"><iframe class="preview-board" id="board-preview" title="正式電視叫號看板" src="./board.html?preview=queue&amp;build=0c271ec886e633e8af7cbaece8b7df2b3f26af97" allowfullscreen></iframe></div><div class="preview-section-heading"><span class="preview-eyebrow">03 / 顧客手機</span><h2>不必一直守在櫃檯</h2><p>顧客可直接查看自己的叫號進度。</p></div><div class="customer-shell"><div id="customer-root" data-portal="customer" aria-label="顧客手機叫號進度">載入正式介面中…</div></div></section>
+<section class="preview-column preview-screen-column"><div class="preview-section-heading"><span class="preview-eyebrow">02 / 店內電視</span><h2>清楚告訴每位顧客</h2><p>聚焦現在叫號與接下來兩組，等候總數同步保留。</p></div><div class="board-shell"><iframe class="preview-board" id="board-preview" title="正式電視叫號看板" src="./board.html?preview=queue&amp;build=26a0472c8db6ad3e315d813065c7337d443e0b54" allowfullscreen></iframe></div><div class="preview-section-heading"><span class="preview-eyebrow">03 / 顧客手機</span><h2>不必一直守在櫃檯</h2><p>顧客可直接查看自己的叫號進度。</p></div><div class="customer-shell"><div id="customer-root" data-portal="customer" aria-label="顧客手機叫號進度">載入正式介面中…</div></div></section>
 </main>
-<script type="module" src="./assets/queue-preview/main-OCUL6RVL.js?build=0c271ec886e633e8af7cbaece8b7df2b3f26af97"></script></body></html>
+<script type="module" src="./assets/queue-preview/main-OCUL6RVL.js?build=26a0472c8db6ad3e315d813065c7337d443e0b54"></script></body></html>
