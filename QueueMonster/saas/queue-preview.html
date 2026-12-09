@@ -63,6 +63,26 @@ body{font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",san
 .preview-screen-column .preview-section-heading:not(:first-child){margin-top:22px}
 @media(max-width:1100px){#preview-root{grid-template-columns:1fr;gap:44px}.preview-board{height:410px}.preview-main-number strong{font-size:clamp(66px,12vw,104px)}}
 @media(max-width:650px){.preview-tools{margin:0 14px;padding:12px 0}.preview-tools p{font-size:12px}#preview-feedback{margin:0 14px}#preview-root{padding:22px 14px 28px;gap:36px}.preview-column{gap:16px}.preview-workbench{padding:24px 19px;border-radius:22px}.preview-main-number{padding:27px 0 24px}.preview-main-number strong{font-size:clamp(60px,16vw,86px)}.preview-quick-stats{gap:8px}.preview-quick-stats>div{padding:14px 6px}.preview-next-row{padding:22px 0}.preview-next-number{min-width:94px;font-size:21px;padding:11px}.preview-primary-actions button{min-height:50px}.board-shell{padding:8px;border-radius:21px}.preview-board{height:350px}.customer-shell{padding:12px}.preview-advanced-content{padding:12px}}
+
+/* Match the homepage typography without shrinking operational call numbers
+   or changing the shared production queue/TV stylesheets. */
+body[data-monster-page="index"]{
+ --preview-text:15px;
+ --preview-title:20px;
+ --preview-number:26px;
+ font-size:var(--preview-text);
+}
+body[data-monster-page="index"] :is(.preview-tools,#preview-feedback,#preview-root),
+body[data-monster-page="index"] :is(.preview-tools,#preview-root) :where(*){font-size:var(--preview-text)!important}
+body[data-monster-page="index"] #preview-root :is(h2,h3,h4){font-size:var(--preview-title)!important;letter-spacing:0}
+body[data-monster-page="index"] #preview-root :is(.preview-quick-stats strong,.preview-next-number,.stat b,.stat strong){font-size:var(--preview-number)!important}
+body[data-monster-page="index"] #preview-root :is(.preview-main-number strong,.queue-board-current){font-size:56px!important;line-height:1.2}
+body[data-monster-page="index"] #preview-root .preview-main-number strong{white-space:normal;letter-spacing:-.02em}
+@media(max-width:650px){
+ body[data-monster-page="index"] .preview-tools{gap:10px;flex-wrap:wrap}
+ body[data-monster-page="index"] #preview-root :is(.preview-main-number strong,.queue-board-current){font-size:44px!important}
+}
+
 </style></head><body data-monster-page="index" data-portal="staff">
 <div class="preview-tools"><p>互動體驗 · 使用示範資料，不影響真實店家</p><button class="btn outline" type="button" id="reset-preview">重設體驗</button></div>
 <p id="preview-feedback" role="status" aria-live="polite"></p>
