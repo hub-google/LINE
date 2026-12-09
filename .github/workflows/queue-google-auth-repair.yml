@@ -1,0 +1,41 @@
+name: Queue Monster Google Auth repair
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/queue-google-auth-repair.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: Verify and restore only the existing Google provider
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          url = "https://api.supabase.com/v1/projects/unapiwajmgqqtdkixaab/config/auth"
+          token = os.environ.get("SUPABASE_ACCESS_TOKEN")
+          if not token:
+              raise SystemExit("Missing Supabase management credential")
+          def req(method="GET", data=None):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, method=method, headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}, data=json.dumps(data).encode() if data is not None else None), timeout=20) as r:
+                      return json.load(r)
+              except urllib.error.HTTPError as e:
+                  raise SystemExit("Management API HTTP "+str(e.code)) from None
+          before=req()
+          print("Google provider enabled before:",before.get("external_google_enabled"))
+          if before.get("external_google_enabled") is not True:
+              if not before.get("external_google_client_id") or not before.get("external_google_secret"):
+                  raise SystemExit("Existing Google OAuth credentials missing; no change made")
+              req("PATCH",{"external_google_enabled":True})
+          after=req()
+          assert after.get("external_google_enabled") is True, "Google provider is not enabled"
+          assert before.get("site_url")==after.get("site_url")
+          assert before.get("uri_allow_list")==after.get("uri_allow_list")
+          print("Google provider enabled; existing credentials and redirect settings unchanged")
+          PY
