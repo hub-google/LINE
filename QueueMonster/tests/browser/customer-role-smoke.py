@@ -65,6 +65,38 @@ with sync_playwright() as pw:
    go('customer.html');page.get_by_text('模擬早餐',exact=True).wait_for();check('熱門店家排行' in txt('#results-heading'),'ranking'); click('[data-customer-service="點餐"]');page.wait_for_function("window.qaRPC?.some(x=>x.n==='so_public_store_search' && x.p.p_service==='點餐')");loc('#keyword').fill('不存在');page.get_by_text('找不到符合條件的店家',exact=True).wait_for();check(page.locator('[data-customer-service="點餐"]').get_attribute('aria-pressed')=='true','service not set')
   def redirects():
    go('customer.html?mode=mine');page.wait_for_url('**/my-records.html');go('customer.html?mode=game');page.wait_for_url('**/directory.html?mode=search')
+  def merchant_demo_tabs():
+   for scene, tabs in (('repair',('queue',)),('breakfast',('orders',)),('salon',('bookings',)),('clinic',('bookings','queue'))):
+    go('demo.html?role=merchant&scene='+scene)
+    errors=[]
+    page.on('pageerror',errors.append)
+    try:
+     for target in tabs:
+      click('#root [data-tab="dashboard"]')
+      check(txt('#root .mobile-screen-heading h2')=='今日營運','dashboard did not render: '+scene)
+      check(loc('#root [data-tab="dashboard"]').get_attribute('aria-current')=='page','dashboard selection: '+scene)
+      check(page.locator('#root .stat').count()==4,'dashboard statistics: '+scene)
+      click('#root [data-tab="'+target+'"]')
+      check(loc('#root [data-tab="'+target+'"]').get_attribute('aria-current')=='page','could not leave dashboard: '+scene+'/'+target)
+     check(not errors,'uncaught JS errors: '+str(errors))
+    finally:
+     page.remove_listener('pageerror',errors.append)
+  def ticket_progress_button():
+   demo('repair');act('take-number');apphas('R015')
+   click('#root [data-tab="queue"]')
+   page.get_by_role('button',name='查看叫號進度',exact=True).click()
+   apphas('我的專屬叫號看板');apphas('R015')
+   act('demo-detail-back');apphas('歷史紀錄')
+   demo('clinic');loc('#contact-name').fill('示範預約');loc('#contact-phone').fill('0912345678')
+   click('[data-act="unit"][data-value="2診"]');click('[data-act="slot"][data-value="15:00"]')
+   act('review-reserve');act('reserve-submit');apphas('P004')
+   click('[data-role="staff"]')
+   loc('label:has(input[data-status-kind="reservation"][data-id="P004"][value="CHECKED_IN"])').click()
+   apphas('P004 狀態已變更為 已報到')
+   click('[data-role="customer"]');click('#root [data-tab="queue"]')
+   click('[data-act="room"][data-value="2診"]')
+   page.get_by_role('button',name='查看叫號進度',exact=True).click()
+   apphas('我的專屬叫號看板');apphas('C2-004');apphas('2診')
   def queue():
    demo('repair');loc('#queue-party').fill('21');act('take-number');apphas('1～20');loc('#queue-party').fill('2');act('take-number');apphas('R015');apphas('2 組');click('[data-tab="mine"]');check(page.locator('[data-act="demo-open-detail"]').count()==1,'not own only');act('demo-open-detail');apphas('R015');click('[data-tab="queue"]');check(not page.locator('[data-act="take-number"]').count(),'duplicate take')
   def salon():
@@ -124,7 +156,7 @@ with sync_playwright() as pw:
    go('pickup-board.html?merchant=qa-shop');page.wait_for_function("document.querySelector('#ready').textContent.includes('P013')");check('P014' in txt('#preparing') and 'P014' not in txt('#ready'),'wrong pickup state');check('1 筆待接單' in txt('#pending'),'pending count');check('NEVER-DISPLAY-' not in txt('body'),'customer contact shown')
   def extras():
    go('privacy.html');check('隱私' in txt('h1'),'privacy title');go('terms.html');check('條款' in txt('h1'),'terms title');go('offline.html');check('目前無法連線' in txt('h1') and '離線時不會產生新預約' in txt('body'),'offline notice');page.get_by_role('button',name='重新連線').click();loc('h1').wait_for()
-  for n,f in [('boards',boards),('pickup-board',pickup_board),('public-pages',extras),('discover',discovery),('redirect',redirects),('guest',guest),('active',lambda:history('active')),('history',lambda:history('history')),('all',lambda:history('all')),('repair',queue),('salon',salon),('clinic',clinic),('breakfast',breakfast),('queue-handoff-notice',queue_handoff_notice),('clinic-handoff-notice',clinic_handoff_notice),('order-handoff-notice',order_handoff_notice)]:case(str(width)+'/'+n,f)
+  for n,f in [('boards',boards),('pickup-board',pickup_board),('public-pages',extras),('discover',discovery),('redirect',redirects),('guest',guest),('active',lambda:history('active')),('history',lambda:history('history')),('all',lambda:history('all')),('merchant-demo-tabs',merchant_demo_tabs),('ticket-progress-button',ticket_progress_button),('repair',queue),('salon',salon),('clinic',clinic),('breakfast',breakfast),('queue-handoff-notice',queue_handoff_notice),('clinic-handoff-notice',clinic_handoff_notice),('order-handoff-notice',order_handoff_notice)]:case(str(width)+'/'+n,f)
   ctx.close()
  b.close()
 print(json.dumps({'passed':passed,'failed':failed,'snapshots':snapshots},ensure_ascii=False))
