@@ -32,7 +32,7 @@ export function staffRender(){
    staffState.settingsSection=({units:"operations",menu:"catalog",branches:"profile"})[staffState.staffTab];
    staffState.staffTab="settings";
  }
- if(staffState.staff.tenant?.onboarding_complete===false)staffState.staffTab="settings";
+ // Incomplete onboarding must not override the requested staff tab. Public listing remains controlled by the backend.
  const t=staffState.staff.tenant,openBookings=staffState.staff.pending_reservations||[],doneBookings=staffState.staff.processed_reservations||[],openTickets=staffState.staff.active_tickets||[],doneTickets=staffState.staff.processed_tickets||[],deletedBookings=staffState.staff.deleted_reservations||[],deletedTickets=staffState.staff.deleted_tickets||[];
  const r=openBookings.concat(doneBookings),q=openTickets.concat(doneTickets);
  const sessions=serviceUnitsState.unitConfig?.sessions||[],unitMode=serviceUnitsState.unitEnabled();
@@ -81,5 +81,9 @@ export function staffRender(){
   if(isManager)html+=renderPickupLoyalCustomers();
  }
  if(["dashboard","queue"].includes(staffState.staffTab)&&unitMode)html+='<span hidden data-queue-scope-refresh="'+staffQueueRefreshAt(sessions)+'"></span>';
- return layout(t.onboarding_complete===false?"填寫店家資料":t.name,"企業員工營運後台",menu,html);
+ if(t.onboarding_complete===false&&staffState.staffTab!=="settings"){
+  html='<div class="alert" role="status">店家基本資料尚未完成，'+
+    (isManager?'請至設定填寫並儲存後，店家才會公開搜尋。 <button type="button" class="btn outline" data-nav="staff" data-tab="settings">前往店家設定</button>':'請聯絡店家管理者完成設定。')+'</div>'+html;
+ }
+ return layout(t.name||(t.onboarding_complete===false?"尚未命名店家":"店家管理"),"企業員工營運後台",menu,html);
 }
