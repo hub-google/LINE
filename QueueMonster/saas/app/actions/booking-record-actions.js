@@ -11,6 +11,34 @@ import {closeBookingReceipt,openBookingReceipt} from "./../customer-records.js";
 import {beginBookingEdit,confirmedEditSlot,fetchBookingEditSlots,finishManageLink} from "./../booking-edit.js";
 import {render} from "./../staff-layout.js";
 
+function closeBookingContact(overlay){
+ if(!overlay)return;
+ const opener=overlay.contactOpener;
+ const replacement=!opener?.isConnected&&overlay.contactBookingId!=null
+   ? [...document.querySelectorAll('[data-act="edit-book-contact"][data-id]')].find(control=>control.dataset.id===overlay.contactBookingId)
+   : null;
+ overlay.remove();
+ if(opener?.isConnected)opener.focus();
+ else replacement?.focus();
+}
+function bindBookingContactKeyboard(overlay,opener,bookingId){
+ overlay.contactOpener=opener;
+ overlay.contactBookingId=bookingId;
+ overlay.addEventListener("keydown",event=>{
+  if(event.key==="Escape"){
+   event.preventDefault();event.stopPropagation();
+   if(!overlay.contactSaving)closeBookingContact(overlay);
+   return;
+  }
+  if(event.key!=="Tab")return;
+  const controls=[...overlay.querySelectorAll("input:enabled, button:enabled")];
+  if(!controls.length)return;
+  const first=controls[0],last=controls.at(-1);
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+ });
+}
+
 export async function handleBookingRecordActions(ev,b,a,id){
 if(a==="booking-line-reply"){
  const booking=(customerState.customer?.my_reservations||[]).find(x=>x.id===id&&x.status==="CONFIRMED");
@@ -22,27 +50,35 @@ if(a==="booking-line-reply"){
  });return true;
 }
 if(a==="edit-book-contact"){
-   const b=(customerState.customer?.my_reservations||[]).find(x=>x.id===id);
-   if(!b||b.status!=="CONFIRMED")return true;
+   const opener=b??document.activeElement;
+   const bkg=(customerState.customer?.my_reservations||[]).find(x=>x.id===id);
+   if(!bkg||bkg.status!=="CONFIRMED")return true;
    document.getElementById("booking-contact-overlay")?.remove();
-   document.body.insertAdjacentHTML("beforeend",'<div id="booking-contact-overlay" class="receipt-backdrop" role="dialog" aria-modal="true" aria-label="修改預約聯絡資料"><article class="receipt-card"><h2>修改預約聯絡資料</h2><p>預約 '+esc(b.number||"")+'</p>'+
-     field("預約姓名","contact-edit-name",b.name||"","text",'maxlength="80" required')+
-     field("聯絡手機","contact-edit-phone",b.phone||"","tel",'inputmode="tel" required')+
+   document.body.insertAdjacentHTML("beforeend",'<div id="booking-contact-overlay" class="receipt-backdrop" role="dialog" aria-modal="true" aria-label="修改預約聯絡資料"><article class="receipt-card"><h2>修改預約聯絡資料</h2><p>預約 '+esc(bkg.number||"")+'</p>'+
+     field("預約姓名","contact-edit-name",bkg.name||"","text",'maxlength="80" required')+
+     field("聯絡手機","contact-edit-phone",bkg.phone||"","tel",'inputmode="tel" required')+
      '<p class="small">修改後會更新店家後台，並向您發送新的 LINE 預約通知。</p><div class="receipt-actions">'+
-     btn("儲存修改","save-book-contact","primary",'data-id="'+esc(b.id)+'"')+
+     btn("儲存修改","save-book-contact","primary",'data-id="'+esc(bkg.id)+'"')+
      btn("取消","close-book-contact","outline")+'</div></article></div>');
+   const overlay=document.getElementById("booking-contact-overlay");
+   if(overlay)bindBookingContactKeyboard(overlay,opener,id);
    routeState.$("contact-edit-name")?.focus();return true;
  }
- if(a==="close-book-contact"){document.getElementById("booking-contact-overlay")?.remove();return true;}
+ if(a==="close-book-contact"){
+   const overlay=document.getElementById("booking-contact-overlay");
+   if(!overlay?.contactSaving)closeBookingContact(overlay);
+   return true;
+ }
  if(a==="save-book-contact"){
    const overlay=document.getElementById("booking-contact-overlay");
-   if(!overlay)return true;
+   if(!overlay||overlay.contactSaving)return true;
    const name=val("contact-edit-name"),phone=normalizeBookingPhone(val("contact-edit-phone"));
    if(!name||name.length>80||/[\r\n\u0000-\u001f]/.test(name)||!/^09\d{8}$/.test(phone)){
      showActionFeedback("請填寫有效的預約姓名與台灣手機號碼","error");return true;
    }
    // act() disables buttons globally, but this body-mounted dialog is outside #root.
    const controls=[...overlay.querySelectorAll("button[data-act]:enabled")];
+   overlay.contactSaving=true;
    try{
      await act(async()=>{
        const result=await rpc("so_update_booking_contact",{p_slug:routeState.slug,p_booking_id:id,p_name:name,p_phone:phone});
@@ -53,6 +89,7 @@ if(a==="edit-book-contact"){
        return "預約姓名和電話已更新；"+notice;
      });
    }finally{
+     overlay.contactSaving=false;
      if(overlay.isConnected)controls.forEach(control=>{control.disabled=false;});
    }
    return true;
