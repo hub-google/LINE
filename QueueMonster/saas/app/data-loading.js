@@ -162,7 +162,7 @@ export async function load(){
  else if(routeState.view==="staff")staffState.staff=null;
   if((routeState.view==="customer"&&customerState.customer)||(routeState.view==="staff"&&staffState.staff)){
     try{
-      serviceUnitsState.unitConfig=await rpc("so_unit_config",{p_slug:routeState.slug,p_date:routeState.view==="customer"?customerDataDate():serviceUnitsState.unitAdminDate});
+      serviceUnitsState.unitConfig=await rpc("so_unit_config",{p_slug:routeState.slug,p_date:routeState.view==="customer"?customerDataDate():["dashboard","queue"].includes(staffState.staffTab)?taipei():serviceUnitsState.unitAdminDate});
       serviceUnitsState.unitRecords=await rpc("so_unit_records",{p_slug:routeState.slug});
       const active=routeState.view==="customer"&&["reserve","queue"].includes(routeState.customerTab)
         ?availableUnits(routeState.customerTab):unitList();

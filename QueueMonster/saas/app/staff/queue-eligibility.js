@@ -18,13 +18,12 @@ let holdRefreshTimer=null;
 export function scheduleQueueHoldRefresh(refresh){
  if(holdRefreshTimer!==null)clearTimeout(holdRefreshTimer);
  holdRefreshTimer=null;
- const marker=document.querySelector("button[data-queue-hold-refresh]");
- if(!marker)return;
- const next=Number(marker.dataset.queueHoldRefresh);
+ const markers=[...document.querySelectorAll("[data-queue-hold-refresh],[data-queue-scope-refresh]")];
+ const next=Math.min(...markers.map(marker=>Number(marker.dataset.queueHoldRefresh||marker.dataset.queueScopeRefresh)).filter(value=>Number.isFinite(value)&&value>0));
  if(!Number.isFinite(next)||next<=0)return;
  // Use one local wake-up for the next visible deadline. No polling or database calls.
  holdRefreshTimer=setTimeout(()=>{
   holdRefreshTimer=null;
-  if(marker.isConnected)refresh();
+  if(markers.some(marker=>marker.isConnected))refresh();
  },Math.max(1,Math.min(next-Date.now(),2147483647)));
 }

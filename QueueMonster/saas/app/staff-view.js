@@ -11,6 +11,8 @@ import {authState} from "./state/authState.js";
 import {sharedUiState} from "./state/sharedUiState.js";
 import {staffHistoryState} from "./state/staffHistoryState.js";
 import {staffState} from "./state/staffState.js";
+import {serviceUnitsState} from "./state/serviceUnitsState.js";
+import {staffTicketCurrent,staffQueueRefreshAt} from "./staff/queue-scope.js";
 
 import {authReady,box,btn,esc,layout,nav,requireAuth} from "./shared-ui.js";
 
@@ -33,7 +35,9 @@ export function staffRender(){
  if(staffState.staff.tenant?.onboarding_complete===false)staffState.staffTab="settings";
  const t=staffState.staff.tenant,openBookings=staffState.staff.pending_reservations||[],doneBookings=staffState.staff.processed_reservations||[],openTickets=staffState.staff.active_tickets||[],doneTickets=staffState.staff.processed_tickets||[],deletedBookings=staffState.staff.deleted_reservations||[],deletedTickets=staffState.staff.deleted_tickets||[];
  const r=openBookings.concat(doneBookings),q=openTickets.concat(doneTickets);
- const active=openTickets.find(x=>x.status==="CALLED"),waiting=openTickets.filter(x=>x.status==="WAITING"),passed=openTickets.filter(x=>x.status==="PASSED"),held=openTickets.filter(x=>x.status==="HOLD");
+ const sessions=serviceUnitsState.unitConfig?.sessions||[],unitMode=serviceUnitsState.unitEnabled();
+ const currentTickets=openTickets.filter(x=>staffTicketCurrent(x,sessions,unitMode));
+ const active=currentTickets.find(x=>x.status==="CALLED"),waiting=currentTickets.filter(x=>x.status==="WAITING");
  const pendingBookings=openBookings.filter(x=>x.status==="CONFIRMED"), finishedBookings=doneBookings.filter(x=>x.status==="COMPLETED");
  const role=staffState.staff.role,isManager=["OWNER","MANAGER","PLATFORM"].includes(role);
  const menu='<div class="staff-side-label">日常作業</div>'+
@@ -49,7 +53,7 @@ export function staffRender(){
   '</select></div></div>':"");
 
  if(staffState.staffTab==="dashboard"){
-  html=renderStaffDashboard({isManager,pendingBookings,openBookings,waiting,active,openTickets,html});
+  html=renderStaffDashboard({isManager,pendingBookings,openBookings,waiting,active,openTickets:currentTickets,html});
  }
  else if(staffState.staffTab==="analytics"){
   html=renderStaffAnalytics({isManager,html});
@@ -76,5 +80,6 @@ export function staffRender(){
   html=renderStaffSettings({t,isManager,html,customersOnly:true});
   if(isManager)html+=renderPickupLoyalCustomers();
  }
+ if(["dashboard","queue"].includes(staffState.staffTab)&&unitMode)html+='<span hidden data-queue-scope-refresh="'+staffQueueRefreshAt(sessions)+'"></span>';
  return layout(t.onboarding_complete===false?"填寫店家資料":t.name,"企業員工營運後台",menu,html);
 }

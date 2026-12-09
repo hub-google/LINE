@@ -15,6 +15,7 @@ import {showActionFeedback} from "./../shared-ui.js";
 import {handleScheduleAction} from "../schedule-settings.js";
 import {selectCustomerDetail} from "../customer-detail.js";
 import {rememberStaffUnitCall,staffUnitCallScope} from "../staff/undo-status.js";
+import {staffSessionCurrent} from "../staff/queue-scope.js";
 
 export async function handleServiceUnitActions(ev,b,a,id){
 if(await handleScheduleAction(ev,b,a,id))return true;
@@ -81,6 +82,7 @@ if(a==="save-unit-mode"){
  if(a==="unit-call"||a==="unit-recall"){
    await act(async()=>{
     const sessionId=b.dataset.session,scope=staffUnitCallScope(sessionId);
+    if(!scope||!staffSessionCurrent((serviceUnitsState.unitConfig?.sessions||[]).find(s=>s.id===sessionId)))throw Error("此場次已結束或不可操作，請重新整理");
     const res=await rpc("so_unit_call",{p_slug:routeState.slug,p_session_id:sessionId,
       p_action:a==="unit-call"?"call":"recall",p_ticket_id:a==="unit-recall"?id:null});
     if(a==="unit-call")rememberStaffUnitCall(scope,sessionId,res);

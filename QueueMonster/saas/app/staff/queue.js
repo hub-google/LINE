@@ -8,15 +8,20 @@ import {numberSettingsPanel} from "../number-settings.js";
 import {staffListPage} from "../staff-list.js";
 import {unitNameForSession} from "../service-units.js";
 import {queueCallAvailability} from "./queue-eligibility.js";
+import {staffSessionCurrent,staffTicketCurrent} from "./queue-scope.js";
 import {canUndoStaffChange,staffQueueActiveSession} from "./undo-status.js";
 
 // Single queue-management view for ordinary and session-based shops.
 // The selected session changes only which open queue is operated; histories and status controls stay shared.
 export function renderStaffQueue({isManager,t,html}){
  const unitMode=serviceUnitsState.unitEnabled();
- const sessions=unitMode?(serviceUnitsState.unitConfig?.sessions||[]).filter(s=>s.active):[];
+ const configuredSessions=serviceUnitsState.unitConfig?.sessions||[];
+ const sessions=unitMode?configuredSessions.filter(s=>staffSessionCurrent(s)):[];
  const selected=staffQueueActiveSession(sessions);
- const allOpen=(staffState.staff?.active_tickets||[]).filter(x=>!x.deleted_at);
+ const rawOpen=(staffState.staff?.active_tickets||[]).filter(x=>!x.deleted_at);
+ const allOpen=rawOpen.filter(x=>staffTicketCurrent(x,configuredSessions,unitMode));
+ const cutoff=Date.now()-staffHistoryState.staffHistoryDays*86400000;
+ const expired=rawOpen.filter(x=>!staffTicketCurrent(x,configuredSessions,unitMode)&&Date.parse(x.day+"T23:59:59+08:00")>=cutoff);
  const doneTickets=(staffState.staff?.processed_tickets||[]).filter(x=>!x.deleted_at);
   const completedTickets=doneTickets.filter(x=>x.status==="COMPLETED");
  const deletedTickets=staffState.staff?.deleted_tickets||[];
@@ -66,7 +71,7 @@ export function renderStaffQueue({isManager,t,html}){
    stat("正在叫號",active?.number||"—")+stat("候位中",waiting.length)+
    stat("已過號",passed.length)+stat("保留中",held.length)+stat("已完成",completedTickets.length)+'</div>'+
    box("叫號操作",
-     '<p class="muted">'+(unitMode?"目前操作選取的場次；": "仍在候位的跨日號碼會繼續排隊。")+
+     '<p class="muted">'+(unitMode?"目前操作尚未結束的場次；": "仍在候位的跨日號碼會繼續排隊。")+
      '號碼狀態可直接勾選與更正。叫下一位時，前一位若仍是「已叫號」，才會自動轉成「已過號」；已完成或其他狀態不會被自動更動。</p>'+
      '<div class="staff-actionbar">'+
      btn("叫下一位",unitMode?"unit-call":"call","primary",(canCall?"":"disabled")+callExtra+holdRefresh)+
@@ -88,8 +93,11 @@ export function renderStaffQueue({isManager,t,html}){
      listing(openTickets,unitMode?"unit-queue-open-"+(selected?.id||"none"):"ticket-open",
        "目前沒有未結案號碼牌。"))+
    (otherOpen.length?box("其他場次未結案（"+otherOpen.length+" 筆）",
-     '<p class="staff-help">其他日期或已關閉的場次仍有未結案客戶，可在這裡修正狀態。</p>'+
+     '<p class="staff-help">其他尚未結束的場次仍有未結案客戶，可在這裡修正狀態。</p>'+
      listing(otherOpen,"unit-queue-other-open","沒有其他未結案號碼牌。")):"")+
+   (expired.length?box("已結束場次未結案紀錄（最近 "+staffHistoryState.staffHistoryDays+" 天，"+expired.length+" 筆）",
+     '<p class="staff-help">場次已結束，不再列入候位或叫號；原始狀態保留供查閱。</p>'+
+     staffListPage(expired,"expired-session-tickets",x=>'<div class="staff-dash-row"><div><strong>'+esc(x.number||"—")+'　'+esc(x.name||"顧客")+'</strong><span>'+esc(x.day||"")+' · '+esc(x.session||"")+'</span></div>'+tag(x.status)+'</div>')):"")+
    box("已處理號碼牌（最近 "+staffHistoryState.staffHistoryDays+" 天，"+doneTickets.length+" 筆）",
      '<p class="staff-help">包含已完成、已取消的顧客，可直接修正狀態；顧客不會因結案而消失。</p>'+
      listing(doneTickets,unitMode?"unit-queue-processed":"ticket-done","這段期間沒有已處理號碼牌。"))+
