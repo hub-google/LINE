@@ -48,4 +48,38 @@ try{
  await preview.locator('#staff-root .preview-primary-actions [data-act="call"]').click();
  await verify("A013",["A014","A015"],7);
  await page.locator("#qm-real-queue").screenshot({path:path.join(out,"queue-homepage-after-call.png")});
+
+ // Regression: the actual homepage must keep both controls on one compact row.
+ for(const width of [320,360,390,412,768,1280]){
+  const mobile=await browser.newPage({viewport:{width,height:width<500?844:900}});
+  try{
+   await mobile.goto("http://127.0.0.1:"+server.address().port+"/home.html",{waitUntil:"domcontentloaded"});
+   const login=mobile.locator("#marketing-header .site-auth-merchant-login");
+   await login.waitFor({state:"visible",timeout:20000});
+   const skip=mobile.getByRole("button",{name:/跳過影片/});
+   if(await skip.isVisible())await skip.click();
+   await mobile.locator("#marketing-header .qm-public-logo img").evaluate(img=>img.decode());
+   const layout=await mobile.evaluate(()=>{
+    const box=s=>{const e=document.querySelector(s),r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,height:r.height,width:r.width}};
+    const menu=document.querySelector(".qm-public-mobile>summary");
+    return {header:box("#marketing-header"),brand:box(".qm-public-logo"),login:box(".site-auth-merchant-login"),menu:box(".qm-public-mobile>summary"),menuVisible:!!menu.getClientRects().length,menuAfter:getComputedStyle(menu,"::after").content,cta:box(".qm-home-primary"),secondary:box(".qm-home-secondary"),bodyWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth};
+   });
+   assert.ok(layout.scrollWidth<=width+1,JSON.stringify(layout));
+   if(width<=620){
+    assert.ok(layout.header.height<=76,JSON.stringify(layout));
+    assert.ok(layout.brand.right<=layout.login.left+1 && layout.login.right<=layout.menu.left+1 && layout.menu.right<=width,JSON.stringify(layout));
+    assert.ok(Math.abs((layout.login.top+layout.login.bottom)/2-(layout.menu.top+layout.menu.bottom)/2)<4,JSON.stringify(layout));
+    assert.equal(layout.menuAfter,"none");
+    assert.ok(Math.abs(layout.cta.top-layout.secondary.top)<2,JSON.stringify(layout));
+   }
+   await mobile.screenshot({path:path.join(out,"queue-home-landing-"+width+".png")});
+   if(layout.menuVisible){
+    await mobile.locator(".qm-public-mobile>summary").click();
+    await mobile.locator(".qm-public-menu a").first().waitFor({state:"visible"});
+    await mobile.keyboard.press("Escape");
+    assert.equal(await mobile.locator(".qm-public-mobile").getAttribute("open"),null);
+   }
+   console.log("Queue homepage landing geometry:",width,JSON.stringify(layout));
+  }finally{await mobile.close();}
+ }
 }finally{await browser?.close();server.close();}
