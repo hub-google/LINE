@@ -157,6 +157,41 @@ body[data-monster-page="home"] #features{scroll-margin-top:14px;border-radius:22
 }
 @media(prefers-reduced-motion:reduce){body[data-monster-page="home"] .qm-home-actions .btn{transition:none;transform:none}}
 
+
+/* Homepage typography: three text sizes, consistent on desktop and mobile.
+   Weight, spacing and color carry the hierarchy instead of extra font sizes. */
+body[data-monster-page="home"]{
+ --qm-home-text:15px;
+ --qm-home-section-title:20px;
+ --qm-home-page-title:26px;
+ font-size:var(--qm-home-text);
+}
+body[data-monster-page="home"] :is(#main,.footer) :where(*){font-size:var(--qm-home-text)!important}
+body[data-monster-page="home"] #main h1{font-size:var(--qm-home-page-title)!important;line-height:1.35;letter-spacing:-.02em;font-weight:800}
+body[data-monster-page="home"] #main h1 em{font-size:inherit!important;font-style:normal}
+body[data-monster-page="home"] #main :is(h2,h3){font-size:var(--qm-home-section-title)!important;line-height:1.4;letter-spacing:0;font-weight:750}
+body[data-monster-page="home"] #main :is(p,small,.qm-home-footnote,.qm-home-subtitle,.qm-industry-answer){line-height:1.65}
+body[data-monster-page="home"] #main :is(strong,summary,.btn,.qm-industry-single-cta,.qm-home-start-cta){font-weight:700}
+body[data-monster-page="home"] #main .qm-home-benefit small{display:block;margin:3px 0 0}
+body[data-monster-page="home"] #main .qm-home-board b{font-size:var(--qm-home-page-title)!important}
+body[data-monster-page="home"] #main .qm-industry-tab{min-width:0;white-space:normal}
+body[data-monster-page="home"] #main .qm-industry-tab>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+body[data-monster-page="home"] #marketing-header :is(.qm-public-logo,.qm-public-nav a,.qm-public-quicklinks a,.qm-public-menu a,.qm-public-close,.site-auth-button,.site-auth-name,.site-auth-menu-item,.site-auth-menu-heading,.site-auth-menu-email,.qm-public-mobile>summary){font-size:var(--qm-home-text)!important}
+body[data-monster-page="home"] .qm-intro-overlay :where(*){font-size:var(--qm-home-text)!important}
+body[data-monster-page="home"] .qm-intro-overlay :is(h2,h3,.qm-intro-empty strong){font-size:var(--qm-home-section-title)!important}
+@media(max-width:620px){
+ body[data-monster-page="home"] #main .qm-home-feature-row{grid-template-columns:minmax(0,1fr) minmax(0,.62fr)}
+ body[data-monster-page="home"] #main .qm-home-actions .btn{padding-inline:7px}
+ body[data-monster-page="home"] #marketing-header .qm-public-mobile>summary,
+ body[data-monster-page="home"] #marketing-header .site-auth-button.site-auth-merchant-login{padding-inline:7px!important}
+ body[data-monster-page="home"] #marketing-header .qm-public-inner{gap:5px}
+}
+@media(max-width:359px){
+ body[data-monster-page="home"] #main .qm-home-feature-row{grid-template-columns:minmax(0,1fr)}
+ body[data-monster-page="home"] #marketing-header .qm-public-logo img{width:26px;height:26px}
+ body[data-monster-page="home"] #marketing-header .qm-public-inner{gap:4px;padding-inline:6px}
+}
+
 </style></head>
 <body data-monster-page="home">
 <a class="skip" href="#main">跳到主要內容</a>
