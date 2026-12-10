@@ -20,7 +20,7 @@
   if(!frame){frame=document.createElement("iframe");frame.dataset.experience=key;frame.title=descriptions[key][0]+"體驗";frame.allowFullscreen=true;host.append(frame)}
   for(const el of host.querySelectorAll("iframe"))el.hidden=el!==frame;
   if(!frame.getAttribute("src")){const u=new URL(src);u.searchParams.set("scene",key);u.searchParams.set("embed","1");frame.src=u.href}
-  const u=new URL(location.href);u.searchParams.set("scene",key);history.replaceState(null,"",u.pathname+u.search+u.hash);
+  // Industry selection is local UI state; never rewrite the homepage URL.
  }
  window.addEventListener("message",e=>{if(e.origin!==location.origin||e.data?.type!=="qm-queue-preview-height")return;const frame=[...host.querySelectorAll("iframe")].find(x=>x.contentWindow===e.source);const n=Number(e.data.height);if(frame&&Number.isFinite(n)&&n>=300&&n<=20000)frame.style.height=n+"px"});
  tabs.forEach((t,i)=>{t.addEventListener("click",()=>choose(t.dataset.industry));t.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key))return;e.preventDefault();choose(tabs[e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(["ArrowRight","ArrowDown"].includes(e.key)?1:-1)+tabs.length)%tabs.length].dataset.industry,true)})});
