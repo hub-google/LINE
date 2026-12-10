@@ -28,6 +28,11 @@ export function staffRender(){
     memberships.map(m=>'<p><a href="'+esc(sharedUiState.route("staff",m.slug))+'">'+esc(m.name)+'（'+esc(m.role)+'）→</a></p>').join("")+
     (authState.context?.invitations||[]).map(i=>'<div class="listline"><div>'+esc(i.tenant)+'－'+esc(i.role)+'</div>'+btn("接受邀請","accept-invite","primary",'data-id="'+esc(i.id)+'"')+'</div>').join(""));
  }
+ return renderStaffWorkspace();
+}
+
+// Shared operational workspace; caller supplies state. Production staffRender retains its auth gate.
+export function renderStaffWorkspace(){
  if(["units","menu","branches"].includes(staffState.staffTab)){
    staffState.settingsSection=({units:"operations",menu:"catalog",branches:"profile"})[staffState.staffTab];
    staffState.staffTab="settings";

@@ -105,13 +105,13 @@ export function queueNearAlertControls(ticket,status){
   '<p class="small">每張號碼最多提醒一次；送達取決於是否加入店家 LINE OA 好友及 LINE 訊息額度。此功能不會持續推播每次叫號變化。</p></div>';
 }
 
-export function queueProgressBoard(){
+export function queueProgressBoard(previewSnapshot=null){
  const scope=queueProgressScope();
- const snapshot=scope&&queueProgressSnapshot?.key===scope.key?queueProgressSnapshot:null;
+ const snapshot=previewSnapshot||(scope&&queueProgressSnapshot?.key===scope.key?queueProgressSnapshot:null);
  const fresh=snapshot?.data||null;
  const lastSync=snapshot?.at||"";
- const failed=!!scope&&queueProgressErrorScope===scope.key;
- const notLive=failed||navigator.onLine===false;
+ const failed=!previewSnapshot&&!!scope&&queueProgressErrorScope===scope.key;
+ const notLive=!previewSnapshot&&(failed||navigator.onLine===false);
  const own=fresh?.mine||null;
  const ownNumber=own?.number||"—";
  const ownStatus=own?.status||"";

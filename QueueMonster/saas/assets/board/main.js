@@ -229,7 +229,6 @@ import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from "../../public-config.js";
       $("board-update-mode").textContent="展示資料・同步更新";
       $("notice").textContent="僅展示，不連接真實店家。";
       health("等待展示資料","loading");
-      const label=document.querySelector("#single-board .next .label");
       window.addEventListener("message",event=>{
         if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=="qm-queue-preview")return;
         const data=event.data;
@@ -237,9 +236,7 @@ import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from "../../public-config.js";
         $("current").textContent=current||"尚未叫號";
         $("current").classList.toggle("is-empty",!current);
         const upcoming=Array.isArray(data.upcoming)?data.upcoming.map(String):[];
-        if(label)label.textContent="接下來（"+upcoming.length+" 組等候）";
-        // Keep the embedded demo readable; the heading still uses the full queue.
-        renderUpcoming(upcoming.slice(0,2));
+        renderUpcoming(upcoming);
         health("展示同步正常","ok");
       });
       window.parent.postMessage({type:"qm-board-ready"},location.origin);

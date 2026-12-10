@@ -10,34 +10,7 @@
   <meta name="description" content="店內電視專用即時叫號看板，顯示目前號碼與下一批候位排序。">
   <link rel="stylesheet" href="./assets/board/page.css?build=__LINE_SAAS_BUILD__">
 <link rel="stylesheet" href="./site-auth.css"><link rel="stylesheet" href="./assets/marketing/shared-header.css?build=__LINE_SAAS_BUILD__"><script defer src="./assets/marketing/shared-header.js?build=__LINE_SAAS_BUILD__"></script><script defer src="./site-auth.js"></script><link rel="stylesheet" href="./monster-world.css?build=__LINE_SAAS_BUILD__"><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals.css?build=__LINE_SAAS_BUILD__">
-<style>
-/* Only the small embedded demo uses homepage typography. Real boards and
-   native fullscreen retain their existing distance-readable layout engine. */
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"]{
-  font-size:15px;
-}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] :is(header,main,footer) :where(*){font-size:15px!important}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header.board-store-header{height:52px;max-height:52px;padding:6px 12px}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .shop-icon{width:30px!important;height:30px!important;flex-basis:30px!important}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .board-header-status{max-width:50%}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board{padding:8px;gap:8px}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .panel{padding:8px 6px;border-radius:12px}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .label{font-size:15px!important;line-height:1.3}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .underline{height:3px;margin:4px auto 7px}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #current,
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #upcoming li{font-size:26px!important;line-height:1.2;letter-spacing:0}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #current.is-empty,
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board #upcoming li.empty{font-size:15px!important}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #upcoming{gap:6px}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > footer{padding:4px 8px;gap:6px}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > footer .board-controls{width:auto}
-html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > footer .board-controls button{min-height:36px;padding:5px 9px}
-@media(max-width:360px){
-  html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .shop-icon{display:none!important}
-  html.board-fit:not(:fullscreen) body[data-queue-preview="true"] > header .board-header-status{max-width:52%}
-  html.board-fit:not(:fullscreen) body[data-queue-preview="true"] #single-board .label{white-space:normal}
-}
-</style>
+
 </head>
 <body data-monster-page="board">
   <div id="marketing-header"><div id="site-auth-root" class="site-auth-slot" role="status">正在確認登入狀態</div></div>
