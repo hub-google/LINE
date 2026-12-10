@@ -17,7 +17,7 @@ const workflow=read("../.github/workflows/line-saas-pages.yml");
 const build=read("../.github/scripts/build-line-saas.mjs");
 
 test("all normal site pages reference the exact same header, account script and CSS",()=>{
- const pages=["index","home","merchant","customer","demo","directory",
+ const pages=["index","home","merchant","customer","directory",
   "my-records","board","merchant-center","merchant-register","platform-login","privacy","terms"];
  for(const page of pages){
   // Inspect actual references: the contract helper inlines scripts/styles.
@@ -28,6 +28,12 @@ test("all normal site pages reference the exact same header, account script and 
   assert.match(html,/href="\.\/site-auth\.css"/,page+" missing account styling");
   assert.match(html,/src="\.\/site-auth\.js"/,page+" missing account logic");
   assert.equal((html.match(/id="marketing-header"/g)||[]).length,1,page+" duplicate header mount");
+ }
+ // Retired pages redirect to an actual page instead of rendering a second header.
+ for(const [page,destination] of [["demo","home.html"],["for-merchants","merchant.html"],["for-customers","customer.html"]]){
+  const html=rawReadFile(path.join(root,"saas",page+".html"),"utf8");
+  assert.ok(html.includes("./"+destination),page+" missing destination");
+  assert.match(html,/location\.replace\(/);
  }
  const shared=read("saas/assets/marketing/shared-header.js");
  const links=["功能體驗","操作教學","找店家","我的紀錄","店家版"];
