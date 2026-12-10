@@ -20,14 +20,8 @@
   <section class="hero" id="guide" aria-labelledby="hero-title">
     <h1 id="hero-title">操作教學</h1>
     
-    <div class="hero-bottom">
-      
-      <div class="hero-actions">
-        <a class="action light" href="#apply">從第一步開始 →</a>
-        <a class="action outline-light" href="#booking">直接看店員操作</a>
-      </div>
-    </div>
-  </section>
+    <p class="guide-lead">從門市設定到每日營運，選擇需要的操作說明。</p>
+    </section>
 
   <div class="layout">
     <details class="mobile-guide-nav" id="mobile-guide-nav">
@@ -35,7 +29,7 @@
       <nav class="mobile-guide-links" aria-label="手機操作教學目錄">
         <a href="#apply"><span>01</span>註冊與登入</a>
         <a href="#setup"><span>02</span>門市設定</a>
-        <a href="#mode-own"><span>03</span>LINE OA 串接與顧客入口</a>
+        <a href="#mode"><span>03</span>LINE OA 串接與顧客入口</a>
         <a href="#publish"><span>04</span>發佈連結與 QR Code</a>
         <a href="#booking"><span>05</span>管理預約</a>
         <a href="#queue"><span>06</span>取號與叫號</a>
@@ -47,19 +41,22 @@
 
     <nav class="side" aria-label="操作教學目錄">
       <div class="side-title">操作目錄</div>
+      <div class="guide-group">開店設定</div>
       <a href="#apply"><span>01</span>註冊與登入</a>
       <a href="#setup"><span>02</span>門市設定</a>
-      <a href="#mode-own"><span>03</span>LINE OA 串接與顧客入口</a>
+      <a href="#mode"><span>03</span>LINE OA 串接與顧客入口</a>
       <a href="#publish"><span>04</span>發佈連結與 QR Code</a>
+      <div class="guide-group">日常營運</div>
       <a href="#booking"><span>05</span>管理預約</a>
       <a href="#queue"><span>06</span>取號與叫號</a>
       <a href="#orders"><span>07</span>線上點餐</a>
         <a href="#display"><span>08</span>現場看板與通知</a>
+      <div class="guide-group">使用支援</div>
       <a href="#faq"><span>09</span>常見問題</a>
       
     </nav>
 
-    <main class="main">
+    <main class="main" id="guide-main">
       <section class="content-section" id="apply">
         <div class="section-head"><span class="section-index">01</span><div><h2>先註冊店家帳號</h2><p>商家負責人先註冊帳號，登入後即可設定專屬門市，完成店家資料後再對外開放。</p></div></div>
         <div class="panel example">
@@ -252,6 +249,7 @@
         </div>
         <div class="bottom-call"><div><h3>準備開始操作？</h3><p>已註冊的店家直接進後台；新商家先註冊店家帳號。</p></div><div style="display:flex;flex-wrap:wrap;gap:10px"><a class="action green" href="./?view=staff">進入店家後台</a><a class="action outline" href="./merchant-register.html?mode=signup">註冊店家</a></div></div>
       </section>
+      <nav class="guide-pager" aria-label="教學章節切換" hidden><a id="guide-prev" class="action outline" href="#apply">上一章</a><a id="guide-next" class="action outline" href="#setup">下一章</a></nav>
     </main>
   </div>
 </div>
