@@ -232,6 +232,9 @@ import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from "../../public-config.js";
       window.addEventListener("message",event=>{
         if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=="qm-queue-preview")return;
         const data=event.data;
+        $("shop").textContent=data.shop||"示範門市";
+        if(Array.isArray(data.sessions)){renderUnits(data.sessions);health("展示同步正常","ok");return}
+        $("single-board").hidden=false;$("unit-board").hidden=true;
         const current=String(data.current||"").trim();
         $("current").textContent=current||"尚未叫號";
         $("current").classList.toggle("is-empty",!current);

@@ -75,7 +75,7 @@
   <link rel="stylesheet" href="./assets/home/page.css?build=__LINE_SAAS_BUILD__">
 <link rel="stylesheet" href="./assets/home/intro-video.css?build=__LINE_SAAS_BUILD__">
   <link rel="stylesheet" href="./assets/roles/role-pages.css?build=__LINE_SAAS_BUILD__">
-<link rel="stylesheet" href="./site-auth.css"><link rel="stylesheet" href="./monster-world.css?build=__LINE_SAAS_BUILD__"><link rel="stylesheet" href="./assets/marketing/shared-header.css?build=__LINE_SAAS_BUILD__"><script defer src="./assets/marketing/shared-header.js?build=__LINE_SAAS_BUILD__"></script><script defer src="./site-auth.js"></script><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals.css?build=__LINE_SAAS_BUILD__"><link rel="stylesheet" href="./assets/marketing/merchant-layout.css?build=__LINE_SAAS_BUILD__"><script defer src="./assets/marketing/funnel-events.js?build=__LINE_SAAS_BUILD__"></script><script defer src="./assets/marketing/industry-switcher.js?build=__LINE_SAAS_BUILD__"></script><link rel="stylesheet" href="./assets/marketing/home-compact.css?build=__LINE_SAAS_BUILD__"><style>
+<link rel="stylesheet" href="./site-auth.css"><link rel="stylesheet" href="./monster-world.css?build=__LINE_SAAS_BUILD__"><link rel="stylesheet" href="./assets/marketing/shared-header.css?build=__LINE_SAAS_BUILD__"><script defer src="./assets/marketing/shared-header.js?build=__LINE_SAAS_BUILD__"></script><script defer src="./site-auth.js"></script><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals.css?build=__LINE_SAAS_BUILD__"><link rel="stylesheet" href="./assets/marketing/merchant-layout.css?build=__LINE_SAAS_BUILD__"><script defer src="./assets/marketing/funnel-events.js?build=__LINE_SAAS_BUILD__"></script><link rel="stylesheet" href="./assets/marketing/home-compact.css?build=__LINE_SAAS_BUILD__"><style>
 .qm-home-first .qm-home-hero-grid{grid-template-columns:minmax(0,1fr)!important;gap:24px!important}
 .qm-real-preview{min-width:0;width:100%;background:#fff;border:1px solid #e7ddeb;border-radius:30px;padding:clamp(16px,2.3vw,32px);box-sizing:border-box;overflow:hidden;box-shadow:0 18px 52px rgba(70,43,82,.035)}
 .qm-real-preview>h2{font-size:clamp(22px,2.2vw,30px);margin:4px 6px 22px;color:#462b52;letter-spacing:-.035em;line-height:1.3}
@@ -208,7 +208,7 @@ body[data-monster-page="home"] .qm-intro-overlay :is(h2,h3,.qm-intro-empty stron
  body[data-monster-page="home"] #marketing-header .qm-public-inner{gap:4px;padding-inline:6px}
 }
 
-</style></head>
+</style><style>#features .qm-industry-tabs{margin:0 0 18px}#features .qm-real-preview{padding:18px}#features .qm-real-preview>h2{margin:0 0 6px}#features .unified-intro{margin:0 0 10px;color:#64516d;font-size:14px}#features .qm-industry-tab:disabled{opacity:1;cursor:default}@media(max-width:680px){#features .qm-real-preview{padding:10px}#features .qm-industry-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}</style><style>#experience-frames iframe{display:block;width:100%;height:1200px;min-height:300px;border:0;border-radius:12px;background:white}#experience-frames iframe[hidden]{display:none!important}@media(max-width:680px){#experience-frames iframe{height:1900px}}#features .qm-industry-tab{min-width:0}</style></head>
 <body data-monster-page="home">
 <a class="skip" href="#main">跳到主要內容</a>
 <div id="marketing-header"><a href="./home.html">排隊怪獸</a> <a href="./customer.html">找店家</a></div>
@@ -236,37 +236,23 @@ body[data-monster-page="home"] .qm-intro-overlay :is(h2,h3,.qm-intro-empty stron
         <p id="qm-pwa-guide" class="qm-pwa-guide" hidden>請使用 Safari 的「分享」選單，選擇「加入主畫面」，就能快速開啟。<button id="qm-pwa-close" type="button" aria-label="關閉安裝說明">關閉</button></p>
       </div>
 
-      <section id="features" class="qm-real-preview" aria-label="正式產品叫號體驗">
-        <h2>現場與線上同步叫號</h2>
-        <iframe id="qm-real-queue" src="./queue-preview.html?build=__LINE_SAAS_BUILD__" title="排隊怪獸正式叫號管理、看板與顧客進度" allowfullscreen></iframe>
-        <div class="qm-real-preview-links"><a href="./queue-preview.html" target="_blank" rel="noopener">開啟完整試用畫面 ↗</a>　·　<a href="./demo.html?role=merchant&amp;scene=salon">其他功能流程示意：線上預約、線上點餐 →</a></div>
-      </section>
+      
     </div>
   </section>
 
-  <section id="industries" class="qm-section qm-industry-section qm-home-industry" aria-labelledby="industries-title">
-    <div class="wrap">
-      <div class="qm-heading">
-        
-        <h2 id="industries-title">你的店，最需要省掉哪件事？</h2>
-      </div>
-      <div id="industry-switcher" class="qm-industry-switcher" data-industry-current="breakfast">
-        <div class="qm-industry-tabs" role="tablist" aria-label="選擇產業情境">
-          <button type="button" class="qm-industry-tab" role="tab" id="qm-industry-breakfast" aria-controls="qm-industry-panel" aria-selected="true" tabindex="0" data-industry="breakfast"><span class="qm-industry-tab-symbol" aria-hidden="true">☕</span><span><strong>早餐店</strong><small>點餐・取餐</small></span><span class="qm-industry-tab-arrow" aria-hidden="true">›</span></button>
+  <section id="features" class="qm-section qm-industry-section qm-home-industry" aria-labelledby="industries-title">
+<div class="wrap"><div class="qm-heading"><h2 id="industries-title">功能體驗</h2></div>
+<div id="industry-switcher" class="qm-industry-switcher" data-industry-current="repair">
+<div class="qm-industry-tabs" role="tablist" aria-label="選擇產業情境">
+          <button type="button" class="qm-industry-tab" role="tab" id="qm-industry-breakfast" aria-controls="qm-industry-panel" aria-selected="false" tabindex="-1" data-industry="breakfast"><span class="qm-industry-tab-symbol" aria-hidden="true">☕</span><span><strong>早餐店</strong><small>點餐・取餐</small></span><span class="qm-industry-tab-arrow" aria-hidden="true">›</span></button>
           <button type="button" class="qm-industry-tab" role="tab" id="qm-industry-salon" aria-controls="qm-industry-panel" aria-selected="false" tabindex="-1" data-industry="salon"><span class="qm-industry-tab-symbol" aria-hidden="true">✂</span><span><strong>美髮美容</strong><small>預約・排程</small></span><span class="qm-industry-tab-arrow" aria-hidden="true">›</span></button>
           <button type="button" class="qm-industry-tab" role="tab" id="qm-industry-clinic" aria-controls="qm-industry-panel" aria-selected="false" tabindex="-1" data-industry="clinic"><span class="qm-industry-tab-symbol" aria-hidden="true">✚</span><span><strong>診所</strong><small>報到・叫號</small></span><span class="qm-industry-tab-arrow" aria-hidden="true">›</span></button>
-          <button type="button" class="qm-industry-tab" role="tab" id="qm-industry-repair" aria-controls="qm-industry-panel" aria-selected="false" tabindex="-1" data-industry="repair"><span class="qm-industry-tab-symbol" aria-hidden="true">⚒</span><span><strong>維修服務</strong><small>取號・候位</small></span><span class="qm-industry-tab-arrow" aria-hidden="true">›</span></button>
+          <button type="button" class="qm-industry-tab" role="tab" id="qm-industry-repair" aria-controls="qm-industry-panel" aria-selected="true" tabindex="0" data-industry="repair"><span class="qm-industry-tab-symbol" aria-hidden="true">⚒</span><span><strong>維修服務</strong><small>取號・候位</small></span><span class="qm-industry-tab-arrow" aria-hidden="true">›</span></button>
         </div>
-        <div class="qm-industry-panel" id="qm-industry-panel" role="tabpanel" aria-labelledby="qm-industry-breakfast">
-          <span class="qm-industry-panel-tag" data-industry-text="eyebrow">早餐店・飲料店・外帶餐飲</span>
-          <h3 data-industry-text="title">尖峰很忙，讓顧客先點餐。</h3>
-          <p class="qm-industry-answer" data-industry-text="answer">先收到餐點與取餐時間，店家集中接單，不必一直停下來記餐點。</p>
-          
-          <div class="qm-industry-panel-bottom"><a href="./demo.html?role=merchant" class="qm-industry-single-cta" data-qm-event="demo_click" data-qm-source="home">體驗操作 <span aria-hidden="true">→</span></a></div>
-        </div>
-      </div>
-    </div>
-  </section>
+<div id="qm-industry-panel" class="qm-real-preview" role="tabpanel" aria-labelledby="qm-industry-repair">
+<h2><span id="experience-title">現場與線上同步叫號</span></h2><p class="unified-intro"><span id="experience-description">店家一鍵叫號，電視看板與顧客手機同步更新。</span></p>
+<div id="experience-frames"><iframe id="qm-real-queue" data-experience="repair" data-src="./queue-preview.html?scene=repair&amp;build=__LINE_SAAS_BUILD__" title="正式叫號操作體驗" allowfullscreen></iframe></div>
+</div></div></div></section>
 
   <section id="how-it-works" class="qm-section qm-home-start" aria-labelledby="home-start-title">
     <div class="wrap qm-home-start-wrap">
@@ -300,7 +286,5 @@ body[data-monster-page="home"] .qm-intro-overlay :is(h2,h3,.qm-intro-empty stron
 <script defer src="./assets/home/intro-video.js?build=__LINE_SAAS_BUILD__"></script>
 <script>
 
-</script><script>
-(()=>{const frame=document.getElementById("qm-real-queue");window.addEventListener("message",event=>{if(event.origin!==location.origin||event.source!==frame?.contentWindow||event.data?.type!=="qm-queue-preview-height")return;const h=Number(event.data.height);if(Number.isFinite(h)&&h>=300&&h<=6000)frame.style.height=h+"px"});})();
-</script></body>
+</script><script defer src="./assets/marketing/industry-switcher.js?build=__LINE_SAAS_BUILD__"></script></body>
 </html>

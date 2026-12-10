@@ -32,7 +32,7 @@ export function staffRender(){
 }
 
 // Shared operational workspace; caller supplies state. Production staffRender retains its auth gate.
-export function renderStaffWorkspace(){
+export function renderStaffWorkspace(previewPickupHistory=null){
  if(["units","menu","branches"].includes(staffState.staffTab)){
    staffState.settingsSection=({units:"operations",menu:"catalog",branches:"profile"})[staffState.staffTab];
    staffState.staffTab="settings";
@@ -73,7 +73,7 @@ export function renderStaffWorkspace(){
   html=renderStaffQueue({isManager,t,html});
  }
  else if(staffState.staffTab==="orders"){
-  html=renderStaffPickup();
+  html=renderStaffPickup(previewPickupHistory);
  }
  else if(staffState.staffTab==="members"){
   html=renderStaffMembers({isManager,html});

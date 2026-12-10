@@ -1,72 +1,28 @@
-/* Four industry scenarios in one merchant homepage; one shared demo destination. */
+// Four scenes, one public experience. Loaded frames retain their independent local state.
 (()=>{
- "use strict";
- const root=document.getElementById("industry-switcher");
- if(!root)return;
- const scenarios={
-  breakfast:{
-   eyebrow:"早餐店・飲料店・外帶餐飲",title:"尖峰很忙，讓顧客先點餐。",
-   pain:"接電話記單、確認餐點，出餐節奏一直被打斷？",
-   answer:"先收到餐點與取餐時間，店家集中接單，不必一直停下來記餐點。",
-   steps:["顧客自行選餐點、數量與取餐時間","店家在同一後台接單與更新狀態","減少口頭記單、漏單與重複確認"],
-   summary:"重點功能：線上點餐＋預約取餐"
-  },
-  salon:{
-   eyebrow:"美髮・美甲・美容工作室",title:"服務不中斷，預約讓顧客自己選。",
-   pain:"做服務到一半，還得停下來接預約電話？",
-   answer:"顧客自行挑選時段，店家集中管理預約與報到，不必反覆接電話。",
-   steps:["自行設定營業時段與可預約名額","顧客透過網頁完成預約","店家查看預約、報到及異動"],
-   summary:"重點功能：線上預約＋時段管理"
-  },
-  clinic:{
-   eyebrow:"診所・門診・多服務窗口",title:"診間分流，現場與線上同步叫號。",
-   pain:"櫃檯忙著回答目前叫到幾號，各診間進度又不同？",
-   answer:"不同診間分別管理場次，店員按一次，店內看板和手機一起更新。",
-   steps:["各診間獨立管理預約、報到與叫號","店員一鍵叫號、過號與重叫","店內看板與顧客手機同步顯示進度"],
-   summary:"重點功能：預約報到＋分診間同步叫號"
-  },
-  repair:{
-   eyebrow:"維修門市・服務櫃檯",title:"候位進度看得到，櫃檯少被問幾號。",
-   pain:"人多時手動發號、反覆口頭叫號與解釋等候進度？",
-   answer:"顧客取號後手機就能看進度，店員可一鍵叫下一位、重叫或過號。",
-   steps:["店家設定現場取號與等候規則","叫下一位、重叫、過號由後台管理","看板與手機同步顯示最新號碼"],
-   summary:"重點功能：現場取號＋同步叫號"
-  }
- };
- const tabs=[...root.querySelectorAll('[data-industry]')];
- const parts={
-  eyebrow:root.querySelector('[data-industry-text="eyebrow"]'),
-  title:root.querySelector('[data-industry-text="title"]'),
-  pain:root.querySelector('[data-industry-text="pain"]'),
-  answer:root.querySelector('[data-industry-text="answer"]'),
-  summary:root.querySelector('[data-industry-text="summary"]'),
-  list:[...root.querySelectorAll("[data-industry-step]")]
- };
+ const root=document.getElementById("industry-switcher"),host=document.getElementById("experience-frames");
+ if(!root||!host)return;
+ const tabs=[...root.querySelectorAll("[data-industry]")];
+ const descriptions={
+ repair:["現場與線上同步叫號","店家一鍵叫號，電視看板與顧客手機同步更新。"],
+ breakfast:["線上點餐與取餐","顧客送出訂單，店家接單並更新取餐進度。"],
+ salon:["線上預約與報到","顧客預約時段，店家管理報到與服務紀錄。"],
+ clinic:["分診間預約與叫號","各診間獨立叫號；報到後連動候診進度。"]};
+ const original=host.querySelector("iframe"),src=new URL(original.dataset.src,location.href);
  function choose(key,focus=false){
-  if(!Object.hasOwn(scenarios,key))return;
-  const value=scenarios[key];
-  for(const tab of tabs){
-   const selected=tab.dataset.industry===key;
-   tab.setAttribute("aria-selected",String(selected));
-   tab.tabIndex=selected?0:-1;
-  }
-  for(const name of ["eyebrow","title","answer"])if(parts[name])parts[name].textContent=value[name];
-  parts.list.forEach((el,i)=>{el.textContent=value.steps[i]});
+  if(!Object.hasOwn(descriptions,key))return;
+  tabs.forEach(t=>{const yes=t.dataset.industry===key;t.setAttribute("aria-selected",String(yes));t.tabIndex=yes?0:-1;if(yes&&focus)t.focus()});
   root.dataset.industryCurrent=key;
-  const cta=root.querySelector(".qm-industry-single-cta");if(cta)cta.href=key==="repair"?"./queue-preview.html":"./demo.html?role=merchant&scene="+encodeURIComponent(key);
-  root.querySelector("#qm-industry-panel")?.setAttribute("aria-labelledby","qm-industry-"+key);
-  if(focus)tabs.find(tab=>tab.dataset.industry===key)?.focus();
+  root.querySelector("#qm-industry-panel").setAttribute("aria-labelledby","qm-industry-"+key);
+  document.getElementById("experience-title").textContent=descriptions[key][0];
+  document.getElementById("experience-description").textContent=descriptions[key][1];
+  let frame=host.querySelector('[data-experience="'+key+'"]');
+  if(!frame){frame=document.createElement("iframe");frame.dataset.experience=key;frame.title=descriptions[key][0]+"體驗";frame.allowFullscreen=true;host.append(frame)}
+  for(const el of host.querySelectorAll("iframe"))el.hidden=el!==frame;
+  if(!frame.getAttribute("src")){const u=new URL(src);u.searchParams.set("scene",key);u.searchParams.set("embed","1");frame.src=u.href}
+  const u=new URL(location.href);u.searchParams.set("scene",key);history.replaceState(null,"",u.pathname+u.search+u.hash);
  }
- tabs.forEach((tab,i)=>{
-  tab.addEventListener("click",()=>{choose(tab.dataset.industry);window.qmMarketingTrack?.("industry_view",{source:tab.dataset.industry})});
-  tab.addEventListener("keydown",event=>{
-   if(!["ArrowRight","ArrowDown","ArrowLeft","ArrowUp","Home","End"].includes(event.key))return;
-   event.preventDefault();
-   const next=event.key==="Home"?0:event.key==="End"?tabs.length-1:
-    (i+(event.key==="ArrowRight"||event.key==="ArrowDown"?1:-1)+tabs.length)%tabs.length;
-   choose(tabs[next].dataset.industry,true);
-   window.qmMarketingTrack?.("industry_view",{source:tabs[next].dataset.industry});
-  });
- });
- choose("breakfast");
+ window.addEventListener("message",e=>{if(e.origin!==location.origin||e.data?.type!=="qm-queue-preview-height")return;const frame=[...host.querySelectorAll("iframe")].find(x=>x.contentWindow===e.source);const n=Number(e.data.height);if(frame&&Number.isFinite(n)&&n>=300&&n<=20000)frame.style.height=n+"px"});
+ tabs.forEach((t,i)=>{t.addEventListener("click",()=>choose(t.dataset.industry));t.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key))return;e.preventDefault();choose(tabs[e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(["ArrowRight","ArrowDown"].includes(e.key)?1:-1)+tabs.length)%tabs.length].dataset.industry,true)})});
+ const scene=new URLSearchParams(location.search).get("scene");choose(Object.hasOwn(descriptions,scene)?scene:"repair");
 })();

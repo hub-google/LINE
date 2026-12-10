@@ -171,8 +171,8 @@ function renderPickupOptionEditor(){
    '<div class="staff-actionbar">'+btn("加入購物車","pickup-option-add","primary",'data-id="'+esc(item.id)+'"')+
    btn("取消","pickup-option-close","outline")+'</div></div>';
 }
-export function renderCustomerPickup(){
- const {data:d,settings,orders,failed}=visiblePickupCatalog(pickupState);
+export function renderCustomerPickup(previewCatalog=null){
+ const {data:d,settings,orders,failed}=previewCatalog||visiblePickupCatalog(pickupState);
  const orderHistory=settings?pickupState.customerHistory:null;
  const customerOrders=orderHistory?.orders||orders;
  const historyTotal=Number(orderHistory?.total??customerOrders.length);
@@ -259,7 +259,7 @@ export function renderCustomerPickup(){
    ):'<div data-pickup-review-controls>'+renderIndividualPickupCheckout(pickupState)+'</div>')+
   history);
 }
-export function renderStaffPickup(){
+export function renderStaffPickup(previewHistory=null){
  const d=pickupState.staff;
  if(!d)return box("取餐訂單",'<p class="alert" role="alert">目前無法讀取取餐訂單。</p>'+
    btn("重新讀取取餐訂單","pickup-refresh","outline"));
@@ -286,7 +286,7 @@ export function renderStaffPickup(){
   (o.status==="ACCEPTED"?action(o,"開始製作","PREPARING",!o.can_prepare):"")+
   (o.status!=="CANCELLED"?action(o,"更正為顧客取消","CANCELLED"):"")+
   (o.status!=="NEW"?action(o,"恢復待接單","NEW"):"")+'</div></details>':"")+'</div>';
- const {data:history,filter,page,status:historyStatus}=pickupOrderHistory();
+ const {data:history,filter,page,status:historyStatus}=previewHistory||pickupOrderHistory();
  const maxPage=history?Math.max(1,Math.ceil(history.total/history.page_size)):0;
  const choose=(f,label)=>btn(label,"pickup-history-filter",filter===f?"primary":"outline",'data-filter="'+f+'" aria-pressed="'+(filter===f)+'"');
  const toolbar='<div class="staff-actionbar" style="margin:12px 0">'+

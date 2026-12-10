@@ -7,7 +7,8 @@ const $=id=>document.getElementById(id);
 const slug=new URLSearchParams(location.search).get("merchant")||"";
 const valid=/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug);
 $("shop-home-link").href=valid?"./?view=customer&merchant="+encodeURIComponent(slug)+"&tab=home":"./home.html";
-const client=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
+const preview=new URLSearchParams(location.search).get("preview")==="queue"&&parent!==window;
+const client=preview?null:createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
 });
 let sync=null,lastSuccess=null,boardState="loading",refreshRequest=0;
@@ -75,7 +76,19 @@ async function refresh(){
   showStaleBoard();
  }
 }
-if(valid){
+if(preview){
+ $("shop-home-link").removeAttribute("href");
+ $("sync-mode").textContent="模擬資料・同步更新";
+ window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=="qm-pickup-preview")return;
+  const d=e.data;$("shop").textContent=d.shop||"示範早餐店";
+  renderList($("ready"),d.ready,"目前沒有可取餐的訂單");
+  renderList($("preparing"),d.preparing,"目前沒有製作中的訂單");
+  $("pending").textContent=d.pending?"另有 "+d.pending+" 筆待接單":"";
+  $("health").textContent="模擬資料已同步，不連接正式門市。";
+ });
+ parent.postMessage({type:"qm-board-ready"},location.origin);
+}else if(valid){
  void refresh();
  sync=createStoreLiveSync({client,slug,refresh,onModeChange:modeLabel,fallbackMs:5000,reconcileMs:60000});
  sync.start();

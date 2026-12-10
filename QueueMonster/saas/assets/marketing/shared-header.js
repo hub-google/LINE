@@ -44,7 +44,7 @@
   const currentItems=asMerchant?merchantItems:customerItems;
   const currentMenu=asMerchant?[...currentItems,["免費建立店家","./merchant-register.html?mode=signup","merchant-register.html"]]:currentItems;
   const currentQuick=asMerchant?
-   [["免費體驗","./demo.html?role=merchant",""],["建立店家","./merchant-register.html?mode=signup",""]]:
+   [["免費體驗","./home.html#features",""],["建立店家","./merchant-register.html?mode=signup",""]]:
    [["搜尋店家","./directory.html?mode=search",""],["我的紀錄","./my-records.html",""]];
   const roleText=asMerchant?"店家版":"顧客版";
   header.dataset.headerRole=asMerchant?"merchant":"customer";
