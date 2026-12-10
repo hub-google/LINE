@@ -202,7 +202,64 @@ body[data-monster-page="home"] .qm-intro-overlay :is(h2,h3,.qm-intro-empty stron
  body[data-monster-page="home"] #marketing-header .qm-public-inner{gap:4px;padding-inline:6px}
 }
 
-</style><style>#features .qm-industry-tabs{margin:0 0 18px}#features .qm-real-preview{padding:18px}#features .qm-real-preview>h2{margin:0 0 6px}#features .unified-intro{margin:0 0 10px;color:#64516d;font-size:14px}#features .qm-industry-tab:disabled{opacity:1;cursor:default}@media(max-width:680px){#features .qm-real-preview{padding:10px}#features .qm-industry-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}</style><style>#experience-frames iframe{display:block;width:100%;height:1200px;min-height:300px;border:0;border-radius:12px;background:white}#experience-frames iframe[hidden]{display:none!important}@media(max-width:680px){#experience-frames iframe{height:1900px}}#features .qm-industry-tab{min-width:0}</style></head>
+</style><style>#features .qm-industry-tabs{margin:0 0 18px}#features .qm-real-preview{padding:18px}#features .qm-real-preview>h2{margin:0 0 6px}#features .unified-intro{margin:0 0 10px;color:#64516d;font-size:14px}#features .qm-industry-tab:disabled{opacity:1;cursor:default}@media(max-width:680px){#features .qm-real-preview{padding:10px}#features .qm-industry-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}</style><style>#experience-frames iframe{display:block;width:100%;height:1200px;min-height:300px;border:0;border-radius:12px;background:white}#experience-frames iframe[hidden]{display:none!important}@media(max-width:680px){#experience-frames iframe{height:1900px}}#features .qm-industry-tab{min-width:0}</style><style>
+/* Compact, static feature illustration. Not a second interactive demo. */
+body[data-monster-page="home"] #main .qm-home-feature-row{
+  grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);
+  gap:clamp(18px,3vw,40px);align-items:center
+}
+body[data-monster-page="home"] #main .qm-home-service-preview{
+  box-sizing:border-box;width:100%;max-width:440px;min-width:0;margin:0 auto;
+  padding:14px;background:#fff;border:1px solid #e4d4ed;border-radius:16px;color:#462b52
+}
+body[data-monster-page="home"] #main .qm-service-head{
+  display:flex;align-items:center;gap:8px;min-width:0;margin:0 0 12px;text-align:left
+}
+body[data-monster-page="home"] #main .qm-service-head img{
+  width:36px;height:36px;flex:0 0 36px;object-fit:contain
+}
+body[data-monster-page="home"] #main .qm-service-head strong{
+  font-size:18px!important;line-height:1.45;font-weight:800
+}
+body[data-monster-page="home"] #main .qm-service-head .qm-service-sample{
+  font-size:13px!important;margin-left:auto;color:#786983;white-space:nowrap
+}
+body[data-monster-page="home"] #main .qm-service-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px
+}
+body[data-monster-page="home"] #main .qm-service-card{
+  display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;
+  padding:12px;border:1px solid #e9ddec;border-radius:10px;background:#faf7fc;
+  text-align:left;line-height:1.45
+}
+body[data-monster-page="home"] #main .qm-service-card.qm-service-current{
+  background:#f0e3f8;border-color:#d6b7e8
+}
+body[data-monster-page="home"] #main .qm-service-card .qm-service-title{
+  font-size:15px!important;font-weight:800;line-height:1.45;color:#462b52
+}
+body[data-monster-page="home"] #main .qm-service-card .qm-service-value{
+  font-size:24px!important;font-weight:800;line-height:1.3;color:#693c8b;
+  font-variant-numeric:tabular-nums;letter-spacing:0
+}
+body[data-monster-page="home"] #main .qm-service-card .qm-service-detail{
+  font-size:13px!important;color:#67566f;line-height:1.45;overflow-wrap:anywhere
+}
+body[data-monster-page="home"] #main .qm-service-foot{
+  font-size:13px!important;color:#67566f;line-height:1.5;text-align:center;margin:12px 0 0
+}
+@media(max-width:760px){
+ body[data-monster-page="home"] #main .qm-home-feature-row{
+   grid-template-columns:minmax(0,1fr);gap:14px
+ }
+ body[data-monster-page="home"] #main .qm-home-service-preview{max-width:none;padding:12px}
+ body[data-monster-page="home"] #main .qm-service-card{padding:10px}
+}
+@media(max-width:359px){
+ body[data-monster-page="home"] #main .qm-service-card{padding:8px}
+ body[data-monster-page="home"] #main .qm-service-grid{gap:6px}
+}
+</style></head>
 <body data-monster-page="home">
 <a class="skip" href="#main">跳到主要內容</a>
 <div id="marketing-header"><a href="./home.html">排隊怪獸</a> <a href="./customer.html">找店家</a></div>
@@ -218,7 +275,35 @@ body[data-monster-page="home"] .qm-intro-overlay :is(h2,h3,.qm-intro-empty stron
           <div class="qm-home-benefit"><span class="qm-home-benefit-icon" aria-hidden="true">✓</span><div><strong>現場與線上即時同步叫號</strong><small>店員一鍵叫號</small></div></div>
           <div class="qm-home-benefit"><span class="qm-home-benefit-icon" aria-hidden="true">✓</span><div><strong>全螢幕叫號看板</strong><small>店內電視／投影即可展示</small></div></div>
         </div>
-        <div class="qm-home-illustration" aria-hidden="true"><div class="qm-home-board"><span>目前叫號</span><b>A028</b></div><img src="./monster-mascot.svg" alt="" width="180" height="180" decoding="async"></div>
+        <div class="qm-home-service-preview" role="group" aria-label="排隊怪獸功能示意，以下為範例資料">
+          <div class="qm-service-head">
+            <img src="./monster-mascot.svg" alt="" width="42" height="42" decoding="async">
+            <strong>門市服務</strong><span class="qm-service-sample">功能示意</span>
+          </div>
+          <div class="qm-service-grid">
+            <div class="qm-service-card">
+              <strong class="qm-service-title">線上預約</strong>
+              <span class="qm-service-value">18:30</span>
+              <span class="qm-service-detail">2 位 · 預約成功</span>
+            </div>
+            <div class="qm-service-card">
+              <strong class="qm-service-title">現場取號</strong>
+              <span class="qm-service-value">A029</span>
+              <span class="qm-service-detail">候位中</span>
+            </div>
+            <div class="qm-service-card qm-service-current">
+              <strong class="qm-service-title">即時叫號看板</strong>
+              <span class="qm-service-value">A028</span>
+              <span class="qm-service-detail">目前叫號</span>
+            </div>
+            <div class="qm-service-card">
+              <strong class="qm-service-title">線上點餐</strong>
+              <span class="qm-service-value">B015</span>
+              <span class="qm-service-detail">已完成待取</span>
+            </div>
+          </div>
+          <div class="qm-service-foot">顧客手機、店家後台與現場看板同步</div>
+        </div>
         </div>
         <div class="hero-cta qm-home-actions">
           <a class="btn btn-white qm-home-primary" href="./merchant-register.html?mode=signup" data-qm-event="signup_click" data-qm-source="home">免費建立店家 <span class="arrow" aria-hidden="true">›</span></a>
