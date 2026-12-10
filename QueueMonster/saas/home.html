@@ -117,7 +117,11 @@ body[data-monster-page="home"] .qm-home-actions .qm-home-secondary{background:wh
 body[data-monster-page="home"] .qm-home-actions #watch-intro-video{grid-column:1/-1;background:#f1e5fb;color:#563075;border-color:#d8b9ed;box-shadow:none;min-height:46px;font-size:14px}
 body[data-monster-page="home"] .qm-home-actions #watch-intro-video[hidden]{display:none!important}
 body[data-monster-page="home"] .qm-home-footnote{font-size:13px;color:#695975;line-height:1.6;margin:0}
-body[data-monster-page="home"] .qm-home-copy .qm-pwa-cta{font-size:12px;margin:6px 0 0;min-height:36px}
+body[data-monster-page="home"] #main #install-booking-app{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;max-width:100%;margin:10px 0 0;padding:9px 15px;border:1px solid #b891d0;border-radius:10px;background:#fff;color:#60357a;font:inherit;font-size:14px!important;font-weight:750;line-height:1.4;cursor:pointer;box-shadow:0 2px 4px #5630750d;white-space:normal}
+body[data-monster-page="home"] #main #install-booking-app::before{content:"";display:block;flex:0 0 18px;width:18px;height:18px;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2360357a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4'/%3E%3C/svg%3E")}
+body[data-monster-page="home"] #main #install-booking-app:hover{background:#f1e5fb;border-color:#8b56ad}
+body[data-monster-page="home"] #main #install-booking-app:focus-visible{outline:3px solid #a976ce;outline-offset:3px}
+body[data-monster-page="home"] #main #install-booking-app[hidden]{display:none!important}
 body[data-monster-page="home"] #features{scroll-margin-top:14px;border-radius:22px;box-shadow:0 8px 30px #55356c0b}
 @media(max-width:620px){
  body[data-monster-page="home"] #marketing-header .qm-public-inner{flex-wrap:nowrap;min-height:60px;padding:7px 12px;gap:7px}
@@ -327,8 +331,8 @@ body[data-monster-page="home"] #main .qm-service-card .qm-service-pair .qm-servi
           <div class="qm-home-benefit"><span class="qm-home-benefit-icon" aria-hidden="true">✓</span><div><strong>全螢幕叫號看板</strong><small>店內電視／投影即可展示</small></div></div>
         </div>
         <div class="hero-cta qm-home-actions">
-          <a class="btn btn-white qm-home-primary" href="./merchant-register.html?mode=signup" data-qm-event="signup_click" data-qm-source="home">免費建立店家 <span class="arrow" aria-hidden="true">›</span></a>
-          <a class="btn btn-outline qm-home-secondary" href="#features">免註冊體驗 <span class="arrow" aria-hidden="true">›</span></a>
+          <a class="btn btn-white qm-home-primary" href="./merchant-register.html?mode=signup" data-qm-event="signup_click" data-qm-source="home">註冊 <span class="arrow" aria-hidden="true">›</span></a>
+          <a class="btn btn-outline qm-home-secondary" href="#features">模擬體驗 <span class="arrow" aria-hidden="true">›</span></a>
           <button id="watch-intro-video" class="btn btn-outline qm-home-video" type="button" hidden>▶ 觀看品牌介紹影片</button>
         </div>
         <p class="qm-home-footnote">手機、平板、電腦皆可使用，免安裝 App。</p>
@@ -409,7 +413,7 @@ body[data-monster-page="home"] #main .qm-service-card .qm-service-pair .qm-servi
         <li><span>2</span><strong>開啟功能</strong><small>設定預約／叫號／點餐</small></li>
         <li><span>3</span><strong>分享連結</strong><small>顧客用手機就能操作</small></li>
       </ol>
-      <a class="qm-home-start-cta" href="./merchant-register.html?mode=signup">免費建立店家 <span aria-hidden="true">→</span></a>
+      <a class="qm-home-start-cta" href="./merchant-register.html?mode=signup">註冊 <span aria-hidden="true">→</span></a>
     </div>
   </section>
 
