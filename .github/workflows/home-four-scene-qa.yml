@@ -13,6 +13,7 @@ jobs:
       - run: npm ci --prefix .github/frontend
       - run: .github/frontend/node_modules/.bin/playwright install chromium --with-deps
       - run: sudo apt-get install -y fonts-noto-cjk
+      - run: node --test QueueMonster/tests/marketing-home-contract.test.mjs
       - run: node QueueMonster/tests/browser/home-four-scene-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
