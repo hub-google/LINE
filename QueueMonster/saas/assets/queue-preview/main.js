@@ -125,7 +125,10 @@ function render(message=""){
    for(const b of root.querySelectorAll('[data-nav="staff"]')){
     if(!staffTabs.includes(b.dataset.tab)){b.disabled=true;b.dataset.previewUnavailable="true";b.title="此功能不在本產業試用範圍";}
    }
-   const more=root.querySelector(".staff-mobile-more");if(more)more.querySelector("summary").title="更多店家功能";
+   // The standalone app uses fixed bottom navigation; an auto-height iframe must
+   // keep the actual navigation buttons inside its content flow instead.
+   const nav=root.querySelector(".staff-mobile-nav");
+   if(nav){const buttons=staffTabs.map(tab=>nav.querySelector('[data-nav="staff"][data-tab="'+tab+'"]')).filter(Boolean);nav.replaceChildren(...buttons);nav.style.setProperty("--trial-nav-count",String(buttons.length));root.querySelector(".layout")?.before(nav)}
  }else if(pane==="customer"){
    root.innerHTML=customerRender({data:{current:visible?.current||current()?.number||"",mine:visible},at:new Date().toISOString()},scene==="breakfast"?{data:catalog,settings:catalog.settings,orders:myOrders,failed:false}:null);
    syncPickupCancellationClock();
@@ -216,7 +219,7 @@ function command(source,el){
 }
 function intent(payload){send(parent,{type:"qm-preview-intent",payload})}
 if(pane){
- root.hidden=false;document.body.dataset.portal=pane;
+ root.hidden=false;document.body.dataset.portal=pane;document.body.dataset.previewPane=pane;
  window.addEventListener("message",event=>{
   if(event.origin!==location.origin||event.source!==parent||event.data?.type!=="qm-preview-state")return;
   const st=event.data.state;if(!st||!Array.isArray(st.tickets))return;
