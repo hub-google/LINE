@@ -16,21 +16,6 @@ export function enhanceStaffUI(){
  if(routeState.view!=="staff"||!staffState.staff)return;
  const root=document.querySelector("#root .content");
  if(!root)return;
- for(const card of root.querySelectorAll("section.card")){
-  const heading=card.querySelector(":scope > h2");
-  if(!heading)continue;
-  const label=heading.textContent.trim();
-  if(!(staffLayoutState.staffSecondaryByTab[staffState.staffTab]||[]).some(prefix=>label.startsWith(prefix)))continue;
-  const key=staffState.staffTab+":panel:"+label.replace(/（.*$/,"");
-  const detail=document.createElement("details");
-  detail.className="staff-fold";detail.dataset.staffUiKey=key;
-  detail.open=staffLayoutState.staffUiExpanded.get(key)===true;
-  const summary=document.createElement("summary");summary.textContent=label;
-  const body=document.createElement("div");body.className="staff-fold-body";
-  for(const item of [...card.childNodes])if(item!==heading)body.appendChild(item);
-  heading.remove();detail.append(summary,body);
-  card.classList.add("staff-fold-card");card.appendChild(detail);
- }
  // Booking and queue items are operational worklists: show status, call and delete controls immediately.
  // Do not put their controls behind a second click on either desktop or mobile.
  if(["bookings","queue","orders"].includes(staffState.staffTab))return;

@@ -1,6 +1,7 @@
 import {copyFile, mkdir, readFile, writeFile, stat} from "node:fs/promises";
 import path from "node:path";
 import {buildFrontend} from "./frontend-build.mjs";
+import {renderPublicHeader} from "../../QueueMonster/saas/assets/marketing/header-template.mjs";
 import {createHash} from "node:crypto";
 import {deflateSync} from "node:zlib";
 
@@ -16,7 +17,13 @@ const webOrigin=(process.env.QUEUE_MONSTER_SITE_URL||"https://hub-google.github.
 await mkdir(dest, {recursive:true});
 const frontendPages=await buildFrontend(src,dest,pages);
 for (const name of pages) {
-  const html = frontendPages.get(name);
+  let html = frontendPages.get(name);
+  // Fixed pages have known roles. Index is intentionally query-dependent.
+  const merchantPages=new Set(["home.html","for-merchants.html","merchant.html","merchant-center.html","merchant-register.html","platform-login.html"]);
+  if(name!=="index.html"&&name!=="demo.html"&&html.includes('id="marketing-header"')){
+    const marker=/<div id="marketing-header">\s*(?:<a\b[^>]*>[\s\S]*?<\/a>)?\s*<\/div>/;
+    if(marker.test(html))html=html.replace(marker,'<div id="marketing-header">'+renderPublicHeader(name,merchantPages.has(name))+'</div>');
+  }
   if (!html.includes(placeholder) || !html.includes("version-watch.js")) {
     throw Error(name + " is missing the automatic version update integration");
   }

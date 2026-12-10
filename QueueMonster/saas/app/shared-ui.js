@@ -5,6 +5,7 @@ import {lineState} from "./state/lineState.js";
 import {routeState} from "./state/routeState.js";
 import {sharedUiState} from "./state/sharedUiState.js";
 import {staffState} from "./state/staffState.js";
+import {staffLayoutState} from "./state/staffLayoutState.js";
 import {customerState} from "./state/customerState.js";
 
 
@@ -35,7 +36,13 @@ export function stat(label,n){return '<div class="stat"><span>'+esc(label)+'</sp
 
 export function field(label,id,val="",type="text",attrs=""){return '<label for="'+id+'">'+esc(label)+'</label><input class="field" id="'+id+'" type="'+type+'" '+attrs+' value="'+esc(val)+'">'}
 
-export function box(title,inner){return '<section class="card"><h2>'+title+'</h2>'+inner+'</section>'}
+export function box(title,inner){
+ const label=String(title);
+ const fold=routeState.view==="staff"&&staffState.staff&&(staffLayoutState.staffSecondaryByTab?.[staffState.staffTab]||[]).some(prefix=>label.startsWith(prefix));
+ if(!fold)return '<section class="card"><h2>'+title+'</h2>'+inner+'</section>';
+ const key=staffState.staffTab+":panel:"+label.replace(/（.*$/,"");
+ return '<section class="card staff-fold-card"><details class="staff-fold" data-staff-ui-key="'+esc(key)+'"'+(staffLayoutState.staffUiExpanded?.get(key)===true?' open':'')+'><summary>'+esc(label)+'</summary><div class="staff-fold-body">'+inner+'</div></details></section>';
+}
 
 export function formatTaipeiCreated(x){
  if(!x)return "時間未記錄";
