@@ -23,8 +23,8 @@ const requestedPane=new URLSearchParams(location.search).get("pane");
 const pane=parent!==window&&["staff","customer"].includes(requestedPane)?requestedPane:"";
 const staffFrame=$("staff-root"),customerFrame=$("customer-root");
 const send=(target,data)=>target?.postMessage(data,location.origin);
-const slug="local-preview-only",tenant={slug,name:"示範維修店",modules:{calling:true,queue:true,reservation:false},menu_queue_mode:"DISABLED",queue_prefix:"R",queue_last_number:20};
-let tickets=[],mineId="demo-17",session="MORNING",history=[],alerts={},customerTab="progress",staffTab="queue",nextId=21;
+const slug="local-preview-only",tenant={slug,name:"示範維修店",modules:{calling:true,queue:true,reservation:false},menu_queue_mode:"DISABLED",queue_prefix:"R",queue_last_number:14};
+let tickets=[],mineId="demo-14",session="MORNING",history=[],alerts={},customerTab="progress",staffTab="queue",nextId=15;
 const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"});
 const current=()=>tickets.find(t=>!t.deleted_at&&t.status==="CALLED");
 const waiting=()=>tickets.filter(t=>!t.deleted_at&&t.status==="WAITING");
@@ -43,9 +43,9 @@ document.documentElement.dataset.storeLiveMode="realtime";
 function save(){history.push({tickets:structuredClone(tickets),session,tenant:structuredClone(tenant),mineId,nextId});if(history.length>50)history.shift()}
 function reset(){
  resetEpoch++;
- tenant.queue_prefix="R";tenant.queue_last_number=20;
- tickets=Array.from({length:9},(_,i)=>makeTicket(i+12,"demo-"+(i+12),i===5,i%3+1));tickets[0].status="CALLED";
- mineId="demo-17";nextId=21;session="MORNING";history=[];alerts={};queueState.queuePartySize=2;
+ tenant.queue_prefix="R";tenant.queue_last_number=14;
+ tickets=Array.from({length:3},(_,i)=>makeTicket(i+12,"demo-"+(i+12),i===2,i%3+1));tickets[0].status="CALLED";
+ mineId="demo-14";nextId=15;session="MORNING";history=[];alerts={};queueState.queuePartySize=2;
  staffHistoryState.staffHistoryDays=14;staffLayoutState.staffUiExpanded.clear();initializeStaffView();
  customerTab="progress";staffTab="queue";render("已重設試用資料。");
 }
