@@ -96,8 +96,13 @@ test("merchant hero embeds the actual queue management, live board and customer 
  assert.match(preview,/id="staff-root"/);
  assert.match(preview,/id="board-preview"/);
  assert.match(preview,/id="customer-root"/);
- assert.match(logic,/renderStaffQueue/);
- assert.match(logic,/queueProgressBoard/);
+ assert.match(logic,/renderStaffWorkspace/);
+ assert.match(logic,/customerRender/);
+ assert.match(logic,/qm-preview-state/);
+ assert.match(logic,/qm-preview-intent/);
+ assert.match(preview,/id="staff-panel" class="preview-panel" open/);
+ assert.match(preview,/id="board-panel" class="preview-panel" open/);
+ assert.match(preview,/id="customer-panel" class="preview-panel" open/);
  assert.match(logic,/function call\(ticket\)/);
  assert.match(logic,/sendBoard\(\)/);
  assert.match(preview,/id="reset-preview"/);
@@ -116,7 +121,7 @@ test("merchant homepage stays concise while embedding genuine product UI",()=>{
    "Hero, nested real preview, industries, setup and FAQ only");
  assert.equal((main.match(/class="qm-home-benefit"/g)||[]).length,3);
  assert.equal((main.match(/id="qm-real-queue"/g)||[]).length,1,"One genuine embedded queue experience");
- assert.equal((main.match(/href="\.\/demo\.html\?role=merchant"/g)||[]).length,2);
+ assert.equal((main.match(/href="\.\/demo\.html\?role=merchant(?:&amp;scene=salon)?"/g)||[]).length,2);
  assert.equal((main.match(/href="\.\/merchant-register\.html\?mode=signup"/g)||[]).length,2);
  for(const value of ["預約、提前點餐","現場與線上即時同步叫號",
   "全螢幕叫號看板","店內電視／投影","少點等待與催促","顧客更願意再來","免費建立店家"])

@@ -344,6 +344,8 @@ function render(){
  $("demo-scene").textContent="目前體驗："+metadata[scene][0]+"｜"+metadata[scene][1]+"｜"+(role==="customer"?"客戶端":"店家端");
  document.querySelectorAll("[data-scene]").forEach(el=>{el.classList.toggle("active",el.dataset.scene===scene);el.setAttribute("aria-pressed",String(el.dataset.scene===scene));});
  document.querySelectorAll("[data-role]").forEach(el=>{el.classList.toggle("active",el.dataset.role===role);el.setAttribute("aria-pressed",String(el.dataset.role===role));});
+ const live=$("demo-live-queue"),frame=$("demo-live-queue-frame");
+ if(live&&frame){document.body.dataset.demoLiveQueue=String(scene==="repair");live.hidden=scene!=="repair";if(scene==="repair"){if(!frame.getAttribute("src"))frame.src=frame.dataset.src;$("demo-scene").textContent="目前體驗：維修店｜店家、電視看板、顧客手機三端同步";return}}
  let body="";
  if(role==="customer")body=tab==="order"?customerOrder():tab==="reserve"?customerReserve():tab==="queue"?customerQueue():tab==="detail"?customerDetail():customerMine();
  else body=tab==="orders"?staffOrder():tab==="bookings"?staffBookings():tab==="queue"?staffQueue():tab==="dashboard"?dashboard():box("試用導覽",'<p class="muted">請切換「預約管理」、「叫號管理」或「取餐訂單」體驗日常作業。其他店家設定不會連到正式資料。</p>');
@@ -531,5 +533,6 @@ setInterval(()=>{
   if(newlyReady.length){newlyReady.forEach(o=>{o.staffShown=true;});render();}
  }
 },1000);
+window.addEventListener("message",event=>{const frame=$("demo-live-queue-frame");if(event.origin!==location.origin||event.source!==frame?.contentWindow||event.data?.type!=="qm-queue-preview-height")return;const h=Number(event.data.height);if(Number.isFinite(h)&&h>=300&&h<=6000)frame.style.height=h+"px"});
 resetDraft();render();updateIntro();syncDemoLink();
 })();

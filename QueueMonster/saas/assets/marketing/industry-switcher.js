@@ -53,6 +53,7 @@
   for(const name of ["eyebrow","title","answer"])if(parts[name])parts[name].textContent=value[name];
   parts.list.forEach((el,i)=>{el.textContent=value.steps[i]});
   root.dataset.industryCurrent=key;
+  const cta=root.querySelector(".qm-industry-single-cta");if(cta)cta.href=key==="repair"?"./queue-preview.html":"./demo.html?role=merchant&scene="+encodeURIComponent(key);
   root.querySelector("#qm-industry-panel")?.setAttribute("aria-labelledby","qm-industry-"+key);
   if(focus)tabs.find(tab=>tab.dataset.industry===key)?.focus();
  }

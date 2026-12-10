@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="./assets/demo/mobile-ui.css?build=__LINE_SAAS_BUILD__"><link rel="stylesheet" href="./assets/demo/desktop-ui.css?build=__LINE_SAAS_BUILD__"><link rel="stylesheet" href="./site-auth.css"><link rel="stylesheet" href="./assets/marketing/shared-header.css?build=__LINE_SAAS_BUILD__"><script defer src="./assets/marketing/shared-header.js?build=__LINE_SAAS_BUILD__"></script><script defer src="./site-auth.js"></script>
 
 <link rel="stylesheet" href="./assets/marketing/dual-portals.css?build=__LINE_SAAS_BUILD__">
-<script defer src="./assets/marketing/funnel-events.js?build=__LINE_SAAS_BUILD__"></script><link rel="stylesheet" href="./assets/marketing/ui-simplified.css?build=__LINE_SAAS_BUILD__"></head>
+<script defer src="./assets/marketing/funnel-events.js?build=__LINE_SAAS_BUILD__"></script><link rel="stylesheet" href="./assets/marketing/ui-simplified.css?build=__LINE_SAAS_BUILD__"><style>#demo-live-queue[hidden],body[data-demo-live-queue="true"] .demo-stage,body[data-demo-live-queue="true"] .demo-controls,body[data-demo-live-queue="true"] .demo-conversion,body[data-demo-live-queue="true"] .demo-foot [data-act="reset"]{display:none!important}#demo-live-queue{width:100%;max-width:1600px;margin:0 auto;min-width:0}#demo-live-queue-frame{display:block;width:100%;height:1120px;border:0;background:white}@media(max-width:800px){#demo-live-queue-frame{height:1850px}}</style></head>
 <body class="mobile-demo" data-portal="staff">
 <div id="marketing-header"><a href="./home.html">排隊怪獸</a></div>
 <main>
@@ -46,6 +46,7 @@
 </div>
 <div class="demo-current-selection" id="demo-scene" role="status">目前體驗：維修店｜現場取號｜店家端</div>
 </section>
+<section id="demo-live-queue" hidden aria-label="三端同步叫號試用"><iframe id="demo-live-queue-frame" title="正式店家、電視與顧客同步叫號" data-src="./queue-preview.html?build=__LINE_SAAS_BUILD__" allowfullscreen></iframe></section>
 <div class="demo-stage">
 <div class="mobile-device">
 <div id="root" class="container" aria-live="polite"></div></div>
