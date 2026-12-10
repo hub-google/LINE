@@ -173,7 +173,7 @@ test("legacy demo redirects to one homepage, preserving valid industry",()=>{
 });
 test("all trial scenes reuse production renderers with isolated fixture inputs",()=>{
  const logic=read("saas/assets/queue-preview/main.js"),fixtures=read("saas/assets/queue-preview/scene-data.js");
- const switcher=read("saas/assets/marketing/industry-switcher.js"),preview=read("saas/queue-preview.html");
+ const switcher=read("saas/assets/marketing/industry-switcher.js"),preview=rawReadFileSync(path.join(root,"saas/queue-preview.html"),"utf8");
  for(const scene of ["repair","breakfast","salon","clinic"])assert.match(landing,new RegExp('data-industry="'+scene+'"'));
  for(const name of ["renderStaffWorkspace","customerRender","create-booking","pickup-order","unit-call","qm-preview-intent","qm-preview-state"])assert.ok(logic.includes(name),name);
  for(const name of ["localStorage","sessionStorage","XMLHttpRequest","createClient(","fetch(","rpc("])assert.ok(!logic.includes(name)&&!fixtures.includes(name),name);
@@ -191,7 +191,7 @@ test("merchant detail and customer app keep direct action paths with legacy redi
   assert.match(html,/line-saas-build" content="__LINE_SAAS_BUILD__"/);
   assert.match(html,/version-watch\.js\?build=__LINE_SAAS_BUILD__/);
   assert.match(build,new RegExp('"'+name.replaceAll(".","\\.")+'"'));
-  assert.match(publish,new RegExp(name.replaceAll(".","\\.")));
+  assert.ok(publish.includes('cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"'),"Publish copies all built pages");
   assert.match(html,/<title>/);
   assert.match(html,/rel="canonical"/);
   assert.ok(read("saas/sitemap.xml").includes("https://hub-google.github.io/LINE/booking/"+name));
