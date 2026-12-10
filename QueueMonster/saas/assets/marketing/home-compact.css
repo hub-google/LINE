@@ -278,7 +278,6 @@ body[data-monster-page="home"] .qm-industry-panel h3{font-size:clamp(20px,2.2vw,
 body[data-monster-page="home"] .qm-industry-answer{grid-column:1;margin:0;line-height:1.6}
 body[data-monster-page="home"] .qm-industry-panel-bottom{grid-column:2;grid-row:1/3;border:0;margin:0;padding:0}
 body[data-monster-page="home"] .qm-home-start-steps li{box-shadow:none}
-body[data-monster-page="home"] .qm-public-role{display:none}
 @media(max-width:700px){
  body[data-monster-page="home"] .qm-home-first{padding:28px 0}
  body[data-monster-page="home"] .qm-home-benefits{margin:14px 0 18px}
