@@ -1017,3 +1017,76 @@ body[data-monster-page="merchant-center"] .qm-phone-guide .qm-phone-actions span
  body[data-monster-page="merchant-center"] .content-section{padding:10px}
  body[data-monster-page="merchant-center"] .qm-preview .qm-btn{padding-inline:8px}
 }
+
+
+/* Hierarchy: section heading > category heading > child item > supplementary text.
+   Shared by desktop navigation, mobile navigation, and all nine guide chapters. */
+body[data-monster-page="merchant-center"]{
+  --guide-heading-size:20px;
+  --guide-category-size:17px;
+  --guide-item-size:15px;
+  --guide-note-size:13px;
+}
+body[data-monster-page="merchant-center"] .side-title{
+  font-size:var(--guide-heading-size);font-weight:800;line-height:1.45;
+  color:var(--guide-ink);margin:0 8px 12px;
+}
+body[data-monster-page="merchant-center"] :is(.side,.mobile-guide-links) .guide-group{
+  font-size:var(--guide-category-size);font-weight:800;line-height:1.5;
+  color:var(--guide-ink);margin:16px 8px 5px;text-align:left;
+}
+body[data-monster-page="merchant-center"] :is(.side,.mobile-guide-links) .guide-group + a{margin-top:0}
+body[data-monster-page="merchant-center"] :is(.side,.mobile-guide-links) a{
+  padding-left:16px;grid-template-columns:22px minmax(0,1fr);gap:6px;
+}
+body[data-monster-page="merchant-center"] :is(.side,.mobile-guide-links) a .guide-nav-name{
+  font-size:var(--guide-item-size);font-weight:500;
+}
+body[data-monster-page="merchant-center"] :is(.side,.mobile-guide-links) a.active .guide-nav-name{font-weight:700}
+body[data-monster-page="merchant-center"] .section-head h2{
+  font-size:var(--guide-heading-size);font-weight:800;
+}
+body[data-monster-page="merchant-center"] .howto h3,
+body[data-monster-page="merchant-center"] :is(.check,.mini-info,.flow-card-title,.guide-plain-step,.guide-links-preview,.bottom-call) h3,
+body[data-monster-page="merchant-center"] .guide-screen-label,
+body[data-monster-page="merchant-center"] .guide-keybox>strong,
+body[data-monster-page="merchant-center"] .guide-advanced>summary,
+body[data-monster-page="merchant-center"] .accordion summary{
+  font-size:var(--guide-category-size);font-weight:800;line-height:1.5;color:var(--guide-ink);
+}
+body[data-monster-page="merchant-center"] .guide-keybox>span{
+  font-size:var(--guide-item-size);font-weight:600;line-height:1.6;
+}
+body[data-monster-page="merchant-center"] .guide-keybox>p,
+body[data-monster-page="merchant-center"] .guide-advanced p,
+body[data-monster-page="merchant-center"] .accordion details p{
+  font-size:var(--guide-item-size);font-weight:400;
+}
+body[data-monster-page="merchant-center"] .mode-tabs button{
+  font-size:var(--guide-category-size);font-weight:700;line-height:1.5;
+}
+body[data-monster-page="merchant-center"] .flow-step b{font-size:16px;font-weight:750}
+body[data-monster-page="merchant-center"] .flow-step small{font-size:var(--guide-note-size)}
+/* Demo headings retain the original product layout; increase emphasis only. */
+body[data-monster-page="merchant-center"] .qm-admin .qm-nav-group{
+  font-size:15px;font-weight:800;letter-spacing:0;color:var(--guide-ink);
+}
+body[data-monster-page="merchant-center"] .qm-admin .qm-nav-item{font-size:13px}
+body[data-monster-page="merchant-center"] .qm-admin .qm-page-title{font-size:18px;font-weight:800}
+body[data-monster-page="merchant-center"] .qm-admin .qm-card h4{font-size:16px;font-weight:800}
+body[data-monster-page="merchant-center"] .qm-admin .qm-card h5,
+body[data-monster-page="merchant-center"] .qm-admin .qm-record>strong,
+body[data-monster-page="merchant-center"] .qm-preview .qm-field-wrap label,
+body[data-monster-page="merchant-center"] .qm-phone-guide :is(.qm-phone-label,.qm-phone-store strong){
+  font-size:14px;font-weight:750;line-height:1.55;
+}
+body[data-monster-page="merchant-center"] .qm-phone-guide .qm-phone-title{font-size:17px;font-weight:800}
+body[data-monster-page="merchant-center"] .qm-phone-guide .qm-phone-heading{font-size:16px;font-weight:750}
+@media(max-width:900px){
+  body[data-monster-page="merchant-center"] .mobile-guide-nav > summary{font-size:18px;font-weight:800}
+  body[data-monster-page="merchant-center"] .mobile-guide-links .guide-group{
+    grid-column:1/-1;margin:12px 8px 4px;
+  }
+  body[data-monster-page="merchant-center"] .mobile-guide-links .guide-group:first-child{margin-top:4px}
+  body[data-monster-page="merchant-center"] .mobile-guide-links a{padding-left:16px}
+}
