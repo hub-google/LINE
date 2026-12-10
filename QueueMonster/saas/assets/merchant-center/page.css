@@ -1090,3 +1090,6 @@ body[data-monster-page="merchant-center"] .qm-phone-guide .qm-phone-heading{font
   body[data-monster-page="merchant-center"] .mobile-guide-links .guide-group:first-child{margin-top:4px}
   body[data-monster-page="merchant-center"] .mobile-guide-links a{padding-left:16px}
 }
+
+/* Start the guide navigation directly with its first category. */
+body[data-monster-page="merchant-center"] .side > .guide-group:first-child{margin-top:0}
