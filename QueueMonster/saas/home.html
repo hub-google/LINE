@@ -233,7 +233,16 @@ body[data-monster-page="home"] #main .qm-service-card{
   text-align:left;line-height:1.45
 }
 body[data-monster-page="home"] #main .qm-service-card.qm-service-current{
-  background:#f0e3f8;border-color:#d6b7e8
+  background:#f0e3f8;border-color:#d6b7e8;grid-column:1/-1
+}
+body[data-monster-page="home"] #main .qm-service-queue{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;min-width:0
+}
+body[data-monster-page="home"] #main .qm-service-queue-item{
+  display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0
+}
+body[data-monster-page="home"] #main .qm-service-queue-note{
+  width:100%;border-top:1px solid #d6b7e8;margin-top:4px;padding-top:7px
 }
 body[data-monster-page="home"] #main .qm-service-card .qm-service-title{
   font-size:15px!important;font-weight:800;line-height:1.45;color:#462b52
@@ -287,19 +296,23 @@ body[data-monster-page="home"] #main .qm-service-foot{
               <span class="qm-service-detail">2 位 · 預約成功</span>
             </div>
             <div class="qm-service-card">
-              <strong class="qm-service-title">現場取號</strong>
-              <span class="qm-service-value">A029</span>
-              <span class="qm-service-detail">候位中</span>
-            </div>
-            <div class="qm-service-card qm-service-current">
-              <strong class="qm-service-title">即時叫號看板</strong>
-              <span class="qm-service-value">A028</span>
-              <span class="qm-service-detail">目前叫號</span>
-            </div>
-            <div class="qm-service-card">
               <strong class="qm-service-title">線上點餐</strong>
               <span class="qm-service-value">B015</span>
-              <span class="qm-service-detail">已完成待取</span>
+              <span class="qm-service-detail">已完成待取餐</span>
+            </div>
+            <div class="qm-service-card qm-service-current">
+              <strong class="qm-service-title">排隊取號與即時叫號</strong>
+              <div class="qm-service-queue">
+                <div class="qm-service-queue-item">
+                  <span class="qm-service-detail">目前叫號</span>
+                  <span class="qm-service-value">A028</span>
+                </div>
+                <div class="qm-service-queue-item">
+                  <span class="qm-service-detail">您的候位號碼</span>
+                  <span class="qm-service-value">A029</span>
+                </div>
+              </div>
+              <span class="qm-service-detail qm-service-queue-note">即將輪到您，請準備入場。</span>
             </div>
           </div>
           <div class="qm-service-foot">顧客手機、店家後台與現場看板同步</div>
