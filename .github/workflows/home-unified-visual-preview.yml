@@ -1,0 +1,21 @@
+name: Queue Monster unified homepage visual prototype
+on:
+  push:
+    branches: [qa/home-unified-experience-preview-20261210]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --prefix .github/frontend
+      - run: .github/frontend/node_modules/.bin/playwright install chromium --with-deps
+      - run: sudo apt-get install -y fonts-noto-cjk
+      - run: node QueueMonster/tests/browser/home-unified-preview.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-home-real-ui-preview
+          path: qa-home-unified/
