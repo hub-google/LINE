@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="line-saas-build" content="6a43ab9b6bef185f375d7ed42adb4a4552d63d43">
+<meta name="line-saas-build" content="8997cab000761f39a8122f1d601fa20c855fbd8b">
 <script>
 /* Old recovery emails still point here. Preserve their one-time hash/code and
    redirect BEFORE merchant login, platform-admin routing or tenant RPCs run. */
@@ -9,15 +9,15 @@ if(new URLSearchParams(location.search).get("intent")==="recovery"){
   location.replace(new URL("./password-reset.html"+location.search+location.hash,location.href).href);
 }
 </script>
-<script defer src="./version-watch.js?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"></script>
+<script defer src="./version-watch.js?build=8997cab000761f39a8122f1d601fa20c855fbd8b"></script>
 <meta name="theme-color" content="#523B70">
 <title>店家與員工登入｜排隊怪獸</title>
 <meta name="description" content="排隊怪獸店家註冊與登入入口。餐廳、早餐店、診所、美髮美容及各類門市可建立管理帳號，設定 LINE 線上預約、排隊取號、即時叫號與線上點餐服務。">
 <link rel="canonical" href="https://hub-google.github.io/LINE/booking/merchant-register.html">
 
-<link rel="stylesheet" href="./assets/merchant-register/page-KUOQ5FJF.css?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43">
-<link rel="stylesheet" href="./monster-world.css?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"><link rel="stylesheet" href="./site-auth.css?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"><link rel="stylesheet" href="./assets/marketing/shared-header-ADBN6TNM.css?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"><script defer src="./assets/marketing/shared-header-RKF47JB7.js?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"></script><script defer src="./site-auth.js?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"></script><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals-KRERD5RM.css?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43">
-<script defer src="./assets/marketing/funnel-events-YUBY36HD.js?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"></script><link rel="stylesheet" href="./assets/marketing/ui-simplified-AIM6DJNG.css?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"><meta name="robots" content="noindex,follow">
+<link rel="stylesheet" href="./assets/merchant-register/page-2JBSKS65.css?build=8997cab000761f39a8122f1d601fa20c855fbd8b">
+<link rel="stylesheet" href="./monster-world.css?build=8997cab000761f39a8122f1d601fa20c855fbd8b"><link rel="stylesheet" href="./site-auth.css?build=8997cab000761f39a8122f1d601fa20c855fbd8b"><link rel="stylesheet" href="./assets/marketing/shared-header-ADBN6TNM.css?build=8997cab000761f39a8122f1d601fa20c855fbd8b"><script defer src="./assets/marketing/shared-header-RKF47JB7.js?build=8997cab000761f39a8122f1d601fa20c855fbd8b"></script><script defer src="./site-auth.js?build=8997cab000761f39a8122f1d601fa20c855fbd8b"></script><link rel="icon" type="image/svg+xml" href="./monster-mascot.svg"><link rel="stylesheet" href="./assets/marketing/dual-portals-KRERD5RM.css?build=8997cab000761f39a8122f1d601fa20c855fbd8b">
+<script defer src="./assets/marketing/funnel-events-YUBY36HD.js?build=8997cab000761f39a8122f1d601fa20c855fbd8b"></script><link rel="stylesheet" href="./assets/marketing/ui-simplified-AIM6DJNG.css?build=8997cab000761f39a8122f1d601fa20c855fbd8b"><meta name="robots" content="noindex,follow">
 </head><body data-monster-page="merchant-register">
 <div id="marketing-header"><a href="./home.html">排隊怪獸</a></div>
 <main>
@@ -28,7 +28,7 @@ if(new URLSearchParams(location.search).get("intent")==="recovery"){
 <div id="auth-zone">
 <div class="tabs" role="tablist" aria-label="店家帳號操作"><button id="tab-login" type="button" role="tab" aria-selected="true">登入</button><button id="tab-signup" type="button" role="tab" aria-selected="false">註冊</button></div>
 <div id="invitation-hint" class="help" role="status"></div>
-<div class="google-first"><div id="google-gis-button" class="google-gis-button" hidden aria-label="Google 帳號登入"></div><button id="google-auth" type="button" class="google-auth-button"><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號繼續</button></div>
+<div class="google-first"><button id="google-auth" type="button" class="google-auth-button"><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號繼續</button></div>
 <div class="email-divider" role="separator"><span>或使用電子信箱</span></div>
 <form id="login-form"><h2>店家／員工登入</h2>
 <label for="login-email">電子信箱</label><input type="email" id="login-email" autocomplete="username" required>
@@ -54,4 +54,4 @@ if(new URLSearchParams(location.search).get("intent")==="recovery"){
 </div></div>
 <div id="message" role="status" aria-live="polite"></div>
 </section></main>
-<script type="module" src="./assets/merchant-register/main-C7LHFGS3.js?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"></script><script defer src="./assets/demo/signup-conversion-XJ55SRGF.js?build=6a43ab9b6bef185f375d7ed42adb4a4552d63d43"></script></body></html>
+<script type="module" src="./assets/merchant-register/main-KJSQCRSM.js?build=8997cab000761f39a8122f1d601fa20c855fbd8b"></script><script defer src="./assets/demo/signup-conversion-XJ55SRGF.js?build=8997cab000761f39a8122f1d601fa20c855fbd8b"></script></body></html>
