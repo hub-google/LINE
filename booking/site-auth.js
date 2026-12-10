@@ -1,4 +1,6 @@
  (async()=>{
+ // Embedded trial boards must never open or refresh real user sessions.
+ if(location.pathname.endsWith("/board.html")&&new URLSearchParams(location.search).get("preview")==="queue"&&window.parent!==window){document.getElementById("site-auth-root")?.remove();return;}
  const {createClient}=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
 "use strict";
 const mount=document.getElementById("site-auth-root");
