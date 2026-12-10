@@ -25,14 +25,11 @@ test("Google login comes before Email on both signup and login tabs",()=>{
  assert.ok(reg.indexOf('id="google-auth"')<reg.indexOf('id="login-email"'));
  assert.ok(reg.indexOf('id="google-auth"')<reg.indexOf('id="signup-email"'));
  assert.match(styles,/\.google-auth-button/);
- assert.match(reg,/id="google-gis-button"/);
- assert.match(logic,/GOOGLE_WEB_CLIENT_ID/);
- assert.match(logic,/accounts\.google\.com\/gsi\/client/);
- assert.match(logic,/signInWithIdToken\(\{/);
- assert.match(logic,/provider:"google",token:response\.credential,nonce/);
+ assert.equal((reg.match(/id="google-auth"/g)||[]).length,1);
+ assert.doesNotMatch(reg,/id="google-gis-button"/);
+ assert.doesNotMatch(logic,/renderButton\(|網頁登入|prompt:"select_account"/);
  assert.match(logic,/import \{effectivePassword\} from "\.\.\/\.\.\/app\/password-credential\.js"/);
  assert.match(read("saas/app/password-credential.js"),/crypto\.subtle\.digest\("SHA-256"/);
- assert.match(logic,/useLegacyGoogleLogin/);
  assert.match(logic,/signInWithOAuth\(\{provider:"google"/);
  assert.match(logic,/skipBrowserRedirect:true/);
  assert.match(logic,/returnToLogin\(\)/);
