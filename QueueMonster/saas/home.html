@@ -238,6 +238,9 @@ body[data-monster-page="home"] #main .qm-service-card.qm-service-current{
 body[data-monster-page="home"] #main .qm-service-queue{
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;min-width:0
 }
+body[data-monster-page="home"] #main .qm-service-pair{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%;min-width:0
+}
 body[data-monster-page="home"] #main .qm-service-queue-item{
   display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0
 }
@@ -253,6 +256,16 @@ body[data-monster-page="home"] #main .qm-service-card .qm-service-value{
 }
 body[data-monster-page="home"] #main .qm-service-card .qm-service-detail{
   font-size:13px!important;color:#67566f;line-height:1.45;overflow-wrap:anywhere
+}
+body[data-monster-page="home"] #main .qm-service-card .qm-service-pair .qm-service-value{
+  font-size:19px!important;white-space:nowrap
+}
+body[data-monster-page="home"] #main .qm-service-card .qm-service-pair .qm-service-detail{
+  font-size:12px!important;line-height:1.5
+}
+@media(max-width:359px){
+ body[data-monster-page="home"] #main .qm-service-card .qm-service-pair .qm-service-value{font-size:16px!important}
+ body[data-monster-page="home"] #main .qm-service-pair{gap:4px}
 }
 body[data-monster-page="home"] #main .qm-service-foot{
   font-size:13px!important;color:#67566f;line-height:1.5;text-align:center;margin:12px 0 0
@@ -292,13 +305,29 @@ body[data-monster-page="home"] #main .qm-service-foot{
           <div class="qm-service-grid">
             <div class="qm-service-card">
               <strong class="qm-service-title">線上預約</strong>
-              <span class="qm-service-value">18:30</span>
-              <span class="qm-service-detail">2 位 · 預約成功</span>
+              <div class="qm-service-pair">
+                <div class="qm-service-queue-item">
+                  <span class="qm-service-value">18:30</span>
+                  <span class="qm-service-detail">2 位・預約成功</span>
+                </div>
+                <div class="qm-service-queue-item">
+                  <span class="qm-service-value">19:00</span>
+                  <span class="qm-service-detail">1 位・預約成功</span>
+                </div>
+              </div>
             </div>
             <div class="qm-service-card">
               <strong class="qm-service-title">線上點餐</strong>
-              <span class="qm-service-value">B015</span>
-              <span class="qm-service-detail">已完成待取餐</span>
+              <div class="qm-service-pair">
+                <div class="qm-service-queue-item">
+                  <span class="qm-service-value">B015</span>
+                  <span class="qm-service-detail">待取餐</span>
+                </div>
+                <div class="qm-service-queue-item">
+                  <span class="qm-service-value">B016</span>
+                  <span class="qm-service-detail">約定 19:00 取餐</span>
+                </div>
+              </div>
             </div>
             <div class="qm-service-card qm-service-current">
               <strong class="qm-service-title">排隊取號與即時叫號</strong>
@@ -308,11 +337,11 @@ body[data-monster-page="home"] #main .qm-service-foot{
                   <span class="qm-service-value">A028</span>
                 </div>
                 <div class="qm-service-queue-item">
-                  <span class="qm-service-detail">您的候位號碼</span>
+                  <span class="qm-service-detail">下一號</span>
                   <span class="qm-service-value">A029</span>
                 </div>
               </div>
-              <span class="qm-service-detail qm-service-queue-note">即將輪到您，請準備入場。</span>
+              <span class="qm-service-detail qm-service-queue-note">8位・排隊中</span>
             </div>
           </div>
           <div class="qm-service-foot">顧客手機、店家後台與現場看板同步</div>
