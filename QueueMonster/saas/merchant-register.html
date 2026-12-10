@@ -24,7 +24,8 @@ if(new URLSearchParams(location.search).get("intent")==="recovery"){
 <p>資料完成前不會公開門市。</p>
 </section>
 <section class="panel">
-<div id="auth-zone">
+<div id="auth-check" role="status" aria-live="polite"><p id="auth-check-text">正在確認登入狀態…</p><button id="auth-check-retry" type="button" class="secondary-action hidden">重新確認</button></div>
+<div id="auth-zone" class="hidden" hidden>
 <div class="tabs" role="tablist" aria-label="店家帳號操作"><button id="tab-login" type="button" role="tab" aria-selected="true">登入</button><button id="tab-signup" type="button" role="tab" aria-selected="false">註冊</button></div>
 <div id="invitation-hint" class="help" role="status"></div>
 <div class="google-first"><button id="google-auth" type="button" class="google-auth-button"><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號繼續</button></div>

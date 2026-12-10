@@ -35,6 +35,17 @@ test("Google login comes before Email on both signup and login tabs",()=>{
  assert.match(logic,/returnToLogin\(\)/);
  assert.match(logic,/user_metadata\?\.full_name/);
 });
+test("merchant login form is hidden until the session and permissions are resolved",()=>{
+ const logic=read("saas/assets/merchant-register/main.js");
+ assert.match(reg,/id="auth-zone" class="hidden" hidden/);
+ assert.match(reg,/id="auth-check"/);
+ assert.match(logic,/setMode\(new URL\(location.href\).searchParams.get\("mode"\),false\)/);
+ assert.match(logic,/showChecking\(\);\s*try\{await prepare\(\)/);
+ assert.match(logic,/sb\.auth\.getSession\(\)/);
+ assert.match(logic,/if\(!sessionData\.session\)\{showAuth\(null\);return\}/);
+ assert.match(logic,/if\(error\)throw error;\s*if\(!data\.user\)/);
+ assert.match(logic,/if\(context\?\.platform_admin===true\)\{\s*location\.replace\("\.\/\?view=platform"\);return;\s*\}\s*showAuth\(user\)/);
+});
 test("only Email accounts can open or save a local password in the merchant portal",()=>{
  const logic=read("saas/assets/merchant-register/main.js");
  assert.match(logic,/hasEmailCredential\(user\)/);

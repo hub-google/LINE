@@ -49,19 +49,20 @@ async function requestSignupEmail(email){
  window.qmMarketingTrack?.("signup_email_requested");
  lastEmailSentAt=Date.now();
 }
-const setMode=(mode)=>{
+const setMode=(mode,reveal=true)=>{
  active=mode==="signup"?"signup":"login";
  pendingEmail="";
- showAuth(null);
+ if(reveal)showAuth(null);
  for(const m of ["login","signup"]){$("tab-"+m).setAttribute("aria-selected",String(active===m));}
  renderSignupStep();
  $("login-form").classList.toggle("hidden",active!=="login")
  const u=new URL(location.href);u.searchParams.set("mode",active);history.replaceState(null,"",u.pathname+u.search+u.hash);
  msg("");
 };
-$("tab-login").onclick=()=>{setMode("login");void prepare().catch(e=>msg(customerFacingError(e,"login"),true))};
+$("tab-login").onclick=()=>{setMode("login",false);void resolveLogin()};
 $("tab-signup").onclick=()=>setMode("signup");
-setMode(new URL(location.href).searchParams.get("mode"));
+setMode(new URL(location.href).searchParams.get("mode"),false);
+$("auth-check-retry").onclick=()=>void resolveLogin();
 $("google-auth").onclick=()=>void execute(async()=>{
  // Use the actual OAuth operation rather than a potentially stale public settings response.
  const {data,error}=await sb.auth.signInWithOAuth({provider:"google",
@@ -85,14 +86,32 @@ async function execute(job,operation="general"){
  return ok;
 }
 async function rpc(name,args={}){const {data,error}=await sb.rpc(name,args);if(error)throw Error(error.message);return data}
+function showChecking(){
+ $("auth-zone").hidden=true;$("auth-zone").classList.add("hidden");$("account-zone").classList.add("hidden");
+ $("auth-check").classList.remove("hidden");$("auth-check-text").textContent="正在確認登入狀態…";$("auth-check-retry").classList.add("hidden");
+ msg("");
+}
+async function resolveLogin(){
+ showChecking();
+ try{await prepare();return true}catch(e){
+  showChecking();$("auth-check-text").textContent="暫時無法確認登入狀態。";$("auth-check-retry").classList.remove("hidden");
+  msg(customerFacingError(e,"login"),true);return false;
+ }
+}
 function showAuth(user){
- authUser=user;$("auth-zone").classList.toggle("hidden",!!user);$("account-zone").classList.toggle("hidden",!user);
+ $("auth-check").classList.add("hidden");
+ authUser=user;$("auth-zone").hidden=!!user;$("auth-zone").classList.toggle("hidden",!!user);$("account-zone").classList.toggle("hidden",!user);
  if(user){$("account-email").textContent=user.email||"";$("account-name").textContent=user.user_metadata?.full_name||user.user_metadata?.name||user.email||"店家使用者";$("account-title").textContent="帳號已登入"}
 }
 async function prepare(){
  if(active==="signup"){showAuth(null);return}
+ // Wait for Supabase to finish restoring the session (including OAuth callbacks).
+ const {data:sessionData,error:sessionError}=await sb.auth.getSession();
+ if(sessionError)throw sessionError;
+ if(!sessionData.session){showAuth(null);return}
  const {data,error}=await sb.auth.getUser();
- if(error||!data.user){showAuth(null);return}
+ if(error)throw error;
+ if(!data.user)throw Error("無法確認登入帳號");
  const user=data.user;
  const context=await rpc("so_my_context");
  if(context?.platform_admin===true){
@@ -232,7 +251,7 @@ $("login-form").onsubmit=e=>{e.preventDefault();void execute(async()=>{
  const {data,error}=await sb.auth.signInWithPassword({email,password:await effectivePassword(email,password)});
  if(error)throw error;
  if(!data.user)throw Error("登入狀態無法確認");
- await prepare();msg("登入成功");
+ if(await resolveLogin())msg("登入成功");
 })};
 $("signup-form").onsubmit=e=>{e.preventDefault();void execute(async()=>{
  const email=$("signup-email").value.trim().toLowerCase();
@@ -283,4 +302,4 @@ $("switch-account").onclick=()=>setMode("login");
 $("logout").onclick=()=>void execute(async()=>{
  const {error}=await sb.auth.signOut();if(error)throw error;workspaceSlug="";showAuth(null);msg("已登出");
 });
-void (async()=>{try{await prepare()}catch(e){msg(customerFacingError(e,"login"),true)}})();
+void resolveLogin();
