@@ -47,6 +47,16 @@ test("all normal site pages reference the exact same header, account script and 
  assert.equal(res.status,0,res.stderr);
 });
 
+test("shared header owns its role badge and role-specific styles independently of marketing pages",()=>{
+ const shared=rawReadFile(path.join(root,"saas/assets/marketing/shared-header.css"),"utf8");
+ const marketing=rawReadFile(path.join(root,"saas/assets/marketing/dual-portals.css"),"utf8");
+ assert.match(shared,/#marketing-header \.qm-public-role\{[^}]*font-size:12px[^}]*background:#f2e4f9[^}]*border-radius:999px/);
+ assert.match(shared,/@media\(max-width:1240px\)\{#marketing-header \.qm-public-role\{display:none\}\}/);
+ assert.match(shared,/#marketing-header \.qm-header-cta\[hidden\]\{display:none!important\}/);
+ assert.match(shared,/data-header-role="merchant"\] \.site-auth-customer-login\{display:none\}/);
+ assert.match(shared,/data-header-role="customer"\] \.site-auth-merchant-login\{display:none\}/);
+ assert.doesNotMatch(marketing,/#marketing-header|\.qm-public-role|\.qm-header-cta/);
+});
 test("LINE logo comes directly from the user-supplied icon asset rather than a text badge",()=>{
  const file=read("saas/line-app-icon.svg");
  assert.match(file,/<image width="320" height="320" href="data:image\/png;base64,/);
