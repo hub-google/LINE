@@ -19,7 +19,7 @@ const booking={id:"12345678-1234-4123-8123-123456789abc",day:"2026-11-04",time:"
 test("single reservation export converts Taipei local appointment to real UTC ICS calendar event",()=>{
  const ics=reservationToIcs(booking,{name:"測試門市",slot_minutes:30,address:"臺北市"}, "2026-11-04T04:10:20.000Z");
  assert.match(ics,/BEGIN:VCALENDAR\r\nVERSION:2\.0/);
- assert.match(ics,/UID:12345678-1234-4123-8123-123456789abc@hub-google\.github\.io/);
+ assert.match(ics,/UID:12345678-1234-4123-8123-123456789abc@lab-google\.github\.io/);
  assert.match(ics,/DTSTAMP:20261104T041020Z/);
  assert.match(ics,/DTSTART:20261104T063000Z/);
  assert.match(ics,/DTEND:20261104T070000Z/);

@@ -316,7 +316,7 @@ test("pickup regression: LINE group invitation, shared live socket and multi-var
  const {pickupGroupFromUrl,pickupGroupShareUrl,pickupGroupLeaveUrl,pickupRestoreOrder,
    pickupCartCount,pickupCartAmount,pickupCatalogDate}=await import("../saas/app/pickup-upgrades.js");
  const group="1b6331cb-992a-4a0d-aee0-290834ab1b11";
- const liff="https://hub-google.github.io/LINE/booking/?view=customer&liff.state="+
+ const liff="https://lab-google.github.io/LINE/booking/?view=customer&liff.state="+
    encodeURIComponent("/booking/?merchant=qa-shop&tab=order&group="+group);
  assert.equal(pickupGroupFromUrl(liff),group,"LIFF callback retains group code");
  assert.equal(pickupGroupFromUrl(pickupGroupLeaveUrl(liff).href),"","leave clears nested LIFF invitation");

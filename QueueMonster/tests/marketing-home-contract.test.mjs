@@ -57,8 +57,8 @@ test("bare booking or legacy SaaS roots open the dedicated booking homepage with
   runInNewContext(m[1],{location,URL,URLSearchParams,Set});
   return destination;
  }
- const base="https://hub-google.github.io/LINE/booking/";
- const legacy="https://hub-google.github.io/LINE/saas/";
+ const base="https://lab-google.github.io/LINE/booking/";
+ const legacy="https://lab-google.github.io/LINE/saas/";
  assert.equal(redirected(base),base+"home.html");
  assert.equal(redirected(base+"index.html"),base+"home.html");
  assert.equal(redirected(base+"?utm_source=LINE"),base+"home.html?utm_source=LINE");
@@ -148,14 +148,14 @@ test("homepage board claim is grounded in the actual dedicated fullscreen store 
 test("merchant SEO remains machine-readable and the test site keeps its own canonical URL",()=>{
  const description=landing.match(/<meta name="description" content="([^"]+)">/);
  for(const word of ["線上預約","同步叫號","線上點餐","早餐店","診所","美髮","維修"])assert.ok(description?.[1].includes(word),word);
- assert.match(landing,/rel="canonical" href="https:\/\/hub-google\.github\.io\/LINE\/booking\/home\.html"/);
+ assert.match(landing,/rel="canonical" href="https:\/\/lab-google\.github\.io\/LINE\/booking\/home\.html"/);
  const script=landing.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
  const json=JSON.parse(script[1]);assert.equal(json["@context"],"https://schema.org");
  assert.ok(json["@graph"].some(x=>x["@type"]==="WebApplication"));
  assert.doesNotMatch(landing,/<meta name="keywords"/);
  const sitemap=read("saas/sitemap.xml");
  for(const page of ["home.html","customer.html","directory.html","my-records.html","merchant-center.html","merchant-register.html"]){
-  assert.ok(sitemap.includes("https://hub-google.github.io/LINE/booking/"+page),"missing sitemap "+page);
+  assert.ok(sitemap.includes("https://lab-google.github.io/LINE/booking/"+page),"missing sitemap "+page);
  }
  assert.match(build,/copyFile\(path\.join\(src, "sitemap\.xml"\)/);
 });
@@ -194,7 +194,7 @@ test("merchant detail and customer app keep direct action paths with legacy redi
   assert.ok(publish.includes('cp -R "$RUNNER_TEMP/line-saas-dist/." "$pubdir/$product/"'),"Publish copies all built pages");
   assert.match(html,/<title>/);
   assert.match(html,/rel="canonical"/);
-  assert.ok(read("saas/sitemap.xml").includes("https://hub-google.github.io/LINE/booking/"+name));
+  assert.ok(read("saas/sitemap.xml").includes("https://lab-google.github.io/LINE/booking/"+name));
  }
  assert.match(merchant,/現場與線上即時同步叫號/);
  assert.match(merchant,/href="\.\/home\.html#features"/);

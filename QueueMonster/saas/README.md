@@ -117,7 +117,7 @@ python QueueMonster/tests/browser/customer-role-smoke.py
 > **2026-11-13 最新導覽與連結：** [公開網址／相容性盤點](PUBLIC-ROUTE-AUDIT-20261113.md)。平台「搜尋店家」為獨立 `directory.html`；平台「我的紀錄」為獨立 `my-records.html`（**跨所有店家**的預約／取號／訂餐紀錄同頁呈現）。**個別店家**的「歷史紀錄」仍在 `?view=customer&merchant=<slug>&tab=mine`，兩者不得混淆。舊 `directory.html?mode=mine` 及 `mode=last-board` 皆安全轉向新跨店頁，其他搜尋與服務連結保留。下方較早日期的操作規劃僅供歷史參考，以本節為準。
 
 專案識別名稱：`QueueMonster`。正式英文品牌為 **Queue Monster**；完整專案已更名至 `QueueMonster/`，部署及測試路徑同步更新，公開網址與 LINE LIFF 維持相容。
-實際網站：https://hub-google.github.io/LINE/booking/
+實際網站：https://lab-google.github.io/LINE/booking/
 
 ## 三個入口
 - 平台總後台：?view=platform
@@ -180,10 +180,10 @@ python QueueMonster/tests/browser/customer-role-smoke.py
 
 ## 2026-11-03 LINE 通知／實測版本
 
-- 正式 SaaS 網頁：https://hub-google.github.io/LINE/booking/
-- 顧客取號：https://hub-google.github.io/LINE/booking/?view=customer&merchant=greenfield-salon&tab=queue
-- 顧客預約：https://hub-google.github.io/LINE/booking/?view=customer&merchant=greenfield-salon&tab=reserve
-- 店員入口：https://hub-google.github.io/LINE/booking/?view=staff&merchant=greenfield-salon
+- 正式 SaaS 網頁：https://lab-google.github.io/LINE/booking/
+- 顧客取號：https://lab-google.github.io/LINE/booking/?view=customer&merchant=greenfield-salon&tab=queue
+- 顧客預約：https://lab-google.github.io/LINE/booking/?view=customer&merchant=greenfield-salon&tab=reserve
+- 店員入口：https://lab-google.github.io/LINE/booking/?view=staff&merchant=greenfield-salon
 - LIFF URL：https://liff.line.me/2012346974-bmC3fZuf
 - LINE Developers LIFF Endpoint URL 應設為顧客取號網址，並啟用 openid scope。
 - Messaging API Webhook：https://unapiwajmgqqtdkixaab.supabase.co/functions/v1/line-bridge?action=webhook；verify_jwt=false 且需 LINE 原始 request body HMAC 驗證。
@@ -218,12 +218,12 @@ python QueueMonster/tests/browser/customer-role-smoke.py
 本功能只在商家手動啟用後使用，不另外建立醫院／餐廳／櫃台專版。一般店家的預約、取號與叫號流程完全保留。
 
 開啟方式：
-1. 以授權店家管理員開啟 [店員後台](https://hub-google.github.io/LINE/booking/?view=staff) →「企業設定」。
+1. 以授權店家管理員開啟 [店員後台](https://lab-google.github.io/LINE/booking/?view=staff) →「企業設定」。
 2. 在「服務單位與場次」勾選「啟用多服務單位」；需要科別或服務分類再勾選「顯示服務分類」。
 3. 若預約報到後需要接入叫號，勾選「預約報到後加入該場次叫號」；必須先有預約與叫號模組。
 4. 在**同一個管理位置**新增服務單位（可為醫師、櫃檯、服務組別、區域），設定分類及排序；再指定日期、場次時間與可預約名額。啟用後原「菜單及服務」不再提供第二套資源新增 UI。
 5. 顧客使用既有商家網址選單位、場次，預約或現場取號。店員從原「預約管理」篩選單位、在原「叫號管理」切換場次。
-6. [公開看板](https://hub-google.github.io/LINE/booking/board.html) 使用原本 `?merchant=<商家代碼>`；同商家有多場次時同頁分卡顯示，也可加 `&session=<場次 UUID>` 僅顯示單一隊列。
+6. [公開看板](https://lab-google.github.io/LINE/booking/board.html) 使用原本 `?merchant=<商家代碼>`；同商家有多場次時同頁分卡顯示，也可加 `&session=<場次 UUID>` 僅顯示單一隊列。
 
 資料庫使用 `qm_booking_resources`、`qm_service_sessions`、`qm_reservations`、`qm_tickets`，登入與 LINE OA 使用既有架構。專案 SQL 遷移已套用至原 Supabase，不需另接新資料庫。
 

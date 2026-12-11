@@ -10,7 +10,7 @@ const handler=html.match(/<script>\s*\/\* Preserve every published personal-hist
 assert.ok(handler,"Missing legacy directory URL handling");
 function redirect(search){
  const targets=[];
- const location={search,href:"https://hub-google.github.io/LINE/booking/directory.html"+search,replace(u){targets.push(String(u))}};
+ const location={search,href:"https://lab-google.github.io/LINE/booking/directory.html"+search,replace(u){targets.push(String(u))}};
  vm.runInNewContext(handler,{location,URLSearchParams,URL},{timeout:1000});
  return targets;
 }

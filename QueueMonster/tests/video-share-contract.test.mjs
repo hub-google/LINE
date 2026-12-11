@@ -16,11 +16,11 @@ const poster=readFileSync(path.resolve(root,"saas/assets/videos/intro-poster.jpg
 test("independent video page has complete crawler-readable Open Graph metadata",()=>{
  for(const property of ["og:url","og:type","og:title","og:description","og:image","og:image:width","og:image:height","og:video","og:video:type"])
   assert.match(landing,new RegExp('property="'+property.replaceAll(":","\\:")+'"'));
- assert.match(landing,/<meta property="og:image" content="https:\/\/hub-google\.github\.io\/LINE\/booking\/assets\/videos\/intro-og\.jpg">/);
+ assert.match(landing,/<meta property="og:image" content="https:\/\/lab-google\.github\.io\/LINE\/booking\/assets\/videos\/intro-og\.jpg">/);
  assert.match(landing,/content="1200"/);
  assert.match(landing,/content="630"/);
  assert.match(landing,/<meta name="twitter:card" content="summary_large_image">/);
- assert.match(landing,/<link rel="canonical" href="https:\/\/hub-google\.github\.io\/LINE\/booking\/video\.html">/);
+ assert.match(landing,/<link rel="canonical" href="https:\/\/lab-google\.github\.io\/LINE\/booking\/video\.html">/);
  assert.match(landing,/<meta property="og:video:type" content="video\/mp4">/);
  assert.doesNotMatch(landing,/meta http-equiv="refresh"/);
 });

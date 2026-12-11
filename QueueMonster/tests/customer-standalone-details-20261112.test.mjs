@@ -19,7 +19,7 @@ function harness(){
  const pickupState={customerHistory:{orders:[]},customer:null};
  const bookingState={manageKind:"",manageItem:"",manageMode:"view"};
  const lineState={lineConfig:{merchantOaConnected:true,messagingReady:true}};
- const location={href:"https://hub-google.github.io/LINE/booking/?view=customer&merchant=qa-tenant&tab=mine"};
+ const location={href:"https://lab-google.github.io/LINE/booking/?view=customer&merchant=qa-tenant&tab=mine"};
  const URLs=[];
  const history={pushState(_a,_b,url){URLs.push(url);location.href=new URL(url,location.href).href},
                 replaceState(_a,_b,url){URLs.push(url);location.href=new URL(url,location.href).href}};

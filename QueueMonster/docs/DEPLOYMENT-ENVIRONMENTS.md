@@ -5,7 +5,7 @@
 ## 現況（以此節為準）
 
 - **正式網址**：https://queue.monsterport.com/，Cloudflare Pages 專案 `monsterport-queue`，正式來源分支為 `gh-pages`，網站目錄 `queue-prod/`。
-- **測試網址**：https://hub-google.github.io/LINE/booking/；平常 `main` 更新測試站，不影響正式版。
+- **測試網址**：https://lab-google.github.io/LINE/booking/；平常 `main` 更新測試站，不影響正式版。
 - **DNS**：`queue.monsterport.com` 的 proxied CNAME 指向 `monsterport-queue.pages.dev`。
 - **Worker**：舊 `monsterport-queue-bridge` 程式暫留作回溯，但已**移除 `queue.monsterport.com` 的 Worker Custom Domain**；此正式網域不再透過 Worker 反向代理 GitHub Pages。
 - **Pages Functions**：不使用。HTML／CSS／JS／圖片皆為 Cloudflare Pages 靜態資產，不占 Cloudflare Workers 執行請求。

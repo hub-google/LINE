@@ -12,7 +12,7 @@
 
 5. 如 Google 控制台要求 **Authorized JavaScript origins**，填入：
 
-   `https://hub-google.github.io`
+   `https://lab-google.github.io`
 
 6. 僅要求登入所需的基本個人資訊，避免額外資料存取權限。
 
@@ -21,11 +21,11 @@
 2. 選擇 **Google**、啟用，貼入剛建立的 OAuth Client ID、Client Secret，儲存。
 3. 到 [URL Configuration](https://supabase.com/dashboard/project/unapiwajmgqqtdkixaab/auth/url-configuration) 確認允許登入後回跳網址：
 
-   `https://hub-google.github.io/LINE/booking/merchant-register.html**`
+   `https://lab-google.github.io/LINE/booking/merchant-register.html**`
 
    若仍保留舊連結，也允許：
 
-   `https://hub-google.github.io/LINE/saas/merchant-register.html**`
+   `https://lab-google.github.io/LINE/saas/merchant-register.html**`
 
 4. **Client Secret 只存在 Google Cloud 與 Supabase 控制台**，不要加入 GitHub 原始碼、靜態網頁或 public-config.js。
 

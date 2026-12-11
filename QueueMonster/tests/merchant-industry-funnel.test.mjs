@@ -7,7 +7,7 @@ import {spawnSync} from "node:child_process";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const read=p=>readFileSync(path.join(root,p),"utf8");
-const origins="https://hub-google.github.io/LINE/booking/";
+const origins="https://lab-google.github.io/LINE/booking/";
 const sectors=["breakfast","salon","clinic","repair"];
 const home=read("saas/home.html");
 const sitemap=read("saas/sitemap.xml");
@@ -105,8 +105,8 @@ test("marketing tracking records no user input and makes no unapproved calls",()
 
 test("test build keeps Pages canonical; release-origin metadata is only rewritten on a future approved release",()=>{
  assert.match(build,/QUEUE_MONSTER_SITE_URL/);
- assert.match(build,/html\.replaceAll\("https:\/\/hub-google\.github\.io\/LINE\/booking",webOrigin\)/);
- assert.match(build,/sitemap\.replaceAll\("https:\/\/hub-google\.github\.io\/LINE\/booking",webOrigin\)/);
+ assert.match(build,/html\.replaceAll\("https:\/\/lab-google\.github\.io\/LINE\/booking",webOrigin\)/);
+ assert.match(build,/sitemap\.replaceAll\("https:\/\/lab-google\.github\.io\/LINE\/booking",webOrigin\)/);
  assert.match(deploy,/branches: \[main\]/);
  assert.match(deploy,/github\.ref == 'refs\/heads\/main'/);
  assert.match(deploy,/git -C "\$pubdir" add -- booking\/ saas\//);

@@ -128,7 +128,7 @@ test("LINE address text links to Google Maps and filters placeholders",()=>{
 
 test("HQ LIFF endpoint is neutral to all merchant slugs",()=>{
  const workflow=read("../.github/workflows/line-oa-deploy.yml");
- assert.match(workflow,/target = "https:\/\/hub-google\.github\.io\/LINE\/booking\/"/);
+ assert.match(workflow,/target = "https:\/\/lab-google\.github\.io\/LINE\/booking\/"/);
  assert.doesNotMatch(workflow,/target = ".*greenfield-salon/);
 });
 
