@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 
 CHANNEL = "2012346974"
-ENDPOINT = "https://hub-google.github.io/ctee-line-bot/"
+ENDPOINT = "https://lab-google.github.io/ctee-line-bot/"
 DESCRIPTION = "工商時報每日剪報"
 PRESERVE_IDS = {"2012346974-bmC3fZuf", "2012346974-jSefrnfw"}
 BASE = "https://api.line.me/liff/v1/apps"
@@ -116,7 +116,7 @@ def rename_queue_liff():
     target_id = "2012346974-jSefrnfw"
     target_name = "排隊怪獸－官方網站"
     expected_endpoints = {
-        "2012346974-bmC3fZuf": "https://hub-google.github.io/LINE/booking/",
+        "2012346974-bmC3fZuf": "https://lab-google.github.io/LINE/booking/",
         target_id: "https://queue.monsterport.com/",
         "2012346974-oasuaJGG": ENDPOINT,
     }
@@ -167,7 +167,7 @@ def ensure_ctee_share_liff():
         raise RuntimeError("LINE Login channel access token missing")
     before = api("LINE LIFF read before share creation", "GET", BASE, token=token).get("apps", [])
     endpoints = {
-        "2012346974-bmC3fZuf": "https://hub-google.github.io/LINE/booking/",
+        "2012346974-bmC3fZuf": "https://lab-google.github.io/LINE/booking/",
         "2012346974-jSefrnfw": "https://queue.monsterport.com/",
         "2012346974-oasuaJGG": ENDPOINT,
     }
@@ -177,7 +177,7 @@ def ensure_ctee_share_liff():
         if len(matches) != 1 or (matches[0].get("view") or {}).get("url") != expected:
             raise RuntimeError("Existing LIFF missing or changed; refusing to create another")
         original[app_id] = matches[0]
-    target_url = "https://hub-google.github.io/ctee-line-bot/share.html"
+    target_url = "https://lab-google.github.io/ctee-line-bot/share.html"
     matches = [app for app in before if (app.get("view") or {}).get("url") == target_url]
     if len(matches) > 1:
         raise RuntimeError("Duplicate share-only LIFF endpoints; refusing to choose")

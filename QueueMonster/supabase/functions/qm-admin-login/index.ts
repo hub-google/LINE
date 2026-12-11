@@ -4,7 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 // The public browser never receives the PIN hash or the service-role key.
 // The single-character PIN must be provisioned in qm_admin_pin_guard separately.
 const ADMIN_EMAIL = "cit5055@gmail.com";
-const EXPECTED_ORIGIN = "https://hub-google.github.io";
+const EXPECTED_ORIGIN = "https://lab-google.github.io";
 const TRUSTED_ORIGINS = new Set([EXPECTED_ORIGIN, "https://qm.monsterport.com", "https://queue.monsterport.com"]);
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin");

@@ -4,7 +4,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const trustedBrowserOrigins = new Set([
-  "https://hub-google.github.io",
+  "https://lab-google.github.io",
   "https://qm.monsterport.com",
   "https://queue.monsterport.com",
 ]);

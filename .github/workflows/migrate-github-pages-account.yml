@@ -1,0 +1,33 @@
+name: Migrate renamed GitHub Pages account
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/migrate-github-pages-account.yml'
+      - '.github/scripts/migrate-github-pages-account.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: github-pages-account-migration
+  cancel-in-progress: false
+jobs:
+  migrate-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile .github/scripts/migrate-github-pages-account.py
+      - run: python3 .github/scripts/migrate-github-pages-account.py supabase
+  migrate-liff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      LINE_LOGIN_CHANNEL_ID: ${{ secrets.LINE_LOGIN_CHANNEL_ID }}
+      LINE_LOGIN_CHANNEL_SECRET: ${{ secrets.LINE_LOGIN_CHANNEL_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile .github/scripts/migrate-github-pages-account.py
+      - run: python3 .github/scripts/migrate-github-pages-account.py line

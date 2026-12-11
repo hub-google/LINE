@@ -7,7 +7,7 @@ const miniIds: Record<string,string> = {
   review:"2012649102-rNb39YpL",
   published:"2012649103-s6KPdX4H",
 };
-const permittedOrigins = new Set(["https://hub-google.github.io"]);
+const permittedOrigins = new Set(["https://lab-google.github.io"]);
 const allowedActions = new Set(["link","link-platform","resume","resume-platform"]);
 function cors(origin:string|null) {
   return {

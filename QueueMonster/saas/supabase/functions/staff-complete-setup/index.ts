@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 
-const ALLOWED_ORIGIN="https://hub-google.github.io";
+const ALLOWED_ORIGIN="https://lab-google.github.io";
 const TRUSTED_ORIGINS=new Set([ALLOWED_ORIGIN,"https://qm.monsterport.com","https://queue.monsterport.com"]);
 Deno.serve(async(request:Request)=>{
  const origin=request.headers.get("origin");

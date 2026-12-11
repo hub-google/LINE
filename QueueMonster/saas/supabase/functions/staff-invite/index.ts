@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 
 // Server-side only: never embed SUPABASE_SERVICE_ROLE_KEY in GitHub Pages.
-const ORIGIN="https://hub-google.github.io";
+const ORIGIN="https://lab-google.github.io";
 const TRUSTED_ORIGINS=new Set([ORIGIN,"https://qm.monsterport.com","https://queue.monsterport.com"]);
 function corsFor(origin:string|null){
  return {
@@ -52,7 +52,7 @@ Deno.serve(async(req:Request)=>{
   p_slug:slug,p_email:email,p_role:role
  });
  if(inviteError||!invite?.invite_id)return json({error:"無法儲存邀請，請確認企業與角色權限"},400);
- const inviteBase=origin===ORIGIN?"https://hub-google.github.io/LINE/booking/":"https://queue.monsterport.com/";
+ const inviteBase=origin===ORIGIN?"https://lab-google.github.io/LINE/booking/":"https://queue.monsterport.com/";
  const redirect=new URL("merchant-register.html",inviteBase);
  redirect.searchParams.set("mode","login");
  redirect.searchParams.set("staff_invite",invite.invite_id);

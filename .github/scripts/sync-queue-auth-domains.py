@@ -19,11 +19,11 @@ import urllib.request
 
 PROJECT = "unapiwajmgqqtdkixaab"
 QUEUE_ENDPOINT = "https://queue.monsterport.com/"
-LEGACY_ENDPOINT = "https://hub-google.github.io/LINE/booking/"
+LEGACY_ENDPOINT = "https://lab-google.github.io/LINE/booking/"
 REQUIRED_REDIRECTS = (
     "https://queue.monsterport.com/**",
-    "https://hub-google.github.io/LINE/booking/**",
-    "https://hub-google.github.io/LINE/saas/**",
+    "https://lab-google.github.io/LINE/booking/**",
+    "https://lab-google.github.io/LINE/saas/**",
 )
 
 
