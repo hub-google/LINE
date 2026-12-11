@@ -9,11 +9,11 @@ const envs={
 };
 for(const [env,liffId] of Object.entries(envs)){
   const r=await fetch(url+"?env="+env,{
-    headers:{origin:"https://hub-google.github.io"},
+    headers:{origin:"https://lab-google.github.io"},
     signal:AbortSignal.timeout(12000)
   });
   assert.equal(r.status,200,env+" config endpoint");
-  assert.equal(r.headers.get("access-control-allow-origin"),"https://hub-google.github.io");
+  assert.equal(r.headers.get("access-control-allow-origin"),"https://lab-google.github.io");
   const body=await r.json();
   assert.equal(body.liffId,liffId,env+" LIFF ID");
   assert.equal(body.loginReady,true);
@@ -24,7 +24,7 @@ const untrusted=await fetch(url+"?env=developing",{
 });
 assert.equal(untrusted.status,403,"untrusted browser Origin must be rejected");
 const noAuth=await fetch(url,{method:"POST",
- headers:{"content-type":"application/json",origin:"https://hub-google.github.io"},
+ headers:{"content-type":"application/json",origin:"https://lab-google.github.io"},
  body:JSON.stringify({action:"link-platform",env:"developing",idToken:"invalid"}),
  signal:AbortSignal.timeout(12000)});
 assert.equal(noAuth.status,401,"anonymous API caller must be rejected");

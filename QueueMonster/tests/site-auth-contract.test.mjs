@@ -91,7 +91,7 @@ test("only server-verified LINE account data is shown, not anonymous Supabase us
  assert.match(index,/incomingParam\("site_return"\)/);
  assert.match(index,/location\.replace\(destination\.pathname\+destination\.search\)/);
 });
-function createScenario({lineName="",customerSession=false,staffName="",staffProvider="email",lineAlreadyLoggedIn=false,configReady=true,url="https://hub-google.github.io/LINE/booking/directory.html?mode=game"}={}){
+function createScenario({lineName="",customerSession=false,staffName="",staffProvider="email",lineAlreadyLoggedIn=false,configReady=true,url="https://lab-google.github.io/LINE/booking/directory.html?mode=game"}={}){
  const state={signedOut:null,signedOutAll:[],navigated:null,reloaded:false,liffLogin:null,liffId:null};
  function node(tag){
   return {tag,className:"",textContent:"",children:[],title:"",disabled:false,handlers:{},
@@ -175,7 +175,7 @@ test("anonymous visitor sees functional LINE login and retains return destinatio
 });
 test("customer booking, queue and order login reuse the header LIFF action and preserve the selected tab",async()=>{
  for(const tab of ["reserve","queue","order"]){
-  const url="https://hub-google.github.io/LINE/booking/index.html?view=customer&merchant=store-123&tab="+tab;
+  const url="https://lab-google.github.io/LINE/booking/index.html?view=customer&merchant=store-123&tab="+tab;
   const ui=createScenario({url});
   await flush();
   assert.equal(typeof ui.window.QueueMonsterAuth?.startLineLogin,"function");
@@ -191,7 +191,7 @@ test("customer booking, queue and order login reuse the header LIFF action and p
 });
 test("LINE login preserves the selected customer order detail",async()=>{
  const id="2bd1d3a7-0f62-492b-a8c1-8f79ca55bd5e";
- const url="https://hub-google.github.io/LINE/booking/?view=customer&merchant=store-123&tab=detail&kind=order&item="+id;
+ const url="https://lab-google.github.io/LINE/booking/?view=customer&merchant=store-123&tab=detail&kind=order&item="+id;
  const ui=createScenario({url});
  await flush();
  await ui.window.QueueMonsterAuth.startLineLogin();
@@ -218,7 +218,7 @@ test("all public LINE sign-in CTAs call one shared official LIFF login handler",
 });
 
 test("LINE login uses the selected merchant, not a built-in sample store",async()=>{
- const ui=createScenario({url:"https://hub-google.github.io/LINE/booking/directory.html?merchant=store-123&mode=search"});
+ const ui=createScenario({url:"https://lab-google.github.io/LINE/booking/directory.html?merchant=store-123&mode=search"});
  await flush();
  const login=controls(ui.rootNode).find(x=>x.tag==="button");
  assert.ok(login);
@@ -230,10 +230,10 @@ test("LINE login uses the selected merchant, not a built-in sample store",async(
  assert.match(dest.searchParams.get("site_return")||"",/merchant=store-123/);
 });
 test("customer and directory LINE logins do not require a merchant",async()=>{
- for(const url of ["https://hub-google.github.io/LINE/booking/customer.html",
-                   "https://hub-google.github.io/LINE/booking/directory.html?mode=search",
-                   "https://hub-google.github.io/LINE/booking/directory.html?mode=mine",
-                   "https://hub-google.github.io/LINE/booking/my-records.html"]){
+ for(const url of ["https://lab-google.github.io/LINE/booking/customer.html",
+                   "https://lab-google.github.io/LINE/booking/directory.html?mode=search",
+                   "https://lab-google.github.io/LINE/booking/directory.html?mode=mine",
+                   "https://lab-google.github.io/LINE/booking/my-records.html"]){
   const ui=createScenario({url});
   await flush();
   const login=controls(ui.rootNode).find(x=>x.tag==="button");
@@ -249,7 +249,7 @@ test("customer and directory LINE logins do not require a merchant",async()=>{
  }
 });
 test("unscoped login keeps shop QR code context when present",async()=>{
- const ui=createScenario({url:"https://hub-google.github.io/LINE/booking/board.html?merchant=store-123"});
+ const ui=createScenario({url:"https://lab-google.github.io/LINE/booking/board.html?merchant=store-123"});
  await flush();
  const login=controls(ui.rootNode).find(x=>x.tag==="button");
  assert.ok(login);
@@ -260,7 +260,7 @@ test("unscoped login keeps shop QR code context when present",async()=>{
  assert.match(dest.searchParams.get("site_return")||"",/board\.html/);
 });
 test("existing LIFF login reuses the session without opening another authorization window",async()=>{
- const ui=createScenario({lineAlreadyLoggedIn:true,url:"https://hub-google.github.io/LINE/booking/demo.html?role=customer"});
+ const ui=createScenario({lineAlreadyLoggedIn:true,url:"https://lab-google.github.io/LINE/booking/demo.html?role=customer"});
  await flush();
  const login=controls(ui.rootNode).find(x=>x.tag==="button");
  await login.handlers.click();
@@ -296,7 +296,7 @@ test("verified LINE user appears by real display name and logout signs out activ
  assert.equal(ui.state.reloaded,true);
 });
 test("staff pages show actual operator identity and logout operator account",async()=>{
- const ui=createScenario({customerSession:true,lineName:"LINE顧客",staffName:"staff@example.test",url:"https://hub-google.github.io/LINE/booking/?view=staff"});
+ const ui=createScenario({customerSession:true,lineName:"LINE顧客",staffName:"staff@example.test",url:"https://lab-google.github.io/LINE/booking/?view=staff"});
  await flush();
  const names=controls(ui.rootNode).find(x=>x.className==="site-auth-name");
  assert.match(names.children.map(x=>x.textContent).join(""),/staff@example\.test/);
@@ -330,11 +330,11 @@ test("Email password-change dialog accepts one character and matches the registr
 });
 
 test("Email-password users get the password action, Google and LINE accounts do not",async()=>{
- const email=createScenario({staffName:"email@example.test",staffProvider:"email",url:"https://hub-google.github.io/LINE/booking/?view=staff"});
+ const email=createScenario({staffName:"email@example.test",staffProvider:"email",url:"https://lab-google.github.io/LINE/booking/?view=staff"});
  await flush();
  assert.ok(controls(email.rootNode).some(x=>x.textContent==="修改密碼"),"Email password menu action missing");
  assert.ok(controls(email.rootNode).some(x=>x.tag==="summary"),"Email account is not clickable");
- const google=createScenario({staffName:"google@example.test",staffProvider:"google",url:"https://hub-google.github.io/LINE/booking/?view=staff"});
+ const google=createScenario({staffName:"google@example.test",staffProvider:"google",url:"https://lab-google.github.io/LINE/booking/?view=staff"});
  await flush();
  assert.equal(controls(google.rootNode).some(x=>x.textContent==="修改密碼"),false);
  assert.equal(controls(google.rootNode).some(x=>x.tag==="summary"),false);
@@ -346,7 +346,7 @@ test("Email-password users get the password action, Google and LINE accounts do 
 
 test("merchant-only login cannot authenticate customer routes",async()=>{
  for(const path of ["customer.html","directory.html?mode=search","my-records.html","?view=customer","demo.html?role=customer"]){
-  const ui=createScenario({staffName:"manager@example.test",url:"https://hub-google.github.io/LINE/booking/"+path});
+  const ui=createScenario({staffName:"manager@example.test",url:"https://lab-google.github.io/LINE/booking/"+path});
   await flush();
   const list=controls(ui.rootNode);
   assert.equal(list.some(x=>x.className==="site-auth-label"),false);
@@ -354,7 +354,7 @@ test("merchant-only login cannot authenticate customer routes",async()=>{
  }
 });
 test("LINE-only login cannot authenticate merchant routes",async()=>{
- for(const url of ["https://hub-google.github.io/LINE/booking/home.html","https://hub-google.github.io/LINE/booking/merchant.html","https://hub-google.github.io/LINE/booking/?view=staff","https://hub-google.github.io/LINE/booking/demo.html","https://queue.monsterport.com/"]){
+ for(const url of ["https://lab-google.github.io/LINE/booking/home.html","https://lab-google.github.io/LINE/booking/merchant.html","https://lab-google.github.io/LINE/booking/?view=staff","https://lab-google.github.io/LINE/booking/demo.html","https://queue.monsterport.com/"]){
   const ui=createScenario({customerSession:true,lineName:"一般顧客",url});
   await flush();
   const list=controls(ui.rootNode);
@@ -376,18 +376,18 @@ test("both logins remain independent; customer logout signs out only LINE sessio
  assert.deepEqual(ui.state.signedOutAll,["customer"]);
 });
 test("operator header refuses LINE as merchant authentication",async()=>{
- const ui=createScenario({staffName:"line@example.test",staffProvider:"line",url:"https://hub-google.github.io/LINE/booking/home.html"});
+ const ui=createScenario({staffName:"line@example.test",staffProvider:"line",url:"https://lab-google.github.io/LINE/booking/home.html"});
  await flush();
  assert.deepEqual(controls(ui.rootNode).filter(x=>x.tag==="button").map(x=>x.textContent),["店家登入"]);
 });
 test("headquarters route shares account identity without granting administrator access",async()=>{
- const merchant=createScenario({staffName:"merchant@example.test",url:"https://hub-google.github.io/LINE/booking/?view=platform"});
+ const merchant=createScenario({staffName:"merchant@example.test",url:"https://lab-google.github.io/LINE/booking/?view=platform"});
  await flush();
  const list=controls(merchant.rootNode);
  assert.ok(list.some(x=>x.className==="site-auth-label"&&x.textContent==="merchant@example.test"));
  assert.ok(list.some(x=>x.tag==="button"&&x.textContent==="登出"));
  assert.equal(list.some(x=>x.textContent==="總部登入"),false,"HQ credentials must remain inside dedicated admin screen");
- const guest=createScenario({url:"https://hub-google.github.io/LINE/booking/?view=platform"});
+ const guest=createScenario({url:"https://lab-google.github.io/LINE/booking/?view=platform"});
  await flush();
  assert.deepEqual(controls(guest.rootNode).filter(x=>x.tag==="button").map(x=>x.textContent),["店家登入"]);
 });
