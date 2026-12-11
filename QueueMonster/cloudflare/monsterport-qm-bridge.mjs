@@ -1,4 +1,4 @@
-const ORIGIN="https://hub-google.github.io"; const PREFIX="/LINE/booking"; const PUBLIC_BASE=ORIGIN+PREFIX+"/";
+const ORIGIN="https://lab-google.github.io"; const PREFIX="/LINE/booking"; const PUBLIC_BASE=ORIGIN+PREFIX+"/";
 export default {
  async fetch(request) {
   if(request.method!=="GET" && request.method!=="HEAD") return new Response("Method Not Allowed",{status:405,headers:{Allow:"GET, HEAD"}});

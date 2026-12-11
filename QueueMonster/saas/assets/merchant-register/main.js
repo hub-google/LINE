@@ -17,8 +17,8 @@ const returnToLogin=()=>{const url=new URL("./merchant-register.html?mode=login"
 const returnToReset=()=>new URL("./merchant-register.html?mode=login&intent=recovery",location.href).href;
 const returnToSignup=()=>{
  // Always use the main /booking/ URL for branded emails, including legacy /saas/ visits.
- if(location.hostname==="hub-google.github.io")
-  return "https://hub-google.github.io/LINE/booking/merchant-register.html?mode=login&intent=complete-signup";
+ if(location.hostname==="lab-google.github.io")
+  return "https://lab-google.github.io/LINE/booking/merchant-register.html?mode=login&intent=complete-signup";
  const url=new URL("./merchant-register.html?mode=login&intent=complete-signup",location.href);
  return url.href;
 };

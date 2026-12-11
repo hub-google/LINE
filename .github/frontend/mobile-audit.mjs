@@ -3,7 +3,7 @@ import path from 'node:path';
 import { chromium } from './node_modules/playwright/index.mjs';
 
 // Read-only mobile visual QA: no sign-in and no booking/queue submissions.
-const BASE = 'https://hub-google.github.io/LINE/booking/';
+const BASE = 'https://lab-google.github.io/LINE/booking/';
 const OUT = 'reports/iphone17-latest';
 fs.mkdirSync(OUT,{recursive:true});
 const browser = await chromium.launch({headless:true,args:['--no-sandbox']});

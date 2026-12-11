@@ -5,7 +5,7 @@ declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void } | 
 
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") || "";
 const MODELS = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"] as const;
-const DEFAULT_KNOWLEDGE_INDEX = "https://raw.githubusercontent.com/hub-google/LINE/main/LINE_AI_CHATBOT/knowledge/index.json";
+const DEFAULT_KNOWLEDGE_INDEX = "https://raw.githubusercontent.com/lab-google/LINE/main/LINE_AI_CHATBOT/knowledge/index.json";
 const KNOWLEDGE_INDEX = Deno.env.get("LINE_AI_KNOWLEDGE_INDEX") || DEFAULT_KNOWLEDGE_INDEX;
 const textHeaders = {"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
 const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||

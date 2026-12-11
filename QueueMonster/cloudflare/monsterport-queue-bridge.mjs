@@ -1,6 +1,6 @@
 // queue.monsterport.com serves the independently promoted release snapshot.
 // Ordinary main/GitHub Pages test updates never change /LINE/queue-prod.
-const ORIGIN="https://hub-google.github.io";
+const ORIGIN="https://lab-google.github.io";
 const PREFIX="/LINE/queue-prod";
 const TEST_PREFIX="/LINE/booking";
 const LEGACY_PREFIX="/LINE/saas";

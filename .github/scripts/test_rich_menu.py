@@ -43,7 +43,7 @@ class RichMenuContract(unittest.TestCase):
             if action["type"] == "uri":
                 self.assertTrue(action["uri"].startswith("https://queue.monsterport.com/"), title)
                 self.assertNotIn("github.io", action["uri"])
-        self.assertNotIn("hub-google.github.io", SOURCE.read_text(encoding="utf-8"))
+        self.assertNotIn("lab-google.github.io", SOURCE.read_text(encoding="utf-8"))
         self.assertNotIn("github.io", richmenu.CUSTOMER_ITEMS[1][3]["uri"])
 
     def test_feedback_is_identical_for_customers_and_merchants(self):

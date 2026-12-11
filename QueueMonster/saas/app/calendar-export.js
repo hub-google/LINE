@@ -49,7 +49,7 @@ export function reservationToIcs(record,tenant,generatedAt=new Date().toISOStrin
  const lines=[
   "BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//LINE Booking//Reservation ICS//ZH-TW",
   "CALSCALE:GREGORIAN","METHOD:PUBLISH",
-  "BEGIN:VEVENT","UID:"+uid+"@hub-google.github.io",
+  "BEGIN:VEVENT","UID:"+uid+"@lab-google.github.io",
   "DTSTAMP:"+utc(stamp),"DTSTART:"+utc(start),"DTEND:"+utc(end),
   "SUMMARY:"+escapeIcsText(shop+" 預約"),
   "DESCRIPTION:"+escapeIcsText(description),

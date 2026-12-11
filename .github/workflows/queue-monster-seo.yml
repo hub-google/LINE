@@ -54,7 +54,7 @@ jobs:
                   if url in required: assert m.h1, "missing heading"
                   print("PASS",url)
               except Exception as e: errors.append(f"{url}: {e}")
-          for url in ("https://monsterport-queue.pages.dev/","https://hub-google.github.io/LINE/booking/home.html","https://hub-google.github.io/LINE/saas/home.html"):
+          for url in ("https://monsterport-queue.pages.dev/","https://lab-google.github.io/LINE/booking/home.html","https://lab-google.github.io/LINE/saas/home.html"):
               try:
                   code,final,h,body=get(url); m=Meta(); m.feed(body)
                   assert final.startswith(SITE+"/") or any("noindex" in x.lower() for x in m.robots+[h.get("X-Robots-Tag","")]), "duplicate host is indexable"

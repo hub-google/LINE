@@ -28,10 +28,10 @@ def api(method, payload=None):
 original = api("GET")
 assert isinstance(original, dict), "Auth config was not an object"
 
-invite_redirect = "https://hub-google.github.io/LINE/booking/merchant-register.html?mode=login&from=staff-invite"
-login_redirect = "https://hub-google.github.io/LINE/booking/merchant-register.html?mode=login&from=queue-monster"
-signup_redirect = "https://hub-google.github.io/LINE/booking/merchant-register.html?mode=login&intent=complete-signup"
-reset_redirect = "https://hub-google.github.io/LINE/booking/merchant-register.html?mode=login&intent=recovery"
+invite_redirect = "https://lab-google.github.io/LINE/booking/merchant-register.html?mode=login&from=staff-invite"
+login_redirect = "https://lab-google.github.io/LINE/booking/merchant-register.html?mode=login&from=queue-monster"
+signup_redirect = "https://lab-google.github.io/LINE/booking/merchant-register.html?mode=login&intent=complete-signup"
+reset_redirect = "https://lab-google.github.io/LINE/booking/merchant-register.html?mode=login&intent=recovery"
 stamp = "queue-monster-mail-v3"
 legacy_stamp = "queue-monster-mail-v2"
 # Use tables and inline styles for broad email-client compatibility. No remote
@@ -51,7 +51,7 @@ body_open = (
     '<tr><td style="padding:27px 32px 23px;background:#523b70;color:#fff">'
     '<table role="presentation" cellpadding="0" cellspacing="0"><tr>'
     '<td style="vertical-align:middle;padding-right:13px">'
-    '<img src="https://hub-google.github.io/LINE/booking/pwa-icon-192.png" '
+    '<img src="https://lab-google.github.io/LINE/booking/pwa-icon-192.png" '
     'width="47" height="47" alt="排隊怪獸" '
     'style="display:block;border:0;border-radius:10px"></td>'
     '<td style="vertical-align:middle">'
@@ -74,7 +74,7 @@ footer = (
     '這封信由排隊怪獸系統自動寄出，請勿直接回覆。'
     '我們不會透過電子郵件索取您的登入密碼。'
     '<br>排隊怪獸｜讓每一次等待都更輕鬆'
-    '<br><a href="https://hub-google.github.io/LINE/booking/" '
+    '<br><a href="https://lab-google.github.io/LINE/booking/" '
     'style="color:#523b70;text-decoration:none">前往排隊怪獸網站</a>'
     '</div></td></tr></table></td></tr></table></body></html>'
 )

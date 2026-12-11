@@ -136,14 +136,14 @@ try{
   try{
    authState.session={user:{id:'unit-render-user',email:'unit@example.invalid',is_anonymous:false}};
    authState.context={memberships:[],invitations:[]};staffState.staff=fixture;routeState.day='2026-11-09';calendarState.calendarAnchor='2026-11-09';serviceUnitsState.unitAdminDate='2026-11-09';lineState.lineConfig=null;
-   const outputs={};for(const tab of tabs){staffState.staffTab=tab;staffState.settingsSection="profile";outputs[tab]=staffRender().replaceAll(location.origin,'https://hub-google.github.io');}
+   const outputs={};for(const tab of tabs){staffState.staffTab=tab;staffState.settingsSection="profile";outputs[tab]=staffRender().replaceAll(location.origin,'https://lab-google.github.io');}
    staffState.staffTab="settings";
    staffState.settingsSection="operations";
-   outputs["settings-operations"]=staffRender().replaceAll(location.origin,'https://hub-google.github.io');
+   outputs["settings-operations"]=staffRender().replaceAll(location.origin,'https://lab-google.github.io');
    staffState.settingsSection="sessions";
    serviceUnitsState.unitConfig={units:[],sessions:[],multi:false,picker:false};
    serviceUnitsState.showSessionForm=true;
-   outputs["settings-sessions"]=staffRender().replaceAll(location.origin,'https://hub-google.github.io');
+   outputs["settings-sessions"]=staffRender().replaceAll(location.origin,'https://lab-google.github.io');
    return outputs;
   }finally{objects.forEach((o,i)=>Object.assign(o,saved[i]));}
  },{fixture:baseline.fixture,tabs:Object.keys(baseline.hashes)});
